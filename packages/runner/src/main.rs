@@ -98,7 +98,7 @@ async fn serve(config: Config) -> Result<(), AgentError> {
         tokio::select! {
             _ = terminate.recv() => break,
             _ = tokio::signal::ctrl_c() => break,
-            () = tokio::time::sleep(agent.interval()) => {}
+            () = tokio::time::sleep(agent.pause()) => {}
         }
     }
     tracing::info!("naos-runner stopped by signal");

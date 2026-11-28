@@ -285,14 +285,18 @@ sent. Once it passes without a successful renewal, the agent first lets go of
 what it holds for every Run, credentials, secrets and sessions
 ([01](01-security-model.md#run-isolation)), and then destroys every
 running VM: the API has already failed those Runs. A stopped VM runs nothing
-and may hold changes waiting for a merge, so it is left to the reconciler. After a restart the deadline
-starts at 60 seconds. Stopping the agent leaves VMs running for the next
+and may hold changes waiting for a merge, so it is left to the reconciler. The
+deadline is checked at the start of each pass, after a failed heartbeat and
+during a long reconcile, and the wait between passes never runs past it, so
+the fence fires within one heartbeat of the deadline. After a restart the
+deadline starts at 60 seconds. Stopping the agent leaves VMs running for the next
 start to reconcile.
 
-A rejected runner token drops the stored credentials. The agent registers
+A rejected runner token fences the VMs and drops the stored credentials,
+inside a pass or at its first heartbeat alike. The agent registers
 again under a new identity, and the VMs of the old one become orphans.
 Revoking a runner ([03](03-api-design.md#revoking-and-draining-runners)) ends
-its lease at once, so the agent fences its VMs on the next failed renewal and
+its lease at once, so the agent fences its VMs on the next refused renewal and
 comes back under a new identity while its enrollment token is valid.
 
 ## Acceptance

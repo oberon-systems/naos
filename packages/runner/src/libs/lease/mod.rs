@@ -28,6 +28,10 @@ impl LeaseClock {
         now >= self.deadline
     }
 
+    pub fn remaining(&self, now: Instant) -> Duration {
+        self.deadline.saturating_duration_since(now)
+    }
+
     pub fn ttl(&self) -> Option<Duration> {
         self.ttl
     }

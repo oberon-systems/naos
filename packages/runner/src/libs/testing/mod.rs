@@ -139,6 +139,7 @@ pub struct FakeApi {
     rotated_token: Mutex<Option<String>>,
     reject_heartbeats: AtomicUsize,
     accept_heartbeats: Mutex<Option<usize>>,
+    lose_heartbeats: Mutex<Option<(usize, Duration)>>,
     events: Mutex<Vec<Event>>,
     events_down: AtomicBool,
     consoles: Mutex<BTreeMap<String, Vec<u8>>>,
@@ -179,6 +180,11 @@ impl FakeApi {
 
     pub fn reject_heartbeats_after(&self, accepted: usize) {
         *lock(&self.accept_heartbeats) = Some(accepted);
+    }
+
+    /// After `accepted` heartbeats, each one hangs for `delay` and then fails on transport.
+    pub fn lose_heartbeats_after(&self, accepted: usize, delay: Duration) {
+        *lock(&self.lose_heartbeats) = Some((accepted, delay));
     }
 
     pub fn reject_next_heartbeats(&self, count: usize) {
@@ -254,6 +260,13 @@ impl Api for FakeApi {
         lock(&self.placements).push(beat.placement.clone());
         if lock(&self.accept_heartbeats).is_some_and(|n| lock(&self.capacities).len() > n) {
             return Err(AgentError::Unauthorized);
+        }
+        let lost = *lock(&self.lose_heartbeats);
+        if let Some((accepted, delay)) = lost {
+            if lock(&self.capacities).len() > accepted {
+                tokio::time::sleep(delay).await;
+                return Err(AgentError::Transport("api unavailable".into()));
+            }
         }
         let rejects = &self.reject_heartbeats;
         let mut left = rejects.load(Ordering::SeqCst);

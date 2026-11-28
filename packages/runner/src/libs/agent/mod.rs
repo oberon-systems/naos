@@ -55,9 +55,21 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             .map_or(RETRY_INTERVAL, |ttl| (ttl / 3).max(MIN_INTERVAL))
     }
 
+    /// How long to wait for the next pass: never past the lease deadline, which the pass fences.
+    pub fn pause(&self) -> Duration {
+        let now = Instant::now();
+        let interval = self.interval();
+        if self.lease.expired(now) {
+            interval
+        } else {
+            interval.min(self.lease.remaining(now))
+        }
+    }
+
     /// One pass: fence if the lease lapsed, heartbeat, drive local VMs to the desired state, report.
     pub async fn cycle(&mut self) -> Result<usize, AgentError> {
-        if self.lease.expired(Instant::now()) {
+        let lapsed = self.lease.expired(Instant::now());
+        if lapsed {
             self.fence().await;
         }
         let credentials = self.credentials().await?;
@@ -79,11 +91,20 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
         )
         .await;
         let credentials = match beat {
+            Ok(credentials) => credentials,
             Err(AgentError::Unauthorized) => {
+                if !lapsed {
+                    self.fence().await;
+                }
                 self.drop_credentials(&credentials)?;
                 return Err(AgentError::Unauthorized);
             }
-            other => other?,
+            Err(err) => {
+                if !lapsed && self.lease.expired(Instant::now()) {
+                    self.fence().await;
+                }
+                return Err(err);
+            }
         };
 
         let actual = actual?;
@@ -103,9 +124,10 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
                 &actual,
             ));
             loop {
+                let wait = interval.min(self.lease.remaining(Instant::now()));
                 tokio::select! {
                     failures = &mut reconciling => break failures,
-                    () = tokio::time::sleep(interval) => {
+                    () = tokio::time::sleep(wait) => {
                         let beat = Beat {
                             capacity: self.capacity,
                             interval_seconds: interval.as_secs(),

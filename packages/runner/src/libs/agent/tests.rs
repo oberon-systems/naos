@@ -95,6 +95,54 @@ async fn rejected_credentials_are_dropped_and_reregistered() {
 }
 
 #[tokio::test]
+async fn a_refused_first_heartbeat_fences_before_dropping_the_credentials() {
+    let (_dir, mut agent) = setup(FakeRuntime::with_vms(vec![vm("run_a")]));
+    agent
+        .api
+        .serve(desired(vec![desired_run("run_a", RunStatus::Started)]));
+    agent.cycle().await.expect("first cycle");
+    agent.api.reject_next_heartbeats(1);
+
+    assert!(matches!(agent.cycle().await, Err(AgentError::Unauthorized)));
+
+    assert_eq!(agent.runtime.revoked(), 1);
+    assert!(agent.runtime.vms().is_empty());
+}
+
+/// Runs passes the way `serve` does until the lease is fenced; answers when that happened.
+async fn fenced_after(heartbeat: Duration) -> Duration {
+    let (_dir, mut agent) = setup(FakeRuntime::with_vms(vec![vm("run_a")]));
+    agent.api.grant_lease_ttl(6);
+    agent
+        .api
+        .serve(desired(vec![desired_run("run_a", RunStatus::Started)]));
+    agent.api.lose_heartbeats_after(1, heartbeat);
+    let started = Instant::now();
+    agent.cycle().await.expect("first cycle");
+
+    while agent.runtime.revoked() == 0 && started.elapsed() < Duration::from_secs(12) {
+        tokio::time::sleep(agent.pause()).await;
+        let _ = agent.cycle().await;
+    }
+    assert_eq!(agent.runtime.revoked(), 1);
+    started.elapsed()
+}
+
+#[tokio::test]
+async fn a_heartbeat_failing_past_the_deadline_fences_at_once() {
+    let fenced = fenced_after(Duration::from_millis(1500)).await;
+
+    assert!(fenced < Duration::from_secs(8), "{fenced:?}");
+}
+
+#[tokio::test]
+async fn the_wait_between_passes_ends_at_the_deadline() {
+    let fenced = fenced_after(Duration::from_millis(500)).await;
+
+    assert!(fenced < Duration::from_millis(6600), "{fenced:?}");
+}
+
+#[tokio::test]
 async fn rotated_token_is_persisted() {
     let (dir, mut agent) = setup(FakeRuntime::default());
     agent.api.serve(desired(vec![]));
