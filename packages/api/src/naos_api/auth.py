@@ -5,7 +5,8 @@ from fastapi import Depends, HTTPException, Request, WebSocket, WebSocketExcepti
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
-from starlette.datastructures import URL, Headers
+from starlette.datastructures import Headers
+from starlette.types import Scope
 
 from naos_api import credentials, runners
 from naos_api.clock import NowDep
@@ -43,8 +44,12 @@ def operator_login(token: str) -> bool:
     return expected is not None and hmac.compare_digest(hash_token(token), expected)
 
 
-def _target(url: URL) -> str:
-    return f"{url.path}?{url.query}" if url.query else url.path
+# Signed as sent: the raw path and query, the form every client has at hand.
+def _target(scope: Scope) -> str:
+    path: bytes = scope.get("raw_path") or scope["path"].encode()
+    query: bytes = scope.get("query_string", b"")
+    target = path + b"?" + query if query else path
+    return target.decode("latin-1")
 
 
 def _signed(headers: Headers) -> credentials.Signed | None:
@@ -75,7 +80,7 @@ async def require_principal(
     request: Request, session: Annotated[Session, Depends(get_session)], now: NowDep
 ) -> None:
     body = await request.body()
-    method, target = request.method, _target(request.url)
+    method, target = request.method, _target(request.scope)
     if not _verified(session, request.app.state, request.headers, method, target, body, now):
         raise _unauthorized("operator request is not signed")
 
@@ -85,7 +90,7 @@ def require_operator_connection(
     session: Annotated[Session, Depends(get_socket_session)],
     now: NowDep,
 ) -> None:
-    target = _target(websocket.url)
+    target = _target(websocket.scope)
     if not _verified(session, websocket.app.state, websocket.headers, "GET", target, b"", now):
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION, "operator is not authorized")
 

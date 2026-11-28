@@ -195,6 +195,14 @@ def test_a_socket_upgrade_is_signed_as_a_get(api: TestClient, login: Login) -> N
     assert missing.value.code != 1008 or "authorized" not in missing.value.reason
 
 
+def test_an_encoded_path_is_signed_as_it_travels(api: TestClient, login: Login) -> None:
+    path = "/api/v1/secrets/a%20b?q=%C3%A9"
+
+    answer = api.get(path, headers=signed(login(), "GET", path))
+
+    assert answer.status_code == 404, answer.text
+
+
 def test_a_fresh_app_is_unauthorized_without_a_handler(settings: Settings) -> None:
     app = FastAPI()
     app.include_router(build_v1_router(APIRouter()))

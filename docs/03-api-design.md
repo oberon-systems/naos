@@ -52,7 +52,9 @@ stores nothing per credential, and it never travels again.
 Every operator request carries four headers: `X-Credential`, `X-Timestamp`
 (seconds), `X-Nonce` (32 hex characters) and `X-Signature`, the hex HMAC-SHA256
 under the key of the method, the path with its query, the timestamp, the nonce
-and the SHA-256 of the body, joined by newlines. The API answers 401 when the
+and the SHA-256 of the body, joined by newlines. The path and query are signed
+as they travel, percent-encoding left as it is, so `/api/v1/secrets/a%20b` is
+signed as written and not as `a b`. The API answers 401 when the
 timestamp is more than 300 seconds off, the credential has expired or belongs to
 an earlier generation, the signature differs, or the nonce was seen before; a
 socket upgrade is signed as a `GET` with an empty body.
