@@ -182,11 +182,36 @@ def _policy_changed(data: Row) -> str:
 
 PROFILE: dict[str, Check] = {"profile_id": _text, "name": _text}
 SECRET: dict[str, Check] = {"name": _text}
+POLICY: dict[str, Check] = {"policy_id": _text, "kind": _text}
+SERVER: dict[str, Check] = {"name": _text}
 
 API: dict[str, Schema] = {
     "image_registered": Schema(
         {"image_id": _text, "version": _text, "digest": _text}, _data(_registered)
     ),
+    "image_deleted": Schema(
+        {"image_id": _text, "version": _text, "digest": _text}, _data(_registered)
+    ),
+    "policy_created": Schema(POLICY, _data(lambda d: _joined(d["kind"], d["policy_id"]))),
+    "policy_named": Schema(
+        POLICY | {"name": _text}, _data(lambda d: _joined(d["kind"], d["name"]))
+    ),
+    "policy_deleted": Schema(
+        POLICY | {"name": _maybe_text}, _data(lambda d: _joined(d["kind"], d["name"]))
+    ),
+    "mcp_server_registered": Schema(SERVER, _data(lambda d: str(d["name"]))),
+    "mcp_server_updated": Schema(
+        SERVER | {"fields": _names}, _data(lambda d: _joined(d["name"], ", ".join(d["fields"])))
+    ),
+    "mcp_server_disabled": Schema(
+        SERVER | {"runs": _count},
+        _data(lambda d: _joined(d["name"], f"taken from {_plural(d['runs'], 'pending run')}")),
+    ),
+    "mcp_server_enabled": Schema(SERVER, _data(lambda d: str(d["name"]))),
+    "operator_credential_issued": Schema(
+        {"expires_at": _count}, _data(lambda d: f"until {_until(d['expires_at'])}")
+    ),
+    "operator_logged_out": Schema({}, lambda row: "every credential ended"),
     "profile_created": Schema(PROFILE, _data(lambda d: str(d["name"]))),
     "profile_updated": Schema(PROFILE, _data(lambda d: f"{d['name']} \u00b7 spec changed")),
     "profile_deleted": Schema(PROFILE, _data(lambda d: str(d["name"]))),

@@ -1,11 +1,15 @@
+import ast
 import json
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from stub_api import NETPOL, TRAIL_QUERIES, policy_row
+
+from naos_web import events
 
 HX = {"HX-Request": "true"}
 Queries = list[dict[str, Any]]
@@ -214,3 +218,26 @@ def test_a_denial_popup_names_a_named_policy(
     monkeypatch.setitem(policy_row(NETPOL), "name", "network_alpha")
 
     assert _facts(client.get(f"/audit/{DENIED}", headers=HX).text)["Policy"] == "network_alpha"
+
+
+def _api_events() -> dict[str, frozenset[str]]:
+    source = Path(__file__).parents[2] / "api/src/naos_api/audit.py"
+    for node in ast.parse(source.read_text()).body:
+        target = getattr(node, "target", None)
+        if isinstance(node, ast.AnnAssign) and getattr(target, "id", "") == "API_EVENTS":
+            assert isinstance(node.value, ast.Dict)
+            found: dict[str, frozenset[str]] = {}
+            for key, value in zip(node.value.keys, node.value.values, strict=True):
+                assert isinstance(key, ast.Constant) and isinstance(value, ast.Call)
+                assert isinstance(key.value, str)
+                found[key.value] = frozenset(*(ast.literal_eval(arg) for arg in value.args))
+            return found
+    raise AssertionError("API_EVENTS not found")
+
+
+def test_every_api_event_has_a_web_schema_with_its_fields() -> None:
+    api = _api_events()
+
+    assert set(api) == set(events.API)
+    for name, fields in api.items():
+        assert set(events.API[name].fields) == fields, name
