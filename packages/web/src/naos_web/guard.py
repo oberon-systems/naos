@@ -2,9 +2,14 @@ from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# A framed page takes the operator's clicks as same-origin, and the UI frames nothing itself.
+NO_FRAMES = [
+    (b"x-frame-options", b"DENY"),
+    (b"content-security-policy", b"frame-ancestors 'none'"),
+]
 
 
 def hostname(host: str) -> str:
@@ -33,6 +38,8 @@ class Guard:
         self.hosts = {host.lower() for host in hosts}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            send = unframed(send)
         if scope["type"] in ("http", "websocket"):
             headers = Headers(scope=scope)
             if "*" not in self.hosts and hostname(headers.get("host", "")) not in self.hosts:
@@ -50,3 +57,12 @@ class Guard:
             await send({"type": "websocket.close", "code": 1008, "reason": reason})
             return
         await PlainTextResponse(reason, status_code=code)(scope, receive, send)
+
+
+def unframed(send: Send) -> Send:
+    async def sending(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            message = {**message, "headers": [*message.get("headers", []), *NO_FRAMES]}
+        await send(message)
+
+    return sending

@@ -50,6 +50,26 @@ def test_a_same_origin_write_reaches_its_route(client: TestClient, headers: dict
     assert answer.status_code not in (400, 403)
 
 
+@pytest.mark.parametrize(
+    ("path", "headers"),
+    [
+        ("/runs", {}),
+        ("/healthz", {}),
+        ("/static/naos.css", {}),
+        ("/secrets", {"host": "example.com"}),
+        ("/secrets/missing/delete", {"origin": FOREIGN}),
+    ],
+)
+def test_a_page_refuses_to_be_framed(
+    client: TestClient, path: str, headers: dict[str, str]
+) -> None:
+    method = client.post if path.endswith("/delete") else client.get
+    answer = method(path, headers=headers, follow_redirects=False)
+
+    assert answer.headers["x-frame-options"] == "DENY"
+    assert answer.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
 def test_a_cross_origin_read_is_answered(client: TestClient) -> None:
     assert client.get("/healthz", headers={"sec-fetch-site": "cross-site"}).status_code == 200
 

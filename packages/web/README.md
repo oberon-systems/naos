@@ -40,7 +40,9 @@ is authorized by the API, which refuses the same calls to anyone else.
 
 Every request the UI accepts acts with the operator's authority. It answers
 only the hosts in `NAOS_WEB_ALLOWED_HOSTS`, and refuses a form post or a
-socket that the browser marks as coming from another origin. Binding it beyond
+socket that the browser marks as coming from another origin. No page may be
+shown in a frame (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), so
+another site cannot pass the operator's clicks off as its own. Binding it beyond
 loopback needs an authenticating reverse proxy in front.
 
 The screens and what each one shows are in
