@@ -182,11 +182,11 @@ fn plain_http_is_only_allowed_to_loopback() {
         "https://api.example.com",
         "http://127.0.0.1:8000",
         "http://[::1]:8000",
-        "http://localhost:8000",
     ] {
         assert!(parse_api_url(ok).is_ok(), "{ok}");
     }
     for bad in [
+        "http://localhost:8000",
         "http://api.example.com",
         "http://192.0.2.10:8000",
         "ftp://api.example.com",

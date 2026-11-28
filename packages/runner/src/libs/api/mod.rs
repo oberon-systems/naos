@@ -19,6 +19,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 // A diff can hold up to 100 000 entries.
 const REPORT_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_DETAIL: usize = 200;
+pub(crate) const MAX_BODY: usize = 16 * 1024 * 1024;
 pub const DIGEST_PREFIX: &str = "sha256:";
 
 pub fn is_digest(value: &str) -> bool {
@@ -291,12 +292,14 @@ impl HttpApi {
         if !response.status().is_success() {
             return Err(Self::failure(response).await);
         }
-        response.json().await.map_err(transport)
+        let body = capped(response, MAX_BODY).await?;
+        serde_json::from_slice(&body).map_err(|err| AgentError::Transport(err.to_string()))
     }
 
     async fn failure(response: Response) -> AgentError {
         let status = response.status();
-        let mut detail = response.text().await.unwrap_or_default();
+        let body = capped(response, MAX_DETAIL * 4).await.unwrap_or_default();
+        let mut detail = String::from_utf8_lossy(&body).into_owned();
         detail.truncate(detail.floor_char_boundary(MAX_DETAIL));
         match status {
             StatusCode::UNAUTHORIZED => AgentError::Unauthorized,
@@ -424,3 +427,17 @@ impl Api for HttpApi {
 
 #[cfg(test)]
 mod tests;
+
+/// Reads at most `limit` bytes and fails past them, so no answer of the API is held whole.
+async fn capped(mut response: Response, limit: usize) -> Result<Vec<u8>, AgentError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport)? {
+        if body.len() + chunk.len() > limit {
+            return Err(AgentError::Transport(format!(
+                "the api answered more than {limit} bytes"
+            )));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}

@@ -8,7 +8,15 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
+
+// The API sends keys, sizes and range asks, none near this; tungstenite would take 64 MiB.
+fn socket_config() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(1 << 20))
+        .max_frame_size(Some(1 << 20))
+}
 use url::Url;
 
 use crate::libs::api::safe_segment;
@@ -85,9 +93,10 @@ async fn session(
             .parse()
             .map_err(runtime)?,
     );
-    let (mut socket, _) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(runtime)?;
+    let (mut socket, _) =
+        tokio_tungstenite::connect_async_with_config(request, Some(socket_config()), false)
+            .await
+            .map_err(runtime)?;
     tracing::info!(url, "content socket open");
     let mut kept: Option<Arc<Changes>> = None;
     while let Some(message) = socket.next().await {

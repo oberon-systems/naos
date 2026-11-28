@@ -101,6 +101,7 @@ pub fn plan(desired: &[DesiredRun], actual: &[LocalVm]) -> Vec<Action> {
     actions
 }
 
+#[cfg(test)]
 pub async fn reconcile<A: Api + Sync, R: Runtime>(
     api: &A,
     runtime: &R,
@@ -108,6 +109,28 @@ pub async fn reconcile<A: Api + Sync, R: Runtime>(
     credentials: &Credentials,
     desired: &DesiredState,
     actual: &[LocalVm],
+) -> usize {
+    reconcile_within(
+        api,
+        runtime,
+        images,
+        credentials,
+        desired,
+        actual,
+        usize::MAX,
+    )
+    .await
+}
+
+/// The API assigns no more than the capacity; the runner claims no more either, whatever it says.
+pub async fn reconcile_within<A: Api + Sync, R: Runtime>(
+    api: &A,
+    runtime: &R,
+    images: &dyn ImageSource,
+    credentials: &Credentials,
+    desired: &DesiredState,
+    actual: &[LocalVm],
+    capacity: usize,
 ) -> usize {
     let executor = Executor {
         api,
@@ -117,7 +140,15 @@ pub async fn reconcile<A: Api + Sync, R: Runtime>(
         desired,
     };
     let mut failures = 0;
+    let mut free = capacity.saturating_sub(actual.iter().filter(|vm| vm.running).count());
     for action in plan(&desired.runs, actual) {
+        if let Action::Claim(run_id) = &action {
+            if free == 0 {
+                tracing::warn!(run_id, "not claimed: the runner is at its capacity");
+                continue;
+            }
+            free -= 1;
+        }
         if let Err(err) = executor.apply(&action).await {
             failures += 1;
             tracing::warn!(error = %err, ?action, "reconcile action failed");

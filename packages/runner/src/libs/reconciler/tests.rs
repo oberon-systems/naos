@@ -439,3 +439,35 @@ async fn a_failed_collection_fails_the_run() {
         vec![("run_a".into(), RunStatus::Collecting, RunStatus::Failed)]
     );
 }
+
+#[tokio::test]
+async fn no_more_runs_are_claimed_than_the_capacity_leaves() {
+    let api = FakeApi::default();
+    let runtime = FakeRuntime::with_vms(vec![vm("run_a")]);
+    let state = desired(vec![
+        desired_run("run_a", RunStatus::Started),
+        desired_run("run_b", RunStatus::Pending),
+        desired_run("run_c", RunStatus::Pending),
+    ]);
+    let images = FakeSource::new(IMAGE);
+    api.serve(state.clone());
+
+    reconcile_within(
+        &api,
+        &runtime,
+        &images,
+        &api.credentials(),
+        &state,
+        &runtime.vms(),
+        2,
+    )
+    .await;
+
+    let claimed: Vec<_> = api
+        .transitions()
+        .into_iter()
+        .filter(|(_, from, _)| *from == RunStatus::Pending)
+        .map(|(run_id, ..)| run_id)
+        .collect();
+    assert_eq!(claimed, vec!["run_b".to_owned()]);
+}

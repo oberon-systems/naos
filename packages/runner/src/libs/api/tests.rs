@@ -1,4 +1,4 @@
-use crate::libs::api::{safe_segment, Api, Beat, HttpApi, RunStatus, Transition};
+use crate::libs::api::{safe_segment, Api, Beat, HttpApi, RunStatus, Transition, MAX_BODY};
 use crate::libs::audit::Event;
 use crate::libs::config::parse_api_url;
 use crate::libs::credentials::Credentials;
@@ -328,4 +328,20 @@ fn only_api_ids_are_safe_path_segments() {
     for unsafe_segment in ["", "../runs", "a/b", "run?x=1", "run%2f"] {
         assert!(!safe_segment(unsafe_segment), "{unsafe_segment}");
     }
+}
+
+#[tokio::test]
+async fn an_answer_past_the_body_cap_is_refused() {
+    let server = MockServer::start().await;
+    Mock::given(path(format!("{RUNNER}/runs")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b' '; MAX_BODY + 1]))
+        .mount(&server)
+        .await;
+
+    let outcome = api(&server).desired(&credentials()).await;
+
+    assert!(
+        matches!(&outcome, Err(AgentError::Transport(message)) if message.contains("more than")),
+        "{outcome:?}"
+    );
 }

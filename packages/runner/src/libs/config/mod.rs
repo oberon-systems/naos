@@ -241,7 +241,8 @@ pub fn parse_api_url(raw: &str) -> Result<Url, AgentError> {
     let loopback = match url.host() {
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
         Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        Some(Host::Domain(name)) => name == "localhost",
+        // A name, localhost too, is whatever the resolver says at connect time.
+        Some(Host::Domain(_)) => false,
         None => return Err(reject("has no host")),
     };
     match url.scheme() {

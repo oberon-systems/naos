@@ -51,9 +51,9 @@ without them.
 
 | Variable | Meaning |
 |---|---|
-| `NAOS_AGENT_API_URL` | API base URL; plain `http` only to loopback |
+| `NAOS_AGENT_API_URL` | API base URL; plain `http` only to a literal loopback address, not to `localhost` |
 | `NAOS_AGENT_NAME` | Runner name, `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
-| `NAOS_AGENT_CAPACITY` | Runs this runner accepts, 0 to 64, default 1 |
+| `NAOS_AGENT_CAPACITY` | Runs this runner accepts, 0 to 64, default 1; it claims no more than that leaves free, whatever the API assigns |
 | `NAOS_AGENT_ZONE` | Optional zone shown to operators, up to 64 bytes, no control characters |
 | `NAOS_AGENT_LABELS` | Optional comma list of up to 16 labels, `[A-Za-z0-9._-]`, 32 bytes each |
 | `NAOS_AGENT_STATE_DIR` | Holds `credentials.json` and the audit spool `audit.jsonl`, mode 0600 |
@@ -87,7 +87,9 @@ but in the unit's cgroup, and stopping the agent must leave VMs running for the
 next start to reconcile.
 
 Credential and enrollment files readable by group or others, or reached
-through a symlink, are refused. The HTTP client follows no redirects.
+through a symlink, are refused. The HTTP client follows no redirects, and reads
+at most 16 MiB of an answer and 800 bytes of an error; the console and content
+sockets take messages of at most 1 MiB.
 
 ## Reconcile rules
 
@@ -156,7 +158,9 @@ registered for the Run:
    removes the file;
 4. read the image with `qemu-img info -f qcow2` and refuse one that names a
    backing file or is larger than `disk_gib`;
-5. create an empty qcow2 overlay of `disk_gib` in the VM directory;
+5. refuse a spec past the API's own bounds (64 CPUs, 262144 MiB of memory,
+   2048 GiB of disk), and create an empty qcow2 overlay of `disk_gib` in the
+   VM directory;
 6. when the mount policy has a workspace, refuse a virtiofsd older than 1.13
    before the image is fetched, create a sparse 0600 `upper.img` of `disk_gib`
    for `rw`, and start virtiofsd read-only over the workspace in its own

@@ -36,6 +36,9 @@ use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
 use crate::libs::shell::ShellGate;
 
+const MAX_CPU: u32 = 64;
+const MAX_MEMORY_MIB: u32 = 262_144;
+const MAX_DISK_GIB: u32 = 2048;
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const POWERDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 const KILL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -536,6 +539,13 @@ impl QemuRuntime {
         });
         write_private(&paths.session(), session.to_string().as_bytes())?;
 
+        let spec = &run.spec.runtime;
+        // The API bounds these the same way; a runner never trusts it to.
+        if spec.cpu > MAX_CPU || spec.memory_mib > MAX_MEMORY_MIB || spec.disk_gib > MAX_DISK_GIB {
+            return Err(AgentError::Runtime(
+                "the runtime spec is past the runner's ceiling".into(),
+            ));
+        }
         let disk = u64::from(run.spec.runtime.disk_gib) * GIB;
         let size = self.base_virtual_size(base).await?;
         if disk < size {

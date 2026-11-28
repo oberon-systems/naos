@@ -9,7 +9,7 @@ use crate::libs::error::AgentError;
 use crate::libs::image::ImageSource;
 use crate::libs::lease::LeaseClock;
 use crate::libs::placement::Placement;
-use crate::libs::reconciler::reconcile;
+use crate::libs::reconciler::reconcile_within;
 use crate::libs::runtime::Runtime;
 
 pub const STARTUP_GRACE: Duration = Duration::from_secs(60);
@@ -115,13 +115,14 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
         let mut current = credentials.clone();
         let mut lost = None;
         let failures = {
-            let mut reconciling = std::pin::pin!(reconcile(
+            let mut reconciling = std::pin::pin!(reconcile_within(
                 &self.api,
                 &self.runtime,
                 self.images.as_ref(),
                 &credentials,
                 &desired,
                 &actual,
+                usize::try_from(self.capacity).unwrap_or(usize::MAX),
             ));
             loop {
                 let wait = interval.min(self.lease.remaining(Instant::now()));
