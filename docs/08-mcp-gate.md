@@ -117,9 +117,17 @@ constraint. A constraint is exactly one of:
 | Constraint | Holds when |
 |---|---|
 | `equals` | the argument is this JSON value |
-| `prefix` | the argument is a string that starts with it |
+| `prefix` | the argument is a string under it: it starts with the prefix, which, when it ends in a letter, digit, `-` or `_`, is followed by nothing or by `/`, `\`, `?`, `#` or `:`; it holds no `.` or `..` segment and no `%` before its query |
 | `regex` | the argument is a string the pattern matches as a whole |
 | `schema` | the argument fits the schema fragment |
+
+A `resource` prefix matches a URI by the same rule. `file:///docs` therefore
+takes `file:///docs/a` and not `file:///docs-private/a`, `https://example.com`
+does not take `https://example.com.evil.example/`, while `https://www.` still
+takes every `www.` host. A percent escape
+in the path matches no prefix of either effect, since an upstream may decode
+it into a separator or a dot segment; the call then falls to the default
+deny.
 
 The schema fragment is a subset of JSON Schema: `type`, `enum`, `const`,
 `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `items`,

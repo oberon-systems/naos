@@ -160,6 +160,35 @@ fn a_denied_call_spends_no_budget() {
 }
 
 #[test]
+fn a_prefix_ending_in_a_name_ends_at_a_separator() {
+    let rules = rules(json!([
+        {"server": "alpha", "resource": "file:///docs", "effect": "allow"},
+        {"server": "alpha", "resource": "docs:", "effect": "allow"},
+        {"server": "alpha", "resource": "https://www.", "effect": "allow"},
+        {"server": "alpha", "resource": "https://example.com", "effect": "allow"},
+    ]));
+
+    for uri in [
+        "file:///docs",
+        "file:///docs/a",
+        "file:///docs?x",
+        "docs:a",
+        "https://www.example.com/",
+        "https://example.com:443/a",
+    ] {
+        assert!(rules.resource("alpha", uri).is_ok(), "{uri}");
+    }
+    for uri in [
+        "file:///docs-private/x",
+        "file:///docsx",
+        "file:///doc%73/x",
+        "https://example.com.evil.example/",
+    ] {
+        assert_eq!(rules.resource("alpha", uri), Err(None), "{uri}");
+    }
+}
+
+#[test]
 fn resources_follow_allow_and_deny_prefixes() {
     let rules = rules(json!([
         {"server": "alpha", "resource": "docs://", "effect": "allow"},
@@ -226,6 +255,16 @@ fn a_dot_segment_after_an_allowed_prefix_never_matches() {
     ));
     assert!(!allowed(&prefix, json!({"query": "/workspace/./a"})));
     assert!(!allowed(&prefix, json!({"query": "/workspace/%2e%2E/etc"})));
+    assert!(!allowed(
+        &prefix,
+        json!({"query": "/workspace/%2e%2e%2fetc"})
+    ));
+    assert!(!allowed(&prefix, json!({"query": "/workspace/..%5cetc"})));
+    assert!(!allowed(
+        &prefix,
+        json!({"query": "/workspace/%252e%252e/etc"})
+    ));
+    assert!(allowed(&prefix, json!({"query": "/workspace/a?q=%2f"})));
     assert!(allowed(&prefix, json!({"query": "/workspace/a..b/c"})));
     assert_eq!(
         resources.resource("alpha", "docs://alpha/../beta/key"),

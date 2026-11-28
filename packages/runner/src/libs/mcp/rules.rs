@@ -424,11 +424,24 @@ impl Rules {
     }
 }
 
-// A prefix says nothing about where a `.` or `..` segment after it leads, so such text never matches.
+const SEPARATORS: [char; 5] = ['/', '\\', '?', '#', ':'];
+
+// A prefix says nothing about where a `.` or `..` segment after it leads, nor what an upstream
+// decodes a `%` escape in the path into, so such text never matches, whatever the rule's effect.
 fn under(text: &str, prefix: &str) -> bool {
-    let decoded = text.replace("%2e", ".").replace("%2E", ".");
-    text.starts_with(prefix)
-        && !decoded
+    let Some(rest) = text.strip_prefix(prefix) else {
+        return false;
+    };
+    // A prefix ending in a name names all of it: `/docs` is not `/docs-private`.
+    let mid_name = prefix
+        .chars()
+        .last()
+        .is_some_and(|last| last.is_alphanumeric() || matches!(last, '-' | '_'));
+    let bounded = rest.is_empty() || !mid_name || rest.starts_with(SEPARATORS);
+    let path = text.split(['?', '#']).next().unwrap_or_default();
+    bounded
+        && !path.contains('%')
+        && !text
             .split(['/', '\\', '?', '#'])
             .any(|segment| segment == "." || segment == "..")
 }
