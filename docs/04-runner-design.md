@@ -238,6 +238,10 @@ when the settings do not load, since the event would then be lost. The socket si
 so only the runner's user can open it.
 
 QEMU also appends everything the guest writes to `ttyS0` to `console.log`.
+Both logs sit on the runner's disk, so once a second the agent checks their
+size: a `console.log` past 1 GiB, the largest console the API holds, or a
+`boot.log` past 1 MiB writes `run_failed` naming the log and kills the VM,
+which the next pass then fails as lost.
 For every running VM the agent holds a websocket to
 `WS /api/v1/runners/{runner_id}/runs/{run_id}/console`, carrying its bearer
 token. It sends what the API does not hold yet as eight bytes of offset

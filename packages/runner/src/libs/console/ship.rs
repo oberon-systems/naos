@@ -7,16 +7,20 @@ use std::time::Duration;
 use url::Url;
 
 use crate::libs::api::Api;
+use crate::libs::audit;
 use crate::libs::console::control;
 use crate::libs::console::live::Sessions;
 use crate::libs::credentials::{CredentialStore, Credentials};
 use crate::libs::error::AgentError;
 use crate::libs::qemu::VmPaths;
-use crate::libs::runtime::scan;
+use crate::libs::runtime::{kill_vm, scan};
 
 pub const SHIP_INTERVAL: Duration = Duration::from_secs(1);
 const CHUNK: usize = 64 * 1024;
 const CHUNKS_PER_TICK: usize = 16;
+// The API never holds more console than its largest limit, and the boot probe needs a few lines.
+pub const CONSOLE_LOG_CAP: u64 = 1 << 30;
+pub const BOOT_LOG_CAP: u64 = 1 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shipped {
@@ -69,10 +73,17 @@ impl<A: Api> Shipper<A> {
         self.sessions
             .keep(&self.api_url, &credentials, &self.vm_dir, &running);
         for vm in running {
+            let paths = VmPaths::new(self.vm_dir.join(&vm.vm_id));
+            if let Some(log) = over_cap(&paths) {
+                audit::run_failed(&vm.run_id, &format!("{log} passed its size cap"));
+                if let Err(err) = kill_vm(&vm.vm_id).await {
+                    tracing::error!(error = %err, run_id = vm.run_id, "cannot stop a VM past its log cap");
+                }
+                continue;
+            }
             if self.sessions.holds(&vm.vm_id) {
                 continue;
             }
-            let paths = VmPaths::new(self.vm_dir.join(&vm.vm_id));
             let state = self
                 .shipped
                 .get(&vm.vm_id)
@@ -101,6 +112,18 @@ impl<A: Api> Shipper<A> {
             self.shipped.insert(vm.vm_id, report.shipped);
         }
         Ok(())
+    }
+}
+
+/// The guest writes both logs on the runner's disk, shared by every Run, so neither may grow unbounded.
+pub fn over_cap(paths: &VmPaths) -> Option<&'static str> {
+    let size = |path: PathBuf| std::fs::metadata(path).map_or(0, |meta| meta.len());
+    if size(paths.console_log()) > CONSOLE_LOG_CAP {
+        Some("console.log")
+    } else if size(paths.boot_log()) > BOOT_LOG_CAP {
+        Some("boot.log")
+    } else {
+        None
     }
 }
 
@@ -198,6 +221,26 @@ mod tests {
         let path = dir.path().join("console.log");
         std::fs::write(&path, content).expect("log");
         (dir, path)
+    }
+
+    #[test]
+    fn a_log_past_its_cap_is_named() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = VmPaths::new(dir.path().to_path_buf());
+        let sized = |path: PathBuf, len: u64| {
+            std::fs::File::create(path)
+                .and_then(|file| file.set_len(len))
+                .expect("sparse log");
+        };
+
+        assert_eq!(over_cap(&paths), None);
+        sized(paths.console_log(), CONSOLE_LOG_CAP);
+        sized(paths.boot_log(), BOOT_LOG_CAP);
+        assert_eq!(over_cap(&paths), None);
+        sized(paths.boot_log(), BOOT_LOG_CAP + 1);
+        assert_eq!(over_cap(&paths), Some("boot.log"));
+        sized(paths.console_log(), CONSOLE_LOG_CAP + 1);
+        assert_eq!(over_cap(&paths), Some("console.log"));
     }
 
     #[tokio::test]

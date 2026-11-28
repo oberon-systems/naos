@@ -944,6 +944,11 @@ async fn wait_gone(vm_id: &str, timeout: Duration) -> bool {
     true
 }
 
+/// Kills a VM the runner will not let run on; the reconciler then finds it lost.
+pub async fn kill_vm(vm_id: &str) -> Result<(), AgentError> {
+    terminate(vm_id).await
+}
+
 async fn terminate(vm_id: &str) -> Result<(), AgentError> {
     let Some(pid) = find_pid(vm_id) else {
         return Ok(());
