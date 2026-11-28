@@ -10,9 +10,13 @@ from naos_api.models import OperatorCredential
 from naos_api.nonces import Nonces
 
 CREDENTIAL_SECONDS = 3600
+# A credential renewed from a credential keeps its login time, so the chain ends here.
+SESSION_SECONDS = 12 * 3600
 WINDOW_SECONDS = 300
 OPERATOR = "operator"
-CREDENTIAL = re.compile(r"([A-Za-z0-9_-]{1,32})\.([0-9]{1,10})\.([0-9]{1,12})\.[0-9a-f]{32}")
+CREDENTIAL = re.compile(
+    r"([A-Za-z0-9_-]{1,32})\.([0-9]{1,10})\.([0-9]{1,12})\.([0-9]{1,12})\.[0-9a-f]{32}"
+)
 TIMESTAMP = re.compile(r"[0-9]{1,12}")
 NONCE = re.compile(r"[0-9a-f]{32}")
 SIGNATURE = re.compile(r"[0-9a-f]{64}")
@@ -56,9 +60,17 @@ def key_of(keys: dict[str, str], credential: str) -> str | None:
     return hmac.new(bytes.fromhex(master), credential.encode(), hashlib.sha256).hexdigest()
 
 
-def issue(session: Session, keys: dict[str, str], kid: str, now: int) -> Issued:
-    expires_at = now + CREDENTIAL_SECONDS
-    credential = f"{kid}.{generation(session)}.{expires_at}.{secrets.token_hex(16)}"
+def logged_in_at(credential: str) -> int | None:
+    parsed = CREDENTIAL.fullmatch(credential)
+    return int(parsed[4]) if parsed is not None else None
+
+
+def issue(
+    session: Session, keys: dict[str, str], kid: str, now: int, login_at: int | None = None
+) -> Issued:
+    login = now if login_at is None else login_at
+    expires_at = min(now + CREDENTIAL_SECONDS, login + SESSION_SECONDS)
+    credential = f"{kid}.{generation(session)}.{expires_at}.{login}.{secrets.token_hex(16)}"
     key = key_of(keys, credential)
     if key is None:
         raise ValueError("the issuing master key is not configured")

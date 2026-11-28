@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import BaseModel
@@ -17,25 +19,33 @@ class CredentialOut(BaseModel):
     expires_at: int
 
 
-# The operator token logs in; a request signed with a live credential renews it.
-async def _logged_in(request: Request, session: SessionDep, now: NowDep) -> None:
+# The operator token logs in; a request signed with a live credential renews it, up to
+# SESSION_SECONDS after the token login it descends from. Answers that login's time.
+async def _logged_in(request: Request, session: SessionDep, now: NowDep) -> int:
     scheme, token = get_authorization_scheme_param(request.headers.get("authorization"))
-    if scheme.lower() != "bearer":
-        await require_principal(request, session, now)
-    elif not operator_login(token):
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "operator is not authorized",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    if scheme.lower() == "bearer":
+        if not operator_login(token):
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "operator is not authorized",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return now
+    await require_principal(request, session, now)
+    login_at = credentials.logged_in_at(request.headers.get("x-credential", ""))
+    if login_at is None or login_at + credentials.SESSION_SECONDS <= now:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "log in with the operator token again")
+    return login_at
 
 
-@router.post("/credential", dependencies=[Depends(_logged_in)])
-def credential(session: SessionDep, now: NowDep) -> CredentialOut:
+@router.post("/credential")
+def credential(
+    session: SessionDep, now: NowDep, login_at: Annotated[int, Depends(_logged_in)]
+) -> CredentialOut:
     settings = get_settings()
     if settings.master_kid is None or settings.master_kid not in settings.master_keys:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "operator credentials are off")
-    issued = credentials.issue(session, settings.master_keys, settings.master_kid, now)
+    issued = credentials.issue(session, settings.master_keys, settings.master_kid, now, login_at)
     audit.record(
         session, "operator_credential_issued", actor="operator", expires_at=issued.expires_at
     )

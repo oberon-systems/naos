@@ -8,10 +8,12 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
+from sqlmodel import Session
 from starlette.websockets import WebSocketDisconnect
 
 from naos_api import cli, credentials
@@ -130,7 +132,7 @@ def test_a_signature_outside_the_window_is_refused(api: TestClient, login: Login
 
 
 def test_an_expired_credential_is_refused(api: TestClient) -> None:
-    gone = f"k1.0.{int(time.time()) - 1}.{'b' * 32}"
+    gone = f"k1.0.{int(time.time()) - 1}.{int(time.time()) - 10}.{'b' * 32}"
     key = credentials.key_of(MASTER, gone)
     assert key is not None
     issued = credentials.Issued(credential=gone, key=key, expires_at=int(time.time()) - 1)
@@ -201,6 +203,31 @@ def test_an_encoded_path_is_signed_as_it_travels(api: TestClient, login: Login) 
     answer = api.get(path, headers=signed(login(), "GET", path))
 
     assert answer.status_code == 404, answer.text
+
+
+def test_a_renewed_credential_never_outlives_its_session(api: TestClient, login: Login) -> None:
+    now = int(time.time())
+    with Session(cast(FastAPI, api.app).state.db.engine) as session:
+        near = credentials.issue(
+            session, MASTER, "k1", now, now - credentials.SESSION_SECONDS + 100
+        )
+    # Past its session but not expired: only a key holder could make one, as this test does.
+    stale = f"k1.0.{now + 100}.{now - credentials.SESSION_SECONDS}.{'c' * 32}"
+    over = credentials.Issued(stale, credentials.key_of(MASTER, stale) or "", now + 100)
+    path = "/api/v1/auth/credential"
+
+    renewed = api.post(path, headers=signed(near, "POST", path))
+    refused = api.post(path, headers=signed(over, "POST", path))
+    fresh = login()
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["expires_at"] == near.expires_at == now + 100
+    assert (
+        credentials.logged_in_at(renewed.json()["credential"])
+        == now - credentials.SESSION_SECONDS + 100
+    )
+    assert refused.status_code == 401
+    assert fresh.expires_at >= now + credentials.CREDENTIAL_SECONDS
 
 
 def test_a_fresh_app_is_unauthorized_without_a_handler(settings: Settings) -> None:

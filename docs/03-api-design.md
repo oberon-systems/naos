@@ -59,8 +59,11 @@ timestamp is more than 300 seconds off, the credential has expired or belongs to
 an earlier generation, the signature differs, or the nonce was seen before; a
 socket upgrade is signed as a `GET` with an empty body.
 
-The same route, signed with a live credential, issues a new one, and
-`POST /auth/logout` ends every credential issued so far. `naos-api sign METHOD PATH`
+The same route, signed with a live credential, issues a new one. The
+credential carries the time of the token login it descends from, and no
+renewal lasts past twelve hours after that login, so a credential chain ends
+and the token has to log in again. `POST /auth/logout` ends every credential
+issued so far. `naos-api sign METHOD PATH`
 logs in with the token file and prints the headers for one request. It sends
 the token only to an `https` api, or over `http` to `localhost` or a loopback
 address, through no proxy, and follows no redirect:
