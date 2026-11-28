@@ -208,7 +208,12 @@ one:
 A gate reason never carries a host path or a subprocess's output
 ([07](07-shell-gate.md)). The broker timeout sits above the limits of the gates
 themselves and bounds what they do not, such as a DNS lookup that never
-returns. Gate budgets live with the Run, so a new session does not reset them.
+returns; a `grep` walk stops as soon as its call has ended, timeout included.
+An upstream's error text is redacted before it is cut to 200 characters, and
+a secret is redacted in object keys as well as values. A policy document
+that does not parse fails with `the document does not parse`, never the
+parser's own text. Gate budgets live with the Run, so a new session does not
+reset them.
 
 ## External servers
 

@@ -25,7 +25,7 @@ use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 use crate::libs::api::DesiredRun;
 use crate::libs::audit;
 use crate::libs::config::{prepare_private_dir, RuntimeConfig};
-use crate::libs::error::AgentError;
+use crate::libs::error::{unparsed, AgentError};
 use crate::libs::ids::random_hex;
 use crate::libs::image::{ImageCache, ImageSource};
 use crate::libs::mcp::{self, McpGate};
@@ -990,7 +990,7 @@ fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
     };
     let refuse = |reason: String| AgentError::Runtime(format!("invalid mount policy: {reason}"));
     let doc: MountDoc =
-        serde_json::from_value(document.clone()).map_err(|err| refuse(err.to_string()))?;
+        serde_json::from_value(document.clone()).map_err(|err| refuse(unparsed(&err).into()))?;
     let Some(entry) = doc
         .mounts
         .into_iter()

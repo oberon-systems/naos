@@ -1,6 +1,6 @@
 //! Host-side HTTP(S) capability. Only the MCP broker calls it.
 use crate::libs::audit;
-use crate::libs::error::AgentError;
+use crate::libs::error::{unparsed, AgentError};
 use crate::libs::ids::random_hex;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::HeaderMap;
@@ -107,7 +107,7 @@ impl Rules {
     fn parse(document: Option<&Value>) -> Result<Self, AgentError> {
         let doc: PolicyDoc = match document {
             Some(value) => {
-                serde_json::from_value(value.clone()).map_err(|err| invalid(&format!("{err}")))?
+                serde_json::from_value(value.clone()).map_err(|err| invalid(unparsed(&err)))?
             }
             None => PolicyDoc {
                 allow: vec![],
@@ -460,11 +460,11 @@ fn normalize_host(host: &str) -> Option<String> {
     }
 }
 
-/// NAT64, 6to4, Teredo and IPv4-compatible addresses reach an IPv4 host the checks above never
-/// saw; site-local, documentation and discard ranges are never a public destination.
+/// NAT64, 6to4, Teredo, IPv4-compatible and IPv4-translated (SIIT) addresses reach an IPv4 host
+/// the checks above never saw; site-local, documentation and discard ranges are never public.
 fn carries_v4_or_reserved(segments: [u16; 8]) -> bool {
     match segments {
-        [0, 0, 0, 0, 0, 0, ..] => true,
+        [0, 0, 0, 0, 0, 0, ..] | [0, 0, 0, 0, 0xffff, 0, ..] => true,
         [0x64, 0xff9b, ..] | [0x2002, ..] | [0x2001, 0, ..] | [0x2001, 0xdb8, ..] => true,
         [0x100, 0, 0, 0, ..] => true,
         [first, ..] => first & 0xffc0 == 0xfec0,
@@ -474,7 +474,7 @@ fn carries_v4_or_reserved(segments: [u16; 8]) -> bool {
 pub(crate) fn forbidden(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
-            let [a, b, ..] = v.octets();
+            let [a, b, c, _] = v.octets();
             v.is_unspecified()
                 || v.is_loopback()
                 || v.is_multicast()
@@ -484,6 +484,7 @@ pub(crate) fn forbidden(ip: IpAddr) -> bool {
                 || (a == 169 && b == 254)
                 || (a == 172 && (16..=31).contains(&b))
                 || (a == 192 && (b == 0 || b == 168))
+                || (a == 192 && b == 88 && c == 99)
                 || (a == 198 && (18..=19).contains(&b))
                 || a >= 224
         }

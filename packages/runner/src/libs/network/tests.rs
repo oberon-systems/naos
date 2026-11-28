@@ -489,3 +489,16 @@ fn ipv6_ranges_that_carry_ipv4_are_reserved() {
     }
     assert!(!forbidden("2606:4700::1111".parse().expect("ip")));
 }
+
+#[test]
+fn translated_and_relay_addresses_are_forbidden() {
+    for raw in [
+        "::ffff:0:7f00:1",
+        "::ffff:0:a00:1",
+        "192.88.99.1",
+        "::ffff:127.0.0.1",
+    ] {
+        assert!(forbidden(raw.parse().expect("address")), "{raw}");
+    }
+    assert!(!forbidden(PUBLIC));
+}

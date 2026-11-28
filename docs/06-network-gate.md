@@ -110,9 +110,11 @@ destination, `ip` against the set of addresses the name resolved to.
 
 Reserved covers loopback, unspecified, multicast, `0.0.0.0/8`, `10.0.0.0/8`,
 `100.64.0.0/10`, `169.254.0.0/16` - which is the cloud metadata endpoint -
-`172.16.0.0/12`, `192.0.0.0/16`, `192.168.0.0/16`, `198.18.0.0/15` and
-`224.0.0.0/4` upwards, and for IPv6 the unspecified and loopback addresses,
-multicast, `fc00::/7`, `fe80::/10` and any IPv4-mapped form of the above.
+`172.16.0.0/12`, `192.0.0.0/16`, `192.88.99.0/24`, `192.168.0.0/16`,
+`198.18.0.0/15` and `224.0.0.0/4` upwards, and for IPv6 the unspecified and
+loopback addresses, multicast, `fc00::/7`, `fe80::/10`, the IPv4-compatible,
+IPv4-translated (`::ffff:0:0/96`), NAT64, 6to4 and Teredo forms, and any
+IPv4-mapped form of the above.
 
 The addresses that passed authorization are pinned into the client, so the
 connection goes to what was authorized and a second DNS answer cannot redirect

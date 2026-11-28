@@ -858,3 +858,15 @@ fn a_home_mount_through_a_symlink_is_refused() {
 
     assert!(refused.is_err());
 }
+
+#[test]
+fn a_search_whose_call_ended_stops() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("notes.txt"), "alpha\n").expect("write");
+
+    let stopped = grep(&[], dir.path(), "alpha", &AtomicBool::new(true));
+    let running = grep(&[], dir.path(), "alpha", &AtomicBool::new(false));
+
+    assert_eq!(stopped.err(), Some("the search was cancelled"));
+    assert!(matches!(running, Ok(ShellResponse::Matches(found)) if found.len() == 1));
+}

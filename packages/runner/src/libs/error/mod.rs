@@ -21,3 +21,9 @@ pub enum AgentError {
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
 }
+
+/// A policy document that does not parse fails the Run with this, never the parser's text.
+pub fn unparsed(err: &serde_json::Error) -> &'static str {
+    tracing::warn!(error = %err, "a policy document does not parse");
+    "the document does not parse"
+}

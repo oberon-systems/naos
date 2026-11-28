@@ -1,6 +1,6 @@
 //! Host-side read-only filesystem capabilities. Only the MCP broker calls it.
 use crate::libs::audit;
-use crate::libs::error::AgentError;
+use crate::libs::error::{unparsed, AgentError};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -8,6 +8,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
@@ -20,6 +21,7 @@ const MAX_ENTRIES: usize = 1000;
 const MAX_MATCHES: usize = 200;
 const MAX_LINE: usize = 4096;
 const MAX_GREP_FILES: usize = 5000;
+const MAX_GREP_ENTRIES: usize = 50_000;
 const MAX_OUTPUT: usize = 1024 * 1024;
 const MAX_CALLS: u32 = 600;
 const WINDOW: Duration = Duration::from_secs(60);
@@ -170,8 +172,8 @@ impl ShellGate {
         let allow = granted_by(shell)?;
         let mut roots = Vec::new();
         if let Some(value) = mounts {
-            let doc: MountDoc = serde_json::from_value(value.clone())
-                .map_err(|err| bad_mount(&format!("{err}")))?;
+            let doc: MountDoc =
+                serde_json::from_value(value.clone()).map_err(|err| bad_mount(unparsed(&err)))?;
             for entry in doc.mounts {
                 roots.push(Root {
                     guest: guest_root(&entry.guest_path)?,
@@ -240,7 +242,10 @@ impl ShellGate {
             ShellRequest::ListDir { .. } => blocking(move || list_dir(&target)).await,
             ShellRequest::Grep { pattern, .. } => {
                 let (roots, pattern) = (Arc::clone(&self.roots), pattern.clone());
-                blocking(move || grep(&roots, &target, &pattern)).await
+                // Set when this call ends, broker timeout included, so the walk stops with it.
+                let ended = Ended(Arc::new(AtomicBool::new(false)));
+                let stop = Arc::clone(&ended.0);
+                blocking(move || grep(&roots, &target, &pattern, &stop)).await
             }
             ShellRequest::GitStatus { .. } => self.git(&target, GIT_STATUS).await,
             ShellRequest::GitDiff { .. } => self.git(&target, GIT_DIFF).await,
@@ -413,6 +418,14 @@ impl ShellGate {
     }
 }
 
+struct Ended(Arc<AtomicBool>);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 // Filesystem walks block, so they run off the async threads and the broker timeout can answer.
 async fn blocking<F>(work: F) -> Result<ShellResponse, &'static str>
 where
@@ -436,14 +449,23 @@ fn guest_of(roots: &[Root], host: &Path) -> String {
 
 // A literal search in process: no pattern reaches a regular expression engine or a binary,
 // so neither injection nor a pathological pattern is reachable from here.
-fn grep(roots: &[Root], target: &Path, pattern: &str) -> Result<ShellResponse, &'static str> {
+fn grep(
+    roots: &[Root],
+    target: &Path,
+    pattern: &str,
+    stop: &AtomicBool,
+) -> Result<ShellResponse, &'static str> {
     if pattern.is_empty() || pattern.len() > MAX_LINE {
         return Err("pattern is empty or too long");
     }
     let mut matches = Vec::new();
     let mut files = 0usize;
+    let mut entries = 0usize;
     let mut stack = vec![target.to_owned()];
     while let Some(current) = stack.pop() {
+        if stop.load(Ordering::Relaxed) {
+            return Err("the search was cancelled");
+        }
         let meta = fs::symlink_metadata(&current).map_err(|_| "path is unreadable")?;
         if meta.is_symlink() {
             continue;
@@ -451,9 +473,14 @@ fn grep(roots: &[Root], target: &Path, pattern: &str) -> Result<ShellResponse, &
         if meta.is_dir() {
             let mut names: Vec<PathBuf> = fs::read_dir(&current)
                 .map_err(|_| "directory is unreadable")?
+                .take(MAX_GREP_ENTRIES.saturating_sub(entries) + 1)
                 .map(|entry| entry.map(|entry| entry.path()))
                 .collect::<Result<_, _>>()
                 .map_err(|_| "directory is unreadable")?;
+            entries += names.len();
+            if entries > MAX_GREP_ENTRIES {
+                return Err("too many entries to search");
+            }
             names.sort();
             stack.extend(names.into_iter().rev());
             continue;
@@ -534,7 +561,7 @@ fn granted_by(shell: Option<&Value>) -> Result<BTreeSet<Capability>, AgentError>
         return Ok(BTreeSet::new());
     };
     let policy: PolicyDoc =
-        serde_json::from_value(value.clone()).map_err(|err| invalid(&format!("{err}")))?;
+        serde_json::from_value(value.clone()).map_err(|err| invalid(unparsed(&err)))?;
     Ok(policy.allow.into_iter().collect())
 }
 

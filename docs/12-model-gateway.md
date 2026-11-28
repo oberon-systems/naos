@@ -115,7 +115,8 @@ nothing else ([06](06-network-gate.md)).
 - A missing or expired credential refuses the call before anything leaves
   the host.
 - Every byte of an answer passes a redactor that replaces the key with
-  `<redacted>`, including a key split across two chunks.
+  `<redacted>`, including a key split across two chunks, and so do the
+  `content-type`, `request-id` and `x-request-id` headers it passes back.
 
 ## Budget and rate
 

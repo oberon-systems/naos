@@ -16,7 +16,7 @@ use super::rules::Rules;
 use super::{CALL_TIMEOUT, PROTOCOL_VERSIONS};
 use crate::libs::api::RunCredential;
 use crate::libs::audit;
-use crate::libs::error::AgentError;
+use crate::libs::error::{unparsed, AgentError};
 use crate::libs::network::{GateRequest, NetworkGate};
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -200,7 +200,7 @@ impl Policy {
             return Ok(Self::default());
         };
         let doc: PolicyDoc =
-            serde_json::from_value(value.clone()).map_err(|err| invalid(&err.to_string()))?;
+            serde_json::from_value(value.clone()).map_err(|err| invalid(unparsed(&err)))?;
         let servers = doc
             .servers
             .into_iter()
@@ -502,8 +502,12 @@ impl McpGate {
                 redact(&mut value, &secret);
                 Ok(value)
             }
-            (Err(mut failure), Some(secret)) => {
-                failure.reason = failure.reason.replace(&secret, REDACTED);
+            // Cut only once redacted, so a cut inside the bearer leaves no part of it behind.
+            (Err(mut failure), bearer) => {
+                if let Some(secret) = bearer {
+                    failure.reason = failure.reason.replace(&secret, REDACTED);
+                }
+                failure.reason = failure.reason.chars().take(MAX_REASON).collect();
                 Err(failure)
             }
             (outcome, None) => outcome,
@@ -693,7 +697,6 @@ impl McpGate {
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown error");
-            let message: String = message.chars().take(MAX_REASON).collect();
             return Err(Refusal::Failed(Failure::provider(format!(
                 "server error: {message}"
             ))));
@@ -787,7 +790,15 @@ fn redact(value: &mut Value, secret: &str) {
     match value {
         Value::String(text) if text.contains(secret) => *text = text.replace(secret, REDACTED),
         Value::Array(items) => items.iter_mut().for_each(|item| redact(item, secret)),
-        Value::Object(fields) => fields.values_mut().for_each(|item| redact(item, secret)),
+        Value::Object(fields) => {
+            *fields = std::mem::take(fields)
+                .into_iter()
+                .map(|(key, mut item)| {
+                    redact(&mut item, secret);
+                    (key.replace(secret, REDACTED), item)
+                })
+                .collect();
+        }
         _ => {}
     }
 }
@@ -801,4 +812,20 @@ fn gate_reason(err: AgentError) -> String {
 
 fn invalid(reason: &str) -> AgentError {
     AgentError::Runtime(format!("invalid mcp policy: {reason}"))
+}
+
+#[cfg(test)]
+mod redaction {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_secret_is_redacted_in_keys_too() {
+        let mut value = json!({"k-key-1": ["key-1"], "plain": "x key-1 y", "n": {"key-1": 1}});
+
+        redact(&mut value, "key-1");
+
+        assert!(!value.to_string().contains("key-1"), "{value}");
+    }
 }

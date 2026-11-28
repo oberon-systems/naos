@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::libs::api::RunCredential;
 use crate::libs::audit;
-use crate::libs::error::AgentError;
+use crate::libs::error::{unparsed, AgentError};
 use crate::libs::network::{GateRequest, NetworkGate};
 
 mod http;
@@ -278,11 +278,11 @@ impl Policy {
             return Ok(Self::default());
         };
         let doc: PolicyDoc =
-            serde_json::from_value(value.clone()).map_err(|err| invalid(&err.to_string()))?;
+            serde_json::from_value(value.clone()).map_err(|err| invalid(unparsed(&err)))?;
         let mut providers: Vec<Arc<Provider>> = Vec::new();
         for source in doc.providers {
             let provider: ProviderDoc =
-                serde_json::from_value(source.clone()).map_err(|err| invalid(&err.to_string()))?;
+                serde_json::from_value(source.clone()).map_err(|err| invalid(unparsed(&err)))?;
             let url = Url::parse(&provider.url)
                 .map_err(|err| invalid(&format!("{}: {err}", provider.name)))?;
             let host = url
@@ -703,10 +703,13 @@ impl ModelGate {
             .iter()
             .filter(|(name, _)| RETURNED.contains(&name.as_str()))
             .filter_map(|(name, value)| {
-                value
-                    .to_str()
-                    .ok()
-                    .map(|value| (name.as_str().to_owned(), value.to_owned()))
+                value.to_str().ok().map(|value| {
+                    let value = replace(value.as_bytes(), secret.as_bytes());
+                    (
+                        name.as_str().to_owned(),
+                        String::from_utf8_lossy(&value).into_owned(),
+                    )
+                })
             })
             .collect();
         let event_stream = response

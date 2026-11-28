@@ -248,7 +248,7 @@ async fn the_runner_downloads_from_public_https_only() {
         ("https://[::1]/a", false),
         ("https://169.254.169.254/a", false),
         ("http://images.example.com/a", false),
-        ("https://8.8.8.8/a", true),
+        ("https://203.0.113.10/a", true),
     ] {
         assert_eq!(reachable(&Url::parse(url).expect("url")), ok, "{url}");
     }

@@ -205,6 +205,7 @@ validated like the QEMU paths ([04](04-runner-design.md)).
 | grep matches | 200 |
 | grep line length | 4096 bytes |
 | grep files searched | 5000 |
+| grep entries listed | 50 000, directories included |
 | git timeout | 10 seconds |
 | git output | 1 MiB |
 | calls per Run | 600 per 60 second window |
