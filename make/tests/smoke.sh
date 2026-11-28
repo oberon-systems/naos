@@ -411,9 +411,19 @@ check_gates() {
         # shellcheck disable=SC2086  # the three fields are one argument each
         [ "$(mcp_calls $call)" -ge 1 ] || fail "no mcp_call for: $call"
     done
-    # One denied call per rule kind: a whole server by prefix, equality, a regex, a schema, a budget.
-    [ "$(grep -o 'denied by rule [0-9]*' "$TEMP_DIR/console.log" | sort -u | wc -l)" -eq 3 ] ||
-        fail "the deny rules did not each refuse their call"
+    # One denied call per argument rule: a prefix, an equality, a regex. Read from the runner's audit,
+    # since the console is a tmux screen that can drop a burst of replies; the guest still sees one.
+    local rules=""
+    for tool in list_dir grep read_file; do
+        rules="$rules $(grep '"event":"mcp_call"' "$TEMP_DIR/agent.log" |
+            grep "\"server\":\"shell\",\"tool\":\"$tool\",.*\"decision\":\"deny\"" |
+            sed -n 's/.*"category":"denied","rule":"\([0-9]*\)".*/\1/p' | tail -1)"
+    done
+    # shellcheck disable=SC2086  # one rule number per word
+    [ "$(printf '%s\n' $rules | sort -u | wc -l)" -eq 3 ] ||
+        fail "the deny rules did not each refuse their call: rules$rules"
+    grep -q 'denied by rule [0-9]' "$TEMP_DIR/console.log" ||
+        fail "a refused call did not name its rule"
     # Counted in the runner log: the console is a terminal, and a burst of replies can lose a line.
     [ "$(grep '"event":"mcp_call"' "$TEMP_DIR/agent.log" |
         grep -c '"decision":"deny".*"category":"denied","rule":"none"')" -ge 4 ] ||
