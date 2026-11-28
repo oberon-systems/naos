@@ -82,6 +82,12 @@ def headers(issued: Issued, method: str, target: str, body: bytes, now: int) -> 
     }
 
 
+def current(session: Session, credential: str, now: int) -> bool:
+    """A credential verified before still holds: not expired, and no logout since."""
+    parsed = CREDENTIAL.fullmatch(credential)
+    return parsed is not None and int(parsed[3]) > now and int(parsed[2]) == generation(session)
+
+
 def verify(
     session: Session,
     keys: dict[str, str],

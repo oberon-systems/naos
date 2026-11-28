@@ -307,7 +307,9 @@ operator request, writes a `console_attached` audit event with actor
 the runner reads, raw - redraws and lone echoed spaces included, since a
 terminal needs all of them and only the store is normalised. Nothing is held
 for a terminal that is not open. The socket closes once the Run has left
-STOPPING and every byte was sent.
+STOPPING and every byte was sent. Every five seconds it checks its credential
+again and closes with 1008 once a logout or the credential's expiry has ended
+it.
 
 A viewer speaks back. A text frame is the grid it asks for,
 `{"cols": n, "rows": n, "view": "panel" | "window", "take": bool}`, and the answer carries

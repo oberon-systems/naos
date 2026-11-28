@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, WebSocke
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
 
-from naos_api import consoles, runners
+from naos_api import consoles, credentials, runners
 from naos_api.auth import require_operator_connection, require_runner_connection
 from naos_api.clock import clock_of
 from naos_api.console_hub import ConsoleHub, Outbox, OutboxFull
@@ -139,11 +139,18 @@ async def attach(websocket: WebSocket, run_id: str) -> None:
     await websocket.accept()
     owner = uuid4().hex
     listener = asyncio.create_task(_until_disconnect(websocket, db, hub, run_id, owner))
+    # The handshake verified it; a test that overrides that check sends none.
+    credential = websocket.headers.get("x-credential")
+    watcher = asyncio.create_task(
+        _watch(db, partial(_still_signed_in, credential=credential), clock_of(websocket.app))
+        if credential is not None
+        else asyncio.Event().wait()
+    )
     offset = 0
     try:
         # registered before the history is read, so nothing that arrives meanwhile is lost
         with hub.viewer(run_id) as live:
-            while not listener.done():
+            while not listener.done() and not watcher.done():
                 tail = await _in_session(db, partial(consoles.tail, run_id=run_id, after=offset))
                 if tail.end > offset:
                     await _send(websocket, tail.data)
@@ -155,7 +162,7 @@ async def attach(websocket: WebSocket, run_id: str) -> None:
                 break
             # From here the terminal gets the raw bytes as the runner read them; the
             # store only covers what reached another worker, or the run's end.
-            while not listener.done():
+            while not listener.done() and not watcher.done():
                 try:
                     got = await asyncio.wait_for(live.get(), timeout=POLL_SECONDS)
                 except TimeoutError:
@@ -187,10 +194,13 @@ async def attach(websocket: WebSocket, run_id: str) -> None:
                 if start + len(data) > offset:
                     await _send(websocket, data[max(offset - start, 0) :])
                     offset = start + len(data)
+        if watcher.done():
+            await websocket.close(status.WS_1008_POLICY_VIOLATION, "the credential has ended")
     except WebSocketDisconnect:
         return
     finally:
         listener.cancel()
+        watcher.cancel()
         # the next viewer takes the size over at once, not after the claim ages
         await _in_session(db, partial(consoles.release, run_id=run_id, owner=owner))
 
@@ -226,6 +236,11 @@ def _still_held(session: Session, runner_id: str, run_id: str, token: str, now: 
     if principal is None or principal.runner_id != runner_id:
         raise LeaseError(f"runner {runner_id} no longer holds credentials")
     consoles.hold(session, runner_id, run_id, now)
+
+
+def _still_signed_in(session: Session, credential: str, now: int) -> None:
+    if not credentials.current(session, credential, now):
+        raise DomainError("the operator's credential has ended")
 
 
 # The lease and the token are checked again while the socket stays open, so a lapse or a

@@ -14,7 +14,7 @@ from sqlmodel import Session, select
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
-from naos_api import consoles
+from naos_api import consoles, credentials
 from naos_api.auth import require_operator_connection
 from naos_api.console_hub import ConsoleHub, OutboxFull, Output
 from naos_api.models import AuditEvent, ConsoleChunk
@@ -484,6 +484,43 @@ def test_a_lapsed_lease_writes_no_console(
     advance(61)
 
     assert _ship(client, runner, run_id, 0, b"late").status_code == 409
+
+
+@pytest.mark.parametrize("end", ["logout", "expiry"])
+def test_an_operator_console_ends_with_its_credential(
+    client: TestClient,
+    register: Register,
+    create_run: CreateRun,
+    configure: Callable[..., Settings],
+    session: Session,
+    clock: Callable[[], int],
+    advance: Callable[[int], None],
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+) -> None:
+    keys = {"k1": "a" * 64}
+    configure(master_keys=keys, master_kid="k1")
+    monkeypatch.setattr(console_routes, "RECHECK_SECONDS", 0.05)
+    runner, run_id = _leased(client, register, create_run)
+    path = f"/api/v1/runs/{run_id}/attach"
+    issued = credentials.issue(session, keys, "k1", clock())
+
+    with _runner_socket(client, runner, run_id) as shipped:
+        shipped.send_bytes((0).to_bytes(8, "big") + b"$ ")
+        assert json.loads(shipped.receive_text()) == {"offset": 2}
+        with client.websocket_connect(
+            path, headers=credentials.headers(issued, "GET", path, b"", clock())
+        ) as viewer:
+            assert viewer.receive_bytes() == b"$ "
+            if end == "logout":
+                credentials.bump(session, clock())
+            else:
+                advance(credentials.CREDENTIAL_SECONDS)
+            with pytest.raises(WebSocketDisconnect) as closed:
+                while True:
+                    viewer.receive_bytes()
+
+    assert closed.value.code == 1008
 
 
 def test_an_open_runner_socket_ends_when_its_lease_lapses(
