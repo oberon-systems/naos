@@ -622,7 +622,16 @@ async fn a_client_that_leaves_before_the_answer_drops_the_call() {
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(gate.spent(), Usage::default());
+    let body = json!({"model": "alpha-mini", "messages": []}).to_string();
+    let estimate = u64::try_from(body.len().div_ceil(4)).expect("estimate");
+    assert_eq!(gate.reserved(), Usage::default());
+    assert_eq!(
+        gate.spent(),
+        Usage {
+            input: estimate,
+            output: IMPLICIT_RESERVE
+        }
+    );
 }
 
 #[tokio::test]
@@ -991,4 +1000,99 @@ async fn a_provider_that_refuses_connections_is_unreachable() {
 
     assert_eq!(status, 502);
     assert_eq!(body["error"]["message"], "provider unreachable");
+}
+
+#[tokio::test]
+async fn parallel_calls_never_hold_more_input_than_the_budget() {
+    let server = MockServer::start().await;
+    Mock::given(path(CHAT))
+        .respond_with(openai_answer(1, 1).set_delay(Duration::from_millis(300)))
+        .mount(&server)
+        .await;
+    let estimate = u64::try_from(chat("alpha-mini").body.len().div_ceil(4)).expect("estimate");
+    let gate = gate_for(&server, (estimate * 2 + 1, 1_000_000), 60);
+
+    let (first, second, third) = tokio::join!(
+        answer(&gate, chat("alpha-mini")),
+        answer(&gate, chat("alpha-mini")),
+        answer(&gate, chat("alpha-mini")),
+    );
+
+    let mut statuses = [first.0, second.0, third.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 200, 429]);
+    assert_eq!(server.received_requests().await.expect("requests").len(), 2);
+    assert_eq!(gate.reserved(), Usage::default());
+}
+
+#[tokio::test]
+async fn every_limit_field_is_cut_and_a_foreign_or_fractional_one_is_refused() {
+    let server = MockServer::start().await;
+    Mock::given(path(CHAT))
+        .respond_with(openai_answer(1, 1))
+        .mount(&server)
+        .await;
+    let gate = gate_for(&server, (1_000_000, 100), 60);
+    let chat_with = |limits: Value| {
+        let mut body = json!({ "model": "alpha-mini", "messages": [] });
+        body.as_object_mut()
+            .expect("object")
+            .extend(limits.as_object().expect("limits").clone());
+        request(CHAT, body)
+    };
+
+    let (both, _) = answer(
+        &gate,
+        chat_with(json!({"max_completion_tokens": 1, "max_tokens": 100_000})),
+    )
+    .await;
+    let (fraction, _) = answer(&gate, chat_with(json!({"max_tokens": 100_000.0}))).await;
+    let (foreign, _) = answer(&gate, chat_with(json!({"max_output_tokens": 5}))).await;
+    let (anthropic, _) = answer(
+        &gate,
+        request(
+            MESSAGES,
+            json!({"model": "beta-large", "max_tokens": 16, "max_completion_tokens": 5, "messages": []}),
+        ),
+    )
+    .await;
+
+    assert_eq!((both, fraction, foreign, anthropic), (200, 400, 400, 400));
+    let sent: Vec<Value> = server
+        .received_requests()
+        .await
+        .expect("requests")
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).expect("json"))
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        (&sent[0]["max_completion_tokens"], &sent[0]["max_tokens"]),
+        (&json!(1), &json!(100))
+    );
+}
+
+#[tokio::test]
+async fn a_stream_left_before_its_usage_books_what_it_held() {
+    let server = MockServer::start().await;
+    let long = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n".repeat(100_000);
+    Mock::given(path(CHAT))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(long, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let gate = gate_for(&server, (1_000_000, 50), 60);
+
+    connect(&gate, |mut guest| async move {
+        let body = json!({"model": "alpha-mini", "stream": true, "max_tokens": 40}).to_string();
+        guest
+            .write_all(&wire("POST /v1/chat/completions HTTP/1.1", &body))
+            .await
+            .expect("request");
+        let mut first = [0u8; 64];
+        guest.read_exact(&mut first).await.expect("first bytes");
+    })
+    .await;
+
+    assert_eq!(gate.reserved(), Usage::default());
+    assert_eq!(gate.spent().output, 40);
 }

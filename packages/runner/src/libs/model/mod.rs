@@ -37,6 +37,8 @@ const MESSAGES: &str = "/v1/messages";
 const RESPONSES: &str = "/v1/responses";
 
 const IMPLICIT_RESERVE: u64 = 4096;
+const LIMITS: &[&str] = &["max_completion_tokens", "max_output_tokens", "max_tokens"];
+const BUDGET_SPENT: &str = "the Run's token budget is spent";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -118,6 +120,56 @@ pub struct Usage {
     pub output: u64,
 }
 
+impl Usage {
+    fn max(self, other: Usage) -> Usage {
+        Usage {
+            input: self.input.max(other.input),
+            output: self.output.max(other.output),
+        }
+    }
+}
+
+/// What a Run spent and what its calls in flight hold, under one lock so parallel calls see each other.
+#[derive(Debug, Default)]
+struct Ledger {
+    spent: Usage,
+    reserved: Usage,
+}
+
+/// One call's hold on the budget. Dropped unbooked, as when the guest leaves mid-call, it books
+/// everything it held: the provider may bill a call nobody read.
+#[derive(Debug)]
+struct Hold {
+    ledger: Arc<Mutex<Ledger>>,
+    held: Mutex<Option<Usage>>,
+}
+
+impl Hold {
+    fn held(&self) -> Usage {
+        self.held.lock().expect("hold").unwrap_or_default()
+    }
+
+    fn book(&self, used: Usage) {
+        let Some(held) = self.held.lock().expect("hold").take() else {
+            return;
+        };
+        let mut ledger = self.ledger.lock().expect("ledger");
+        ledger.reserved.input = ledger.reserved.input.saturating_sub(held.input);
+        ledger.reserved.output = ledger.reserved.output.saturating_sub(held.output);
+        ledger.spent.input = ledger.spent.input.saturating_add(used.input);
+        ledger.spent.output = ledger.spent.output.saturating_add(used.output);
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let held = self.held.get_mut().map_or(None, |held| *held);
+        if let Some(held) = held {
+            self.book(held);
+        }
+    }
+}
+
 /// One request as the guest sent it, after framing.
 #[derive(Debug)]
 pub struct Request {
@@ -145,7 +197,7 @@ pub struct Relay {
     event_stream: bool,
     read: usize,
     done: bool,
-    reserved: u64,
+    hold: Hold,
 }
 
 struct Call {
@@ -294,8 +346,7 @@ impl Policy {
 pub struct ModelGate {
     run_id: String,
     policy: Mutex<Arc<Policy>>,
-    spent: Mutex<Usage>,
-    reserved: Mutex<u64>,
+    ledger: Arc<Mutex<Ledger>>,
     credentials: Mutex<BTreeMap<String, RunCredential>>,
 }
 
@@ -319,8 +370,7 @@ impl ModelGate {
                 gate,
                 &[],
             )?)),
-            spent: Mutex::new(Usage::default()),
-            reserved: Mutex::new(0),
+            ledger: Arc::default(),
             credentials: Mutex::new(BTreeMap::new()),
         })
     }
@@ -373,7 +423,12 @@ impl ModelGate {
 
     #[cfg(test)]
     pub fn spent(&self) -> Usage {
-        *self.spent.lock().expect("spent")
+        self.ledger.lock().expect("ledger").spent
+    }
+
+    #[cfg(test)]
+    pub fn reserved(&self) -> Usage {
+        self.ledger.lock().expect("ledger").reserved
     }
 
     /// Routes one request; a refusal is answered here and audited, a forwarded call is audited by `finish`.
@@ -448,12 +503,13 @@ impl ModelGate {
     /// Books what the provider reported against the Run and writes the call's audit line.
     pub fn finish(&self, relay: &Relay, outcome: Result<(), &str>) {
         let usage = relay.meter.usage();
-        self.release(relay.reserved);
-        {
-            let mut spent = self.spent.lock().expect("spent");
-            spent.input = spent.input.saturating_add(usage.input);
-            spent.output = spent.output.saturating_add(usage.output);
-        }
+        // A stream left early has not reported its usage yet, so it books at least what it held.
+        let booked = if outcome == Err("aborted") {
+            usage.max(relay.hold.held())
+        } else {
+            usage
+        };
+        relay.hold.book(booked);
         let (decision, category) = match (outcome, relay.status) {
             (Err("aborted"), _) => ("allow", "aborted"),
             (Err(reason), _) if reason.contains("timed out") => ("deny", "timeout"),
@@ -537,9 +593,11 @@ impl ModelGate {
             return Err(refuse(400, "query is not allowed", "invalid"));
         }
         {
-            let spent = self.spent.lock().expect("spent");
-            if spent.input >= policy.budget.input || spent.output >= policy.budget.output {
-                return Err(refuse(429, "the Run's token budget is spent", "budget"));
+            let ledger = self.ledger.lock().expect("ledger");
+            let input = ledger.spent.input.saturating_add(ledger.reserved.input);
+            let output = ledger.spent.output.saturating_add(ledger.reserved.output);
+            if input >= policy.budget.input || output >= policy.budget.output {
+                return Err(refuse(429, BUDGET_SPENT, "budget"));
             }
         }
         if !provider.spend() {
@@ -549,9 +607,10 @@ impl ModelGate {
             .secret(&provider.credential)
             .map_err(|reason| refuse(502, reason, "credential"))?;
 
-        let reserved = self
-            .reserve(&mut body, policy.budget.output)
-            .map_err(|()| refuse(429, "the Run's token budget is spent", "budget"))?;
+        let estimate = u64::try_from(request.body.len().div_ceil(4)).unwrap_or(u64::MAX);
+        let hold = self
+            .reserve(&mut body, &request.path, estimate, policy.budget)
+            .map_err(|(status, message, category)| refuse(status, message, category))?;
         let stream = body.get("stream") == Some(&Value::Bool(true));
         // Without it an OpenAI stream carries no usage, and the budget could not be booked.
         if request.path == CHAT && stream {
@@ -616,7 +675,7 @@ impl ModelGate {
                 }
                 _ => refuse(502, "provider unreachable", "provider"),
             })
-            .inspect_err(|_| self.release(reserved))?;
+            .inspect_err(|_| hold.book(Usage::default()))?;
         let status = response.status();
         let returned: Vec<(String, String)> = response
             .headers()
@@ -650,37 +709,65 @@ impl ModelGate {
             event_stream,
             read: 0,
             done: false,
-            reserved,
+            hold,
         })
     }
 
-    /// Holds the request's output ceiling against the budget until `finish` books what it used;
-    /// a ceiling past what is left is cut to it, and a request naming none holds an estimate.
-    fn reserve(&self, body: &mut Value, budget: u64) -> Result<u64, ()> {
-        let spent = self.spent.lock().expect("spent").output;
-        let mut reserved = self.reserved.lock().expect("reserved");
-        let left = budget.saturating_sub(spent).saturating_sub(*reserved);
-        if left == 0 {
-            return Err(());
-        }
-        let field = ["max_completion_tokens", "max_output_tokens", "max_tokens"]
-            .into_iter()
-            .find(|name| body.get(*name).is_some());
-        let ceiling = match field.map(|name| (name, body[name].as_u64())) {
-            Some((name, Some(wanted))) if wanted > left => {
-                body[name] = json!(left);
-                left
-            }
-            Some((_, Some(wanted))) => wanted,
-            _ => IMPLICIT_RESERVE.min(left),
+    /// Holds an input estimate and the output ceiling against the budget until the call is booked.
+    /// Every limit field the API reads is cut to what is left; one it does not read is refused.
+    fn reserve(
+        &self,
+        body: &mut Value,
+        path: &str,
+        input: u64,
+        budget: Usage,
+    ) -> Result<Hold, (u16, &'static str, &'static str)> {
+        let read: &[&str] = match path {
+            MESSAGES => &["max_tokens"],
+            RESPONSES => &["max_output_tokens"],
+            _ => &["max_completion_tokens", "max_tokens"],
         };
-        *reserved += ceiling;
-        Ok(ceiling)
-    }
-
-    fn release(&self, ceiling: u64) {
-        let mut reserved = self.reserved.lock().expect("reserved");
-        *reserved = reserved.saturating_sub(ceiling);
+        let mut wanted = Vec::new();
+        for name in LIMITS {
+            let Some(value) = body.get(*name) else {
+                continue;
+            };
+            if !read.contains(name) {
+                return Err((400, "token limit field not used by this API", "invalid"));
+            }
+            let tokens = value.as_u64().ok_or((
+                400,
+                "token limit must be an unsigned integer",
+                "invalid",
+            ))?;
+            wanted.push((*name, tokens));
+        }
+        let mut ledger = self.ledger.lock().expect("ledger");
+        let left =
+            |budget: u64, spent: u64, held: u64| budget.saturating_sub(spent).saturating_sub(held);
+        let output_left = left(budget.output, ledger.spent.output, ledger.reserved.output);
+        let input_left = left(budget.input, ledger.spent.input, ledger.reserved.input);
+        if output_left == 0 || input > input_left {
+            return Err((429, BUDGET_SPENT, "budget"));
+        }
+        let mut ceiling = 0;
+        for (name, tokens) in &wanted {
+            let held = (*tokens).min(output_left);
+            body[*name] = json!(held);
+            ceiling = ceiling.max(held);
+        }
+        if wanted.is_empty() {
+            ceiling = IMPLICIT_RESERVE.min(output_left);
+        }
+        ledger.reserved.input += input;
+        ledger.reserved.output += ceiling;
+        Ok(Hold {
+            ledger: Arc::clone(&self.ledger),
+            held: Mutex::new(Some(Usage {
+                input,
+                output: ceiling,
+            })),
+        })
     }
 
     fn secret(&self, name: &str) -> Result<String, &'static str> {

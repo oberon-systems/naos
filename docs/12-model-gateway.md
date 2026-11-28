@@ -119,9 +119,16 @@ every `/v1/chat/completions` stream, since without it the stream reports no
 usage; a responses stream always reports it.
 
 Each Run books its usage against its own budget, so one Run never spends
-another's. A call is refused once the input or output budget is spent. A
-call that starts under the budget runs to its end, so the budget can be
-overshot by the calls in flight at that moment. The budget and the rate
+another's. Before a call goes out, it holds an input estimate (a quarter of
+its body size) and its output ceiling against the budget, under one lock with
+what calls in flight already hold, so parallel calls cannot pass the budget
+together. Every token limit field the API reads (`max_completion_tokens` and
+`max_tokens` on chat, `max_tokens` on messages, `max_output_tokens` on
+responses) is cut to the output left; a limit that is not an unsigned integer
+or one the API does not read is 400, and a call naming none holds 4096. A
+call the guest leaves before its usage is read books at least what it held,
+since the provider may bill it. A call can still overshoot by the input its
+estimate missed. The budget and the rate
 window live in the runner's memory, and a restart of the runner starts them
 afresh. Both are listed in [01](01-security-model.md#host-risks).
 
@@ -205,6 +212,9 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
   reach a provider;
 - a spent budget and a reached rate are 429 in each dialect, and one Run
   never spends another's budget;
+- parallel calls hold no more input than the budget, every limit field is
+  cut, a fractional or foreign one is refused, and a call or stream the guest
+  leaves early books what it held and leaves nothing reserved;
 - a missing or expired credential never reaches the provider;
 - a provider error is passed on once, a slow provider times out, and an
   echoed key is redacted, also across chunks;
