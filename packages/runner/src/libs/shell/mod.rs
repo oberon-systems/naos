@@ -25,8 +25,21 @@ const MAX_CALLS: u32 = 600;
 const WINDOW: Duration = Duration::from_secs(60);
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-const GIT_STATUS: &[&str] = &["status", "--porcelain=v1"];
-const GIT_DIFF: &[&str] = &["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+const GIT_STATUS: &[&str] = &["status", "--porcelain=v1", "--ignore-submodules=all"];
+const GIT_DIFF: &[&str] = &[
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--ignore-submodules=all",
+];
+// Git has no switch that turns every filter driver off, so a repository naming one is refused.
+const GIT_REFUSED_CONFIG: &[&str] = &[
+    "config",
+    "--includes",
+    "--get-regexp",
+    r"^filter\.|^core\.worktree$",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -283,15 +296,67 @@ impl ShellGate {
         if !root.is_dir() {
             return Err("path is not a directory");
         }
-        // The deepest mount holding the path is the ceiling, so git never finds a repository
-        // above what the policy mounted.
-        let ceiling = self
+        let repository = self.repository(root)?;
+        tokio::time::timeout(self.git_timeout, async {
+            match self.run_git(root, &repository, GIT_REFUSED_CONFIG).await? {
+                (status, output) if status.code() == Some(1) && output.is_empty() => Ok(()),
+                (status, _) if status.success() => {
+                    Err("repository config names a filter or a worktree")
+                }
+                _ => Err("git failed"),
+            }
+        })
+        .await
+        .map_err(|_| "git timed out")??;
+        let (status, output) =
+            tokio::time::timeout(self.git_timeout, self.run_git(root, &repository, args))
+                .await
+                .map_err(|_| "git timed out")??;
+        if !status.success() {
+            return Err("git failed");
+        }
+        String::from_utf8(output)
+            .map(ShellResponse::Text)
+            .map_err(|_| "git produced invalid utf-8")
+    }
+
+    /// The nearest `.git` directory from `root` up to its mount, which git is then pinned to.
+    fn repository(&self, root: &Path) -> Result<(PathBuf, PathBuf), &'static str> {
+        let mount = self
             .roots
             .iter()
             .filter(|mount| root.starts_with(&mount.host))
             .max_by_key(|mount| mount.host.components().count())
-            .map(|mount| mount.host.parent().unwrap_or(&mount.host))
             .ok_or("path is outside every mount")?;
+        for worktree in root
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&mount.host))
+        {
+            let git_dir = worktree.join(".git");
+            let Ok(meta) = fs::symlink_metadata(&git_dir) else {
+                continue;
+            };
+            if !meta.is_dir() {
+                return Err("the repository's .git is not a directory");
+            }
+            // Each of these makes git read objects, refs or config from wherever they point.
+            let elsewhere = ["commondir", "objects/info/alternates"]
+                .iter()
+                .any(|name| fs::symlink_metadata(git_dir.join(name)).is_ok());
+            if elsewhere {
+                return Err("the repository reaches outside its directory");
+            }
+            return Ok((git_dir, worktree.to_path_buf()));
+        }
+        Err("path is not in a git repository")
+    }
+
+    async fn run_git(
+        &self,
+        root: &Path,
+        (git_dir, worktree): &(PathBuf, PathBuf),
+        args: &[&str],
+    ) -> Result<(std::process::ExitStatus, Vec<u8>), &'static str> {
         let mut child = Command::new(&self.git_binary)
             .arg("--no-optional-locks")
             .arg("--no-pager")
@@ -303,7 +368,8 @@ impl ShellGate {
             .env_clear()
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CEILING_DIRECTORIES", ceiling)
+            .env("GIT_DIR", git_dir)
+            .env("GIT_WORK_TREE", worktree)
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null())
@@ -314,28 +380,17 @@ impl ShellGate {
             .map_err(|_| "git could not run")?;
         let mut stdout = child.stdout.take().ok_or("git could not run")?;
         // Capped while reading, so an oversized answer is never held; a dropped child is killed.
-        let run = async {
-            let mut output = Vec::new();
-            (&mut stdout)
-                .take(MAX_OUTPUT as u64 + 1)
-                .read_to_end(&mut output)
-                .await
-                .map_err(|_| "git failed")?;
-            if output.len() > MAX_OUTPUT {
-                return Err("git produced too much output");
-            }
-            let status = child.wait().await.map_err(|_| "git failed")?;
-            Ok((status, output))
-        };
-        let (status, output) = tokio::time::timeout(self.git_timeout, run)
+        let mut output = Vec::new();
+        (&mut stdout)
+            .take(MAX_OUTPUT as u64 + 1)
+            .read_to_end(&mut output)
             .await
-            .map_err(|_| "git timed out")??;
-        if !status.success() {
-            return Err("git failed");
+            .map_err(|_| "git failed")?;
+        if output.len() > MAX_OUTPUT {
+            return Err("git produced too much output");
         }
-        String::from_utf8(output)
-            .map(ShellResponse::Text)
-            .map_err(|_| "git produced invalid utf-8")
+        let status = child.wait().await.map_err(|_| "git failed")?;
+        Ok((status, output))
     }
 
     fn spend(&self, capability: Capability, path: &str) -> Result<(), AgentError> {

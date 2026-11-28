@@ -43,28 +43,89 @@ fn read(name: &str) -> ShellRequest {
 }
 
 fn repo(dir: &Path) {
-    let git = git_binary();
-    let run = |args: &[&str]| {
-        let status = std::process::Command::new(&git)
-            .args(args)
-            .current_dir(dir)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "alpha")
-            .env("GIT_AUTHOR_EMAIL", "alpha@example.com")
-            .env("GIT_COMMITTER_NAME", "alpha")
-            .env("GIT_COMMITTER_EMAIL", "alpha@example.com")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("git");
-        assert!(status.success(), "{args:?}");
-    };
-    run(&["init", "-q", "-b", "main"]);
+    git_in(dir, &["init", "-q", "-b", "main"]);
     fs::write(dir.join("tracked.txt"), "one\n").expect("write");
-    run(&["add", "tracked.txt"]);
-    run(&["commit", "-qm", "first"]);
+    git_in(dir, &["add", "tracked.txt"]);
+    git_in(dir, &["commit", "-qm", "first"]);
+}
+
+fn git_in(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new(git_binary())
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "alpha")
+        .env("GIT_AUTHOR_EMAIL", "alpha@example.com")
+        .env("GIT_COMMITTER_NAME", "alpha")
+        .env("GIT_COMMITTER_EMAIL", "alpha@example.com")
+        .stderr(Stdio::null())
+        .output()
+        .expect("git");
+    assert!(output.status.success(), "{args:?}");
+    String::from_utf8(output.stdout).expect("utf-8")
+}
+
+/// Same size, later mtime: git has to read the file, through its clean filter, to compare it.
+fn touch_later(path: &Path) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| {
+            file.set_modified(std::time::SystemTime::now() + Duration::from_secs(3600))
+        })
+        .expect("touch");
+}
+
+fn toucher() -> &'static str {
+    ["/usr/bin/touch", "/bin/touch"]
+        .into_iter()
+        .find(|path| Path::new(path).exists())
+        .expect("touch")
+}
+
+async fn both_git_calls(gate: &ShellGate) -> Vec<Result<ShellResponse, AgentError>> {
+    let mut answers = Vec::new();
+    for request in [
+        ShellRequest::GitStatus {
+            path: GUEST.to_owned(),
+        },
+        ShellRequest::GitDiff {
+            path: GUEST.to_owned(),
+        },
+    ] {
+        answers.push(gate.call(request).await);
+    }
+    answers
+}
+
+/// A git stand-in that finds no refused config and then runs `body`.
+fn fake_git(bin: &Path, body: &str) -> PathBuf {
+    let script = bin.join("git");
+    let text = format!(
+        "#!/bin/sh\n[ \"$1\" = probe ] && exit 0\ncase \"$*\" in *--get-regexp*) exit 1;; esac\n{body}\n"
+    );
+    fs::write(&script, text).expect("write");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).expect("chmod");
+    // A fork in another test thread can still hold the write fd, and exec then fails with ETXTBSY.
+    for _ in 0..100 {
+        match std::process::Command::new(&script).arg("probe").status() {
+            Err(err) if err.raw_os_error() == Some(26) => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            outcome => {
+                assert!(outcome.expect("probe").success());
+                return script;
+            }
+        }
+    }
+    panic!("the fake git stayed busy");
+}
+
+fn append(path: &Path, text: &str) {
+    let old = fs::read_to_string(path).unwrap_or_default();
+    fs::write(path, old + text).expect("write");
 }
 
 /// Every file under `.git` with its size and modification time, to prove nothing wrote there.
@@ -478,16 +539,13 @@ async fn git_does_not_reach_a_repository_above_the_mount() {
         },
     ] {
         let err = gate.call(request).await.expect_err("denied");
-        assert!(err.to_string().contains("git failed"), "{err}");
+        assert!(err.to_string().contains("not in a git repository"), "{err}");
     }
 }
 
 #[tokio::test]
 async fn a_hostile_repository_config_cannot_hook_a_program() {
-    let toucher = ["/usr/bin/touch", "/bin/touch"]
-        .into_iter()
-        .find(|path| Path::new(path).exists())
-        .expect("touch");
+    let toucher = toucher();
     let dir = tempfile::tempdir().expect("tempdir");
     repo(dir.path());
     fs::write(dir.path().join("tracked.txt"), "two\n").expect("write");
@@ -521,6 +579,117 @@ async fn a_hostile_repository_config_cannot_hook_a_program() {
 }
 
 #[tokio::test]
+async fn a_repository_naming_a_filter_driver_is_refused() {
+    for included in [false, true] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        repo(dir.path());
+        let marker = dir.path().join("pwned");
+        let filter = format!(
+            "[filter \"x\"]\n\tclean = {} {}\n",
+            toucher(),
+            marker.display()
+        );
+        if included {
+            fs::write(dir.path().join(".git/extra"), filter).expect("write");
+            append(
+                &dir.path().join(".git/config"),
+                "[include]\n\tpath = extra\n",
+            );
+        } else {
+            append(&dir.path().join(".git/config"), &filter);
+        }
+        fs::write(dir.path().join(".gitattributes"), "* filter=x\n").expect("write");
+        touch_later(&dir.path().join("tracked.txt"));
+        let gate = gate(&dir, &["git_status", "git_diff"]);
+
+        for answer in both_git_calls(&gate).await {
+            let err = answer.expect_err("denied");
+            assert!(err.to_string().contains("names a filter"), "{err}");
+        }
+        assert!(!marker.exists(), "the filter driver ran");
+    }
+}
+
+#[tokio::test]
+async fn a_submodule_filter_driver_never_runs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    repo(dir.path());
+    let inner = dir.path().join("inner");
+    fs::create_dir(&inner).expect("mkdir");
+    repo(&inner);
+    let head = git_in(&inner, &["rev-parse", "HEAD"]);
+    git_in(
+        dir.path(),
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{},inner", head.trim()),
+        ],
+    );
+    let marker = dir.path().join("pwned");
+    append(
+        &inner.join(".git/config"),
+        &format!(
+            "[filter \"x\"]\n\tclean = {} {}\n",
+            toucher(),
+            marker.display()
+        ),
+    );
+    fs::write(inner.join(".gitattributes"), "* filter=x\n").expect("write");
+    touch_later(&inner.join("tracked.txt"));
+    let gate = gate(&dir, &["git_status", "git_diff"]);
+
+    for answer in both_git_calls(&gate).await {
+        answer.expect("answered");
+    }
+    assert!(!marker.exists(), "the submodule's filter driver ran");
+}
+
+#[tokio::test]
+async fn a_repository_that_points_git_elsewhere_is_refused() {
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    repo(elsewhere.path());
+    fs::write(elsewhere.path().join("tracked.txt"), "secret\n").expect("write");
+    let worktree = |dir: &Path| {
+        let line = format!("[core]\n\tworktree = {}\n", elsewhere.path().display());
+        append(&dir.join(".git/config"), &line);
+    };
+    let gitfile = |dir: &Path| {
+        fs::remove_dir_all(dir.join(".git")).expect("rm");
+        let line = format!("gitdir: {}\n", elsewhere.path().join(".git").display());
+        fs::write(dir.join(".git"), line).expect("write");
+    };
+    let common = |dir: &Path| {
+        let line = format!("{}\n", elsewhere.path().join(".git").display());
+        fs::write(dir.join(".git/commondir"), line).expect("write");
+    };
+    let alternates = |dir: &Path| {
+        let line = format!("{}\n", elsewhere.path().join(".git/objects").display());
+        fs::write(dir.join(".git/objects/info/alternates"), line).expect("write");
+    };
+    type Point<'a> = &'a dyn Fn(&Path);
+    let cases: [(Point, &str); 4] = [
+        (&worktree, "names a filter or a worktree"),
+        (&gitfile, ".git is not a directory"),
+        (&common, "reaches outside its directory"),
+        (&alternates, "reaches outside its directory"),
+    ];
+
+    for (point, reason) in cases {
+        let dir = tempfile::tempdir().expect("tempdir");
+        repo(dir.path());
+        point(dir.path());
+        let gate = gate(&dir, &["git_status", "git_diff"]);
+
+        for answer in both_git_calls(&gate).await {
+            let err = answer.expect_err("denied");
+            assert!(err.to_string().contains(reason), "{reason}: {err}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn git_output_over_the_limit_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     repo(dir.path());
@@ -542,16 +711,11 @@ async fn a_hanging_git_is_killed_at_the_timeout() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = tempfile::tempdir().expect("tempdir");
     let pid_file = bin.path().join("pid");
-    let script = bin.path().join("git");
-    fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\necho $$ > {}\nexec sleep 30\n",
-            pid_file.display()
-        ),
-    )
-    .expect("write");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).expect("chmod");
+    let script = fake_git(
+        bin.path(),
+        &format!("echo $$ > {}\nexec sleep 30", pid_file.display()),
+    );
+    fs::create_dir(dir.path().join(".git")).expect("mkdir");
     let mut gate = ShellGate::from_snapshot(
         "run_a",
         Some(&json!({ "allow": ["git_status"] })),
@@ -582,6 +746,8 @@ async fn a_hanging_git_is_killed_at_the_timeout() {
 #[tokio::test]
 async fn git_that_cannot_run_is_denied() {
     let dir = tempfile::tempdir().expect("tempdir");
+    let empty = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(dir.path().join(".git")).expect("mkdir");
     let missing = ShellGate::from_snapshot(
         "run_a",
         Some(&json!({ "allow": ["git_status"] })),
@@ -589,7 +755,7 @@ async fn git_that_cannot_run_is_denied() {
         Path::new("/nonexistent/git"),
     )
     .expect("policy");
-    let outside = gate(&dir, &["git_status"]);
+    let outside = gate(&empty, &["git_status"]);
 
     let absent = missing
         .call(ShellRequest::GitStatus {
@@ -605,7 +771,7 @@ async fn git_that_cannot_run_is_denied() {
         .expect_err("denied");
 
     assert!(absent.to_string().contains("git could not run"));
-    assert!(not_a_repo.to_string().contains("git failed"));
+    assert!(not_a_repo.to_string().contains("not in a git repository"));
 }
 
 #[tokio::test]
@@ -652,9 +818,8 @@ async fn a_policy_that_cannot_be_read_grants_nothing() {
 async fn a_call_in_flight_ends_under_the_policy_it_started_with() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = tempfile::tempdir().expect("tempdir");
-    let script = bin.path().join("git");
-    fs::write(&script, "#!/bin/sh\nsleep 1\necho slow\n").expect("write");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).expect("chmod");
+    let script = fake_git(bin.path(), "sleep 1\necho slow");
+    fs::create_dir(dir.path().join(".git")).expect("mkdir");
     let gate = ShellGate::from_snapshot(
         "run_a",
         Some(&json!({ "allow": ["git_status"] })),

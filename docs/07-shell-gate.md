@@ -162,24 +162,35 @@ pathological pattern is reachable through it.
 The argv is fixed, the binary is the configured one, and no shell is involved:
 
 ```text
-git --no-optional-locks --no-pager -C <root> -c core.fsmonitor= status --porcelain=v1
-git --no-optional-locks --no-pager -C <root> -c core.fsmonitor= diff --no-color --no-ext-diff --no-textconv
+git --no-optional-locks --no-pager -C <root> -c core.fsmonitor= config --includes --get-regexp '^filter\.|^core\.worktree$'
+git --no-optional-locks --no-pager -C <root> -c core.fsmonitor= status --porcelain=v1 --ignore-submodules=all
+git --no-optional-locks --no-pager -C <root> -c core.fsmonitor= diff --no-color --no-ext-diff --no-textconv --ignore-submodules=all
 ```
 
 The environment is cleared down to `GIT_CONFIG_NOSYSTEM=1`,
-`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0` and
-`GIT_TERMINAL_PROMPT=0`. There is no `PATH` and no `HOME`.
+`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_OPTIONAL_LOCKS=0` and `GIT_TERMINAL_PROMPT=0`. There is no `PATH` and no
+`HOME`.
 
 The reason for each of those flags is that `.git/config` inside the workspace
 belongs to the agent, and `diff.external`, textconv filters and
 `core.fsmonitor` are arbitrary program execution read out of a config file.
 `--no-ext-diff`, `--no-textconv` and `-c core.fsmonitor=` switch them off
-rather than trust them to be absent. `--no-optional-locks` keeps git from
+rather than trust them to be absent. A filter driver (`filter.<name>.clean` or
+`.process`) runs during a plain `status`, and git has no switch for it, so the
+first call reads the config, includes followed, and the gate refuses the
+repository when it names any `filter.*` or `core.worktree`. Submodules are
+ignored, since git would run each one's own config. `--no-optional-locks` keeps git from
 writing into `.git`, which is what the read-only rule above requires, and a
 test fails if anything under `.git` changes across a status and a diff.
 
-A repository git refuses to open - a foreign owner, a missing `.git` - fails
-the call. Nothing relaxes that check.
+The gate finds the repository itself: the nearest `.git` from the path up to
+its mount, which `GIT_DIR` and `GIT_WORK_TREE` then pin, so git never searches
+on its own. A `.git` that is a file or a link, or a repository with a
+`commondir` or `objects/info/alternates`, is refused, because each sends git
+to read outside the mount. A path with no `.git` up to its mount is refused, and
+a repository git refuses to open, such as one with a foreign owner, fails the
+call. Nothing relaxes either check.
 
 The binary comes from `NAOS_AGENT_GIT_BINARY`, default `/usr/bin/git`,
 validated like the QEMU paths ([04](04-runner-design.md)).
