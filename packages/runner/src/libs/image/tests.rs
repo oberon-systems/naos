@@ -188,7 +188,7 @@ async fn http_source_follows_redirects_without_credentials() {
     let url = format!("{}/releases/naos-agents.qcow2", server.uri());
     let mut sink = Vec::new();
 
-    let written = HttpImages::new()
+    let written = HttpImages::trusting_loopback()
         .expect("client")
         .fetch(&url, &mut sink, 1024)
         .await
@@ -213,7 +213,7 @@ async fn http_source_enforces_the_limit_and_status() {
         .respond_with(ResponseTemplate::new(404))
         .mount(&server)
         .await;
-    let images = HttpImages::new().expect("client");
+    let images = HttpImages::trusting_loopback().expect("client");
 
     let oversized = images
         .fetch(&format!("{}/large", server.uri()), &mut Vec::new(), 16)
@@ -223,5 +223,33 @@ async fn http_source_enforces_the_limit_and_status() {
         .await;
 
     assert!(matches!(oversized, Err(AgentError::Image(_))));
-    assert!(matches!(missing, Err(AgentError::Image(message)) if message.contains("404")));
+    assert!(matches!(missing, Err(AgentError::Image(message)) if !message.contains("404")));
+}
+
+#[tokio::test]
+async fn the_runner_downloads_from_public_https_only() {
+    let server = MockServer::start().await;
+    Mock::given(path("/image"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(IMAGE.to_vec()))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let images = HttpImages::new().expect("client");
+
+    let local = images
+        .fetch(&format!("{}/image", server.uri()), &mut Vec::new(), 1024)
+        .await;
+
+    assert!(matches!(local, Err(AgentError::Image(_))));
+    for (url, ok) in [
+        ("https://images.example.com/a", true),
+        ("https://192.0.2.1/a", false),
+        ("https://127.0.0.1/a", false),
+        ("https://[::1]/a", false),
+        ("https://169.254.169.254/a", false),
+        ("http://images.example.com/a", false),
+        ("https://8.8.8.8/a", true),
+    ] {
+        assert_eq!(reachable(&Url::parse(url).expect("url")), ok, "{url}");
+    }
 }

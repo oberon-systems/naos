@@ -471,7 +471,7 @@ fn carries_v4_or_reserved(segments: [u16; 8]) -> bool {
     }
 }
 
-fn forbidden(ip: IpAddr) -> bool {
+pub(crate) fn forbidden(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
             let [a, b, ..] = v.octets();

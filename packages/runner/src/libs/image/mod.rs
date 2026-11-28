@@ -8,13 +8,17 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use reqwest::{redirect, Client};
+use std::net::SocketAddr;
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::{redirect, Client, Url};
 use sha2::{Digest, Sha256};
 
 use crate::libs::api::{is_digest, DIGEST_PREFIX};
 use crate::libs::audit;
 use crate::libs::error::AgentError;
 use crate::libs::ids::{hex, random_hex};
+use crate::libs::network::forbidden;
 
 const CACHED_MODE: u32 = 0o444;
 const PARTIAL_MODE: u32 = 0o600;
@@ -36,20 +40,80 @@ pub trait ImageSource: Send + Sync {
 }
 
 /// Downloads from wherever the API points; the digest, not the host, is what gets trusted.
+/// The runner host is no proxy though: the download reaches public https addresses only.
 pub struct HttpImages {
     client: Client,
+    public_only: bool,
+}
+
+/// Resolves a name only to the addresses the network gate would let a guest reach.
+struct PublicOnly;
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|addr| !forbidden(addr.ip()))
+                .collect();
+            if found.is_empty() {
+                return Err("the image host resolves to no public address".into());
+            }
+            Ok(Box::new(found.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// An https URL whose host is a name or a public address; a name is checked when it resolves.
+pub(crate) fn reachable(url: &Url) -> bool {
+    url.scheme() == "https"
+        && match url.host() {
+            Some(url::Host::Domain(_)) => true,
+            Some(url::Host::Ipv4(ip)) => !forbidden(ip.into()),
+            Some(url::Host::Ipv6(ip)) => !forbidden(ip.into()),
+            None => false,
+        }
 }
 
 impl HttpImages {
     pub fn new() -> Result<Self, AgentError> {
-        let client = Client::builder()
-            .redirect(redirect::Policy::limited(MAX_REDIRECTS))
+        let policy = redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if reachable(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        });
+        Self::build(policy, true)
+    }
+
+    /// For tests against a local server: plain http and loopback, as the old client took them.
+    #[cfg(test)]
+    pub fn trusting_loopback() -> Result<Self, AgentError> {
+        Self::build(redirect::Policy::limited(MAX_REDIRECTS), false)
+    }
+
+    fn build(policy: redirect::Policy, public_only: bool) -> Result<Self, AgentError> {
+        let builder = Client::builder();
+        let builder = if public_only {
+            builder.dns_resolver(Arc::new(PublicOnly))
+        } else {
+            builder
+        };
+        let client = builder
+            .redirect(policy)
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             .user_agent(concat!("naos-runner/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|err| AgentError::Transport(err.to_string()))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            public_only,
+        })
     }
 
     async fn download(
@@ -60,12 +124,18 @@ impl HttpImages {
     ) -> Result<u64, AgentError> {
         let transport = |err: reqwest::Error| AgentError::Transport(err.without_url().to_string());
         let too_large = || AgentError::Image(format!("image exceeds {limit} bytes"));
+        if self.public_only && !Url::parse(url).is_ok_and(|url| reachable(&url)) {
+            return Err(AgentError::Image(
+                "the image url is not a public https address".into(),
+            ));
+        }
         let mut response = self.client.get(url).send().await.map_err(transport)?;
+        // Only the log names the status, so a failed Run tells nothing about what answered.
         if !response.status().is_success() {
-            return Err(AgentError::Image(format!(
-                "image source answered {}",
-                response.status()
-            )));
+            tracing::warn!(status = %response.status(), "the image source refused the download");
+            return Err(AgentError::Image(
+                "the image source refused the download".into(),
+            ));
         }
         if response
             .content_length()

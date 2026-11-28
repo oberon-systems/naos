@@ -316,12 +316,18 @@ impl QemuRuntime {
             return;
         }
         let run_id = vm.run_id.clone();
+        let vm_id = vm.vm_id.clone();
         let task = tokio::spawn(async move {
             // The port is the guest's CID, so every VM listens on its own and a restart finds it again.
             let listener = match VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, cid)) {
                 Ok(listener) => listener,
                 Err(err) => {
-                    tracing::warn!(run_id = %run_id, error = %err, "cannot listen for the model gateway");
+                    // Whoever holds the port would take the guest's model calls, so the VM stops.
+                    tracing::error!(run_id = %run_id, error = %err, "cannot listen for the model gateway");
+                    audit::run_failed(&run_id, "the model gateway could not listen");
+                    if let Err(err) = kill_vm(&vm_id).await {
+                        tracing::error!(run_id = %run_id, error = %err, "cannot stop the VM");
+                    }
                     return;
                 }
             };
@@ -443,6 +449,14 @@ impl QemuRuntime {
 
     /// Starts virtiofsd over the workspace; the host refuses every write, whatever the guest mounts.
     async fn share(&self, workspace: &Workspace, paths: &VmPaths) -> Result<(), AgentError> {
+        // Checked when the policy was read, before the image download; checked again here.
+        if !fs::canonicalize(&workspace.host)
+            .is_ok_and(|canonical| canonical == workspace.host && canonical.is_dir())
+        {
+            return Err(AgentError::Runtime(
+                "the workspace changed before it was shared".into(),
+            ));
+        }
         let own = fs::metadata("/proc/self")?;
         let flag = |name: &str, value: &Path| {
             let mut arg = OsString::from(name);

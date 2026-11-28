@@ -83,7 +83,8 @@ whatever the guest mounts. That needs virtiofsd 1.13 or newer, which
 `virtiofsd --version` must report before the Run starts, `newuidmap` and
 unprivileged user namespaces for the namespace sandbox; a host whose package is
 older builds it with [build-virtiofsd.md](host/build-virtiofsd.md). The host path must be a directory reached without
-symlinks.
+symlinks, checked when the policy is read and again just before virtiofsd
+starts, since the image download comes between.
 
 In the guest, `naos-workspace` mounts the share at `/run/naos/lower`. In `rw`
 mode it formats the upper disk on first use, mounts it at `/run/naos/upper`

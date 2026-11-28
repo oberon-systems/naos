@@ -145,7 +145,10 @@ registered for the Run:
    that digest. Nothing else is an image: the directory is emptied when the
    agent starts, a file found under the name is dropped, and no setting names
    an image or a place to look for one. The agent follows at most five
-   redirects and never sends its runner token there, the download goes to a
+   redirects and never sends its runner token there. The URL and every
+   redirect must be `https` to a name or a public address, and a name is
+   used only with the public addresses it resolves to, as the network gate
+   would take them; a failed download names no status. The download goes to a
    0600 temporary file, is hashed while it streams, and is renamed to
    `sha256-<hex>.qcow2` with mode 0444 only when the digest matches;
 3. open the cached image, refuse a symlink or a group or others writable file,

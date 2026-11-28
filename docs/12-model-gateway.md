@@ -33,6 +33,10 @@ is read, and is not audited. A request has 30 seconds to arrive whole, or
 gets 408. A client that closes before the answer drops the provider call;
 one that closes during a stream ends the relay.
 
+The runner listens on the vsock port that equals the guest's CID. When that
+port cannot be bound, another process may hold it and would take the
+guest's model calls, so the Run fails and its VM is stopped.
+
 QEMU opens `/dev/vhost-vsock` as the runner's user, and the runner checks
 that it can before it starts such a Run. A host where the user lacks access
 follows [host/vhost-vsock.md](host/vhost-vsock.md). What vsock and that
