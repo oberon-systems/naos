@@ -385,6 +385,20 @@ fn a_damaged_or_unfinished_disk_is_refused() {
 }
 
 #[test]
+fn reading_the_same_directory_again_and_again_ends_at_the_read_budget() {
+    let fixture = Fixture::new();
+    let upper = fixture.upper("");
+    let mut fs = Ext4::open(fs::File::open(&upper).expect("open")).expect("ext4");
+    let root = fs.inode(ROOT_INODE).expect("root");
+    fs.set_read_limit(64 * 1024);
+
+    let outcome = (0..1000).try_for_each(|_| fs.read_dir(&root).map(drop));
+
+    let err = outcome.expect_err("budget");
+    assert!(err.to_string().contains("outgrows the disk"), "{err}");
+}
+
+#[test]
 fn a_broken_directory_or_extent_is_refused() {
     let fixture = Fixture::new();
     fixture.source("x", "x\n");

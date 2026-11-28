@@ -71,8 +71,11 @@ A hardlinked file, a device, fifo or socket, setuid, setgid or sticky bits, a
 file larger than the disk, a non-UTF-8 name, a path over 4096 bytes and a
 symlink whose target is absolute, climbs above the workspace root or has a
 `..` after a name are `rejected`, and collection goes on. A directory linked twice, nesting deeper
-than 256 levels or more than 100 000 entries fail the collection, and the Run
-fails with `collection failed`.
+than 256 levels or more than 100 000 entries, in all or in one directory,
+fail the collection, and the Run fails with `collection failed`. So does
+reading more than four times the upper disk's size from it: directories,
+extent indexes and xattr blocks may share blocks, so every read counts,
+however often it lands on the same block.
 
 Policies:
 

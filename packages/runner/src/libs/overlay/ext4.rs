@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::libs::error::AgentError;
 
@@ -27,6 +28,9 @@ const EXTENT_UNWRITTEN: u16 = 32768;
 const MAX_EXTENTS: usize = 1 << 16;
 const XATTR_MAGIC: u32 = 0xEA02_0000;
 const MAX_METADATA_BYTES: u64 = 64 * 1024 * 1024;
+// Directories, extent indexes and xattr blocks may share blocks, so every read counts once.
+const READ_BUDGET: u64 = 4;
+const MAX_DIR_ENTRIES: usize = 100_000;
 const CHUNK: usize = 1024 * 1024;
 
 pub const S_IFMT: u16 = 0o170_000;
@@ -92,6 +96,8 @@ pub struct Ext4 {
     inodes_per_group: u32,
     inode_size: u64,
     inode_tables: Vec<u64>,
+    read: AtomicU64,
+    read_limit: u64,
 }
 
 impl Ext4 {
@@ -183,6 +189,8 @@ impl Ext4 {
             inodes_per_group,
             inode_size,
             inode_tables,
+            read: AtomicU64::new(0),
+            read_limit: u64::MAX,
         })
     }
 
@@ -299,7 +307,7 @@ impl Ext4 {
     }
 
     fn read_small(&self, inode: &Inode) -> Result<Vec<u8>, AgentError> {
-        if inode.size > MAX_METADATA_BYTES {
+        if inode.size > MAX_METADATA_BYTES || inode.size > self.image_len() {
             return Err(corrupt(format!("inode {} too large", inode.number)));
         }
         let mut data = Vec::new();
@@ -347,6 +355,12 @@ impl Ext4 {
                 }
                 if name.is_empty() || name.iter().any(|byte| matches!(byte, b'/' | 0)) {
                     return Err(corrupt("directory entry name is not a file name"));
+                }
+                if entries.len() >= MAX_DIR_ENTRIES {
+                    return Err(corrupt(format!(
+                        "directory {} has too many entries",
+                        inode.number
+                    )));
                 }
                 entries.push((name.to_vec(), number));
             }
@@ -485,7 +499,22 @@ impl Ext4 {
     }
 
     fn read_at(&self, buffer: &mut [u8], offset: u64) -> Result<(), AgentError> {
+        let len = buffer.len() as u64;
+        let before = self.read.fetch_add(len, Ordering::Relaxed);
+        if before.saturating_add(len) > self.read_limit {
+            return Err(corrupt("reading it outgrows the disk"));
+        }
         read_exact_at(&self.file, buffer, offset, self.image_len())
+    }
+
+    /// From here every read of the disk counts against READ_BUDGET times its size.
+    pub fn bound_reads(&mut self) {
+        self.read_limit = READ_BUDGET.saturating_mul(self.image_len());
+    }
+
+    #[cfg(test)]
+    pub fn set_read_limit(&mut self, limit: u64) {
+        self.read_limit = limit;
     }
 }
 

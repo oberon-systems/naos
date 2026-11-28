@@ -104,7 +104,8 @@ impl Diff {
 
 /// Reads the upper disk of a stopped VM and compares it with the host workspace it was laid over.
 pub fn collect(upper: &Path, workspace: &Path) -> Result<Diff, AgentError> {
-    let (fs, data) = open_upper(upper)?;
+    let (mut fs, data) = open_upper(upper)?;
+    fs.bound_reads();
     let mut walker = Walker {
         fs: &fs,
         host: Host::open(workspace)?,
