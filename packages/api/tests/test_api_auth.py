@@ -1,7 +1,10 @@
 import hashlib
+import http.server
 import io
 import json
+import threading
 import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -11,7 +14,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from naos_api import credentials
+from naos_api import cli, credentials
 from naos_api.app import build_v1_router, create_app
 from naos_api.cli import main
 from naos_api.settings import Settings
@@ -209,17 +212,18 @@ def test_naos_api_sign_prints_headers_the_api_takes(
     token_file.write_text(OPERATOR_TOKEN + "\n")
 
     def through_the_test_client(request: urllib.request.Request, timeout: float) -> io.BytesIO:
-        answer = api.post(request.full_url, headers=dict(request.header_items()))
+        path = urllib.parse.urlsplit(request.full_url).path
+        answer = api.post(path, headers=dict(request.header_items()))
         return io.BytesIO(answer.content)
 
-    monkeypatch.setattr(urllib.request, "urlopen", through_the_test_client)
+    monkeypatch.setattr(cli, "_open", through_the_test_client)
     status = main(
         [
             "sign",
             "GET",
             "/api/v1/runs",
             "--api",
-            "http://testserver",
+            "http://127.0.0.1:8080/",
             "--token-file",
             str(token_file),
         ]
@@ -230,3 +234,94 @@ def test_naos_api_sign_prints_headers_the_api_takes(
     assert status == 0
     assert set(headers) == {"X-Credential", "X-Timestamp", "X-Nonce", "X-Signature"}
     assert api.get("/api/v1/runs", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "file:///etc/hostname",
+        "ftp://127.0.0.1/",
+        "http://192.0.2.10:8080",
+        "http://localhost.example.com",
+        "http://127.0.0.1:x",
+        "https://alpha@example.com",
+        "https://example.com/?next=x",
+        "https://",
+    ],
+)
+def test_naos_api_sign_sends_the_token_to_no_other_api(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token_file = tmp_path / "operator"
+    token_file.write_text(OPERATOR_TOKEN)
+
+    def never(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        raise AssertionError(request.full_url)
+
+    monkeypatch.setattr(cli, "_open", never)
+
+    status = main(
+        ["sign", "GET", "/api/v1/runs", "--api", api_url, "--token-file", str(token_file)]
+    )
+
+    assert status == 1
+
+
+@pytest.mark.parametrize(
+    ("api_url", "base"),
+    [
+        ("https://api.example.com/", "https://api.example.com"),
+        ("http://localhost:8080", "http://localhost:8080"),
+        ("http://[::1]:8080", "http://[::1]:8080"),
+    ],
+)
+def test_an_https_or_loopback_api_is_taken(api_url: str, base: str) -> None:
+    assert cli._api_url(api_url) == base
+
+
+def test_naos_api_sign_follows_no_redirect(tmp_path: Path) -> None:
+    token_file = tmp_path / "operator"
+    token_file.write_text(OPERATOR_TOKEN)
+    seen: list[str | None] = []
+
+    class Elsewhere(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    target = http.server.HTTPServer(("127.0.0.1", 0), Elsewhere)
+
+    class Redirect(Elsewhere):
+        def do_POST(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/x")
+            self.end_headers()
+
+    source = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    for server in (source, target):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        status = main(
+            [
+                "sign",
+                "GET",
+                "/api/v1/runs",
+                "--api",
+                f"http://127.0.0.1:{source.server_port}",
+                "--token-file",
+                str(token_file),
+            ]
+        )
+    finally:
+        for server in (source, target):
+            server.shutdown()
+            server.server_close()
+
+    assert status == 1
+    assert seen == []

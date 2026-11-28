@@ -59,7 +59,9 @@ socket upgrade is signed as a `GET` with an empty body.
 
 The same route, signed with a live credential, issues a new one, and
 `POST /auth/logout` ends every credential issued so far. `naos-api sign METHOD PATH`
-logs in with the token file and prints the headers for one request:
+logs in with the token file and prints the headers for one request. It sends
+the token only to an `https` api, or over `http` to `localhost` or a loopback
+address, through no proxy, and follows no redirect:
 
 ```bash
 curl -fsS -H @<(naos-api sign GET /api/v1/runs --token-file "$NAOS_OPERATOR_TOKEN_FILE") \
@@ -330,8 +332,8 @@ runner whose socket is down; both carry offsets, so neither loses a byte.
 
 ```bash
 path=/api/v1/runs/run_0123456789abcdef0123456789abcdef/attach
-wscat -c "ws://api.example.com$path" \
-  $(naos-api sign GET "$path" --api http://api.example.com | sed 's/^/-H /')
+wscat -c "wss://api.example.com$path" \
+  $(naos-api sign GET "$path" --api https://api.example.com | sed 's/^/-H /')
 ```
 
 ## Listing runners
