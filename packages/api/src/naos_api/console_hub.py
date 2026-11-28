@@ -1,9 +1,41 @@
 import asyncio
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 
-Outbox = asyncio.Queue[bytes | str]
 VIEWER_BYTES = 4 * 1024 * 1024
+OUTBOX_BYTES = 1024 * 1024
+
+
+class OutboxFull(Exception):
+    """The runner has stopped reading what the viewers send it."""
+
+
+class Outbox:
+    """Keys and sizes on their way to the runner, capped: offered from any loop, so the
+    count is kept under a lock and the queue is fed through its own loop."""
+
+    def __init__(self, limit: int = OUTBOX_BYTES) -> None:
+        self._queue: asyncio.Queue[bytes | str] = asyncio.Queue()
+        self._limit = limit
+        self._held = 0
+        self._lock = threading.Lock()
+
+    def offer(self, frame: bytes | str) -> bool:
+        with self._lock:
+            if self._held + len(frame) > self._limit:
+                return False
+            self._held += len(frame)
+            return True
+
+    def put(self, frame: bytes | str) -> None:
+        self._queue.put_nowait(frame)
+
+    async def get(self) -> bytes | str:
+        frame = await self._queue.get()
+        with self._lock:
+            self._held -= len(frame)
+        return frame
 
 
 class Output:
@@ -17,7 +49,8 @@ class Output:
         self._behind = False
 
     def put(self, item: tuple[int, bytes]) -> None:
-        if self._behind:
+        # an empty item would sit in the queue uncounted, so it never enters
+        if self._behind or not item[1]:
             return
         if self._held + len(item[1]) > self._limit:
             while not self._queue.empty():
@@ -85,6 +118,8 @@ class ConsoleHub:
         if entry is None:
             return False
         loop, outbox = entry
+        if not outbox.offer(frame):
+            raise OutboxFull(run_id)
         with suppress(RuntimeError):
-            loop.call_soon_threadsafe(outbox.put_nowait, frame)
+            loop.call_soon_threadsafe(outbox.put, frame)
         return True

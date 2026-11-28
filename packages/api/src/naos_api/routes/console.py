@@ -14,7 +14,7 @@ from sqlmodel import Session
 from naos_api import consoles, runners
 from naos_api.auth import require_operator_connection, require_runner_connection
 from naos_api.clock import clock_of
-from naos_api.console_hub import ConsoleHub
+from naos_api.console_hub import ConsoleHub, Outbox, OutboxFull
 from naos_api.db import Database
 from naos_api.errors import DomainError, LeaseError, NotFoundError
 from naos_api.models import ConsoleSize
@@ -26,6 +26,9 @@ FRAME_BYTES = 32 * 1024
 # Every frame the runner sends begins with the offset its bytes start at.
 OFFSET_BYTES = 8
 MAX_FRAME = OFFSET_BYTES + 64 * 1024
+# A paste arrives as one frame; the server takes far larger websocket messages than this.
+MAX_KEYS = 64 * 1024
+MAX_SIZE_TEXT = 1024
 STORE_FRAMES = 64
 RECHECK_SECONDS = 5.0
 # How long a viewer waits for the store to catch up with a frame ahead of it.
@@ -77,11 +80,21 @@ async def _until_disconnect(
     driving = False
     while (message := await websocket.receive())["type"] != "websocket.disconnect":
         if (keys := message.get("bytes")) is not None:
-            driving = await _typed(db, hub, run_id, owner, keys, driving)
+            if len(keys) > MAX_KEYS:
+                await websocket.close(status.WS_1009_MESSAGE_TOO_BIG, "keys frame too large")
+                return
+            try:
+                driving = await _typed(db, hub, run_id, owner, keys, driving)
+            except OutboxFull:
+                await websocket.close(status.WS_1013_TRY_AGAIN_LATER, "the runner is not reading")
+                return
+            continue
+        text = message.get("text") or ""
+        if len(text) > MAX_SIZE_TEXT:
             continue
         # a viewer says how big its grid is, and takes the claim when its operator acts
         try:
-            wanted = json.loads(message.get("text") or "")
+            wanted = json.loads(text)
             cols, rows = int(wanted["cols"]), int(wanted["rows"])
             view = str(wanted["view"])
             take = wanted.get("take") is True
@@ -105,7 +118,11 @@ async def _until_disconnect(
             continue
         # only the guest's own grid travels; a viewer that lost the claim resizes nothing
         if size.owner == owner:
-            hub.to_runner(run_id, _size_frame(size))
+            try:
+                hub.to_runner(run_id, _size_frame(size))
+            except OutboxFull:
+                await websocket.close(status.WS_1013_TRY_AGAIN_LATER, "the runner is not reading")
+                return
         await websocket.send_text(
             json.dumps({"driving": size.owner == owner, "cols": size.cols, "rows": size.rows})
         )
@@ -219,7 +236,7 @@ async def _watch(db: Database, still: Callable[..., None], clock: Callable[[], i
         await _in_session(db, partial(still, now=clock()))
 
 
-async def _to_runner(websocket: WebSocket, outbox: "asyncio.Queue[bytes | str]") -> None:
+async def _to_runner(websocket: WebSocket, outbox: Outbox) -> None:
     while True:
         frame = await outbox.get()
         if isinstance(frame, str):
@@ -271,7 +288,8 @@ async def runner_console(
                 if message["type"] == "websocket.disconnect":
                     return
                 frame = message.get("bytes")
-                if frame is None or len(frame) < OFFSET_BYTES:
+                # an offset with no bytes after it is no output, and would only feed the queues
+                if frame is None or len(frame) <= OFFSET_BYTES:
                     continue
                 if len(frame) > MAX_FRAME:
                     await websocket.close(status.WS_1009_MESSAGE_TOO_BIG, "frame too large")

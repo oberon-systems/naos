@@ -16,7 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from naos_api import consoles
 from naos_api.auth import require_operator_connection
-from naos_api.console_hub import Output
+from naos_api.console_hub import ConsoleHub, OutboxFull, Output
 from naos_api.models import AuditEvent, ConsoleChunk
 from naos_api.routes import console as console_routes
 from naos_api.settings import Settings
@@ -404,6 +404,63 @@ def test_a_viewer_that_falls_behind_is_told_to_resync() -> None:
         return [first, await output.get()]
 
     assert asyncio.run(drain()) == [None, (13, b"w")]
+
+
+def test_empty_output_never_enters_a_viewer_queue() -> None:
+    output = Output(limit=10)
+    for offset in range(100_000):
+        output.put((offset, b""))
+
+    assert output._queue.qsize() == 0
+
+
+def test_the_runner_outbox_stops_taking_frames_when_full() -> None:
+    hub = ConsoleHub()
+
+    async def flood() -> tuple[int, bool]:
+        with hub.runner("run_a") as outbox:
+            taken = 0
+            with pytest.raises(OutboxFull):
+                for _ in range(2048):
+                    hub.to_runner("run_a", b"k" * 1024)
+                    taken += 1
+            await asyncio.sleep(0)
+            await outbox.get()
+            return taken, hub.to_runner("run_a", b"k" * 1024)
+
+    assert asyncio.run(flood()) == (1024, True)
+
+
+def test_empty_runner_frames_are_skipped(
+    client: TestClient, register: Register, create_run: CreateRun
+) -> None:
+    runner, run_id = _leased(client, register, create_run)
+
+    with _runner_socket(client, runner, run_id) as shipped:
+        for _ in range(1000):
+            shipped.send_bytes((0).to_bytes(8, "big"))
+        shipped.send_bytes((0).to_bytes(8, "big") + b"$ ")
+        assert json.loads(shipped.receive_text()) == {"offset": 2}
+
+
+def test_an_oversized_keys_frame_closes_the_viewer(
+    client: TestClient, register: Register, create_run: CreateRun
+) -> None:
+    runner, run_id = _leased(client, register, create_run)
+    _as_operator(client)
+
+    with _runner_socket(client, runner, run_id) as shipped:
+        shipped.send_bytes((0).to_bytes(8, "big") + b"$ ")
+        assert json.loads(shipped.receive_text()) == {"offset": 2}
+        with client.websocket_connect(f"/api/v1/runs/{run_id}/attach") as viewer:
+            viewer.receive_bytes()
+            viewer.send_text(json.dumps({"cols": 100, "rows": 24, "view": "panel"}))
+            assert json.loads(viewer.receive_text())["driving"] is True
+            viewer.send_bytes(b"k" * (console_routes.MAX_KEYS + 1))
+            with pytest.raises(WebSocketDisconnect) as closed:
+                viewer.receive_bytes()
+
+    assert closed.value.code == 1009
 
 
 def test_the_downloaded_log_reads_every_page(

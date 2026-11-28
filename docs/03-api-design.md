@@ -319,7 +319,8 @@ periodic frames only keep a claim it already holds. The claim ages out after
 fifteen seconds, so closing the terminal that held it frees the keyboard.
 Taking it writes one `console_typing` event naming the kind of viewer; the keys
 themselves are never stored or audited, though whatever the guest echoes back
-stands in the log like any other output.
+stands in the log like any other output. A keys frame over 64 KiB closes the
+viewer with 1009, and a grid frame over 1 KiB is ignored.
 
 `WS /runners/{runner_id}/runs/{run_id}/console` is the runner's own socket,
 authorized by its bearer token and refused unless its lease holds the Run. The
@@ -328,7 +329,10 @@ bytes at that offset, and the API answers `{"offset": n}` with how far it now
 holds. The API sends the size as `{"cols": n, "rows": n}` and the driver's keys
 as binary frames, which the runner writes into the VM's console socket. The
 console report of [04](04-runner-design.md#console) stays the fallback for a
-runner whose socket is down; both carry offsets, so neither loses a byte.
+runner whose socket is down; both carry offsets, so neither loses a byte. A
+frame with no bytes after its offset is skipped unanswered. What waits to go to
+the runner is capped at 1 MiB, and a viewer whose keys or size would pass that
+cap is closed with 1013, since the runner has stopped reading.
 
 ```bash
 path=/api/v1/runs/run_0123456789abcdef0123456789abcdef/attach
