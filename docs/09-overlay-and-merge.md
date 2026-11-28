@@ -58,11 +58,14 @@ replaces; a `deleted` entry describes the host entry itself. An entry whose
 path, or `from`, runs on the host or in CI once merged carries
 `"sensitive": true`: anything under `.git`, `.github`, `.gitlab`,
 `.circleci`, `.buildkite`, `.husky`, `.cargo`, `.vscode`, `.devcontainer`,
-`.claude` or `.gemini`, Makefiles, Dockerfiles, compose files, package and
-build manifests, toolchain and test-runner files such as `conftest.py` or
-`tox.ini`, agent configuration such as `.mcp.json`, and Terraform files. A
-file whose change adds an execute bit is sensitive whatever its name.
-`always` trusts this list and nothing else.
+`.claude`, `.gemini`, `.cursor` or `.idea`, Makefiles, Dockerfiles, compose
+files, package and build manifests, toolchain and test-runner files such as
+`conftest.py` or `tox.ini`, JavaScript tool configs such as `vite.config.ts`,
+Python start-up hooks (`*.pth`, `sitecustomize.py`), agent configuration and
+instructions such as `.mcp.json`, `CLAUDE.md` or `AGENTS.md`, and Terraform
+files. A file whose resulting mode has an execute bit is sensitive whatever
+its name, also when it was executable before. `always` trusts this list and
+nothing else.
 
 A hardlinked file, a device, fifo or socket, setuid, setgid or sticky bits, a
 file larger than the disk, a non-UTF-8 name, a path over 4096 bytes and a

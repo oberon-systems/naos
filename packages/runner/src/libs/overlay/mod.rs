@@ -119,7 +119,7 @@ pub fn collect(upper: &Path, workspace: &Path) -> Result<Diff, AgentError> {
     for entry in &mut entries {
         entry.sensitive = sensitive(&entry.path)
             || entry.from.as_deref().is_some_and(sensitive)
-            || adds_exec(entry);
+            || executable(entry);
     }
     entries.sort_by(|a, b| (a.path.as_bytes(), a.change).cmp(&(b.path.as_bytes(), b.change)));
     Ok(Diff { entries })
@@ -467,6 +467,8 @@ const SENSITIVE_DIRS: &[&str] = &[
     ".devcontainer",
     ".claude",
     ".gemini",
+    ".cursor",
+    ".idea",
 ];
 const SENSITIVE_NAMES: &[&str] = &[
     ".gitlab-ci.yml",
@@ -504,6 +506,13 @@ const SENSITIVE_NAMES: &[&str] = &[
     ".mise.toml",
     ".tool-versions",
     ".mcp.json",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "GEMINI.md",
+    "AGENTS.md",
+    ".cursorrules",
+    "sitecustomize.py",
+    "usercustomize.py",
     "Gemfile",
     "Rakefile",
     "pom.xml",
@@ -520,13 +529,24 @@ const SENSITIVE_NAMES: &[&str] = &[
     "default.nix",
     ".bazelrc",
 ];
-const SENSITIVE_SUFFIXES: &[&str] = &[".mk", ".tf", ".tfvars", ".hcl"];
+const SENSITIVE_SUFFIXES: &[&str] = &[
+    ".mk",
+    ".tf",
+    ".tfvars",
+    ".hcl",
+    ".pth",
+    ".config.js",
+    ".config.ts",
+    ".config.mjs",
+    ".config.cjs",
+    ".config.mts",
+    ".config.cts",
+];
 const SENSITIVE_PREFIXES: &[&str] = &["Dockerfile", "docker-compose"];
 
-/// A file that becomes executable can be run on the host whatever its name.
-fn adds_exec(entry: &Entry) -> bool {
-    let exec = |mode: u32| mode & 0o111 != 0;
-    entry.kind == Kind::File && entry.mode.is_some_and(exec) && !entry.base_mode.is_some_and(exec)
+/// An executable file can be run on the host whatever its name, new bit or not.
+fn executable(entry: &Entry) -> bool {
+    entry.kind == Kind::File && entry.mode.is_some_and(|mode| mode & 0o111 != 0)
 }
 
 /// Paths that run on the host or in CI once merged: `always` holds them for approval.

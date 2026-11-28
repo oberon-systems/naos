@@ -933,23 +933,65 @@ fn files_that_run_tools_or_agents_on_the_host_are_sensitive() {
         ".claude/settings.json",
         ".mcp.json",
         ".tool-versions",
+        "CLAUDE.md",
+        "docs/AGENTS.md",
+        "GEMINI.md",
+        ".cursor/rules/alpha.mdc",
+        ".idea/workspace.xml",
+        ".venv/lib/python3.13/site-packages/alpha.pth",
+        "sitecustomize.py",
+        "vite.config.ts",
+        "jest.config.js",
+        "eslint.config.mjs",
     ] {
         assert!(sensitive(path), "{path}");
+    }
+    for path in ["README.md", "src/config.ts", "docs/claude.md", "alpha.path"] {
+        assert!(!sensitive(path), "{path}");
     }
 }
 
 #[test]
-fn a_file_made_executable_is_sensitive() {
+fn an_executable_file_is_sensitive() {
     let file = |mode: Option<u32>, base: Option<u32>| Entry {
         mode,
         base_mode: base,
         ..Entry::new("notes.txt".into(), Change::Modified, Kind::File)
     };
 
-    assert!(adds_exec(&file(Some(0o755), Some(0o644))));
-    assert!(adds_exec(&file(Some(0o744), None)));
-    assert!(!adds_exec(&file(Some(0o755), Some(0o755))));
-    assert!(!adds_exec(&file(Some(0o644), Some(0o755))));
+    assert!(executable(&file(Some(0o755), Some(0o644))));
+    assert!(executable(&file(Some(0o744), None)));
+    assert!(executable(&file(Some(0o755), Some(0o755))));
+    assert!(!executable(&file(Some(0o644), Some(0o755))));
+    assert!(!executable(&file(None, None)));
+}
+
+#[test]
+fn an_edit_to_an_executable_already_on_the_host_is_sensitive() {
+    let fixture = Fixture::new();
+    fixture.host_file("run.sh", "echo alpha\n");
+    fs::set_permissions(
+        fixture.host.join("run.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .expect("chmod");
+    fixture.source("run", "echo beta\n");
+
+    let diff = fixture
+        .collect("write run run.sh\nset_inode_field run.sh mode 0100755\n")
+        .expect("collect");
+
+    let entry = &diff.entries[0];
+    assert_eq!(
+        (
+            entry.path.as_str(),
+            entry.change,
+            entry.mode,
+            entry.base_mode
+        ),
+        ("run.sh", Change::Modified, Some(0o755), Some(0o755))
+    );
+    assert!(entry.sensitive);
 }
 
 #[test]
