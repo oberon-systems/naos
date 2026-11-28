@@ -16,6 +16,7 @@ from naos_api.console_hub import ConsoleHub
 from naos_api.content_hub import ContentHub
 from naos_api.db import Database
 from naos_api.errors import DomainError
+from naos_api.no_nul import NoNul
 from naos_api.nonces import Nonces
 from naos_api.routes import (
     api_router,
@@ -107,6 +108,8 @@ def create_app() -> FastAPI:
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
+    # BodyLimit wraps NoNul, so the body NoNul buffers is already bounded.
+    app.add_middleware(NoNul)
     app.add_middleware(BodyLimit)
 
     @app.get("/healthz")

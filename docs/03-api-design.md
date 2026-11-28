@@ -125,6 +125,11 @@ only the SHA-256 of the operator token in `NAOS_OPERATOR_TOKEN_SHA256`; while th
 is unset no credential is issued, and every unsigned or wrongly signed request
 answers 401 before its handler runs.
 
+PostgreSQL takes no NUL in a text value, so a request holding one anywhere,
+in its path, its query (raw or as `%00`) or as `\u0000` in a JSON body,
+answers 422 before any route reads it, and a socket upgrade with one closes
+with 1008. The check covers every route, the runner's included.
+
 ## Responsibilities
 
 Own Agents, Images, Profiles, Policies, Runs, Runners, Leases, audit records, and merge requests.
