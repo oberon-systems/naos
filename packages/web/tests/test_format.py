@@ -2,6 +2,11 @@ import pytest
 
 from naos_web import format
 
+
+def test_a_hidden_character_is_spelled_out() -> None:
+    assert format.spelled("a\u202eb\tc\u00e9\ufeff") == "a\\u202eb\\x09c\u00e9\\ufeff"
+
+
 NOW = 1_800_000_000
 
 

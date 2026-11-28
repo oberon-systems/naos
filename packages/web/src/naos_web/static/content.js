@@ -9,7 +9,7 @@
   const MAX_EDITS = 1000;
   const KIB = 1024;
   // C0 and C1 controls, DEL and the bidi controls that reorder what a reader sees
-  const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/;
 
   function size(value) {
     return value < KIB ? `${value} B` : `${(value / KIB).toFixed(1)} KiB`;

@@ -116,6 +116,20 @@ def test_a_hostile_path_renders_as_inert_text(
     assert "&lt;script&gt;alert(1)&lt;/script&gt;&#34;&gt;&lt;a href=&#34;x&#34;&gt;" in body
 
 
+def test_a_path_with_hidden_characters_spells_them_out(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    merge = copy.deepcopy(MERGES[WAITING])
+    merge["entries"][0]["path"] = "docs/a\u202etxt.sh\u200b\u2028\x1b"
+    monkeypatch.setitem(MERGES, WAITING, merge)
+
+    body = client.get(f"/runs/{WAITING}/changes", headers=HX).text
+
+    assert "docs/a\\u202etxt.sh\\u200b\\u2028\\x1b" in body
+    for hidden in "\u202e\u200b\u2028\x1b":
+        assert hidden not in body
+
+
 def test_a_merged_run_reads_its_report(client: TestClient) -> None:
     body = client.get(f"/runs/{MERGED}/changes", headers=HX).text
 

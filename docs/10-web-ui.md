@@ -42,7 +42,10 @@ Views:
   next difference and bytes that are not text shown as hex. Both sides are
   read in ranges as the operator scrolls, with no size cap, and rendered as
   inert text: no markup, links or terminal escapes are interpreted and every
-  byte is kept. A directory and a rejected entry have no content;
+  byte is kept. A directory and a rejected entry have no content. Every guest
+  path in the list and the reader shows a control, bidi or zero-width
+  character spelled out as `\u202e` or `\x1b`, so the name on screen is the
+  name that is merged;
 - merge approval;
 - profiles;
 - policies, immutable: find by id or digest, read the resolved document and who uses it, create one of each kind, and delete one that no profile names and no Run took, after a confirm; a policy in use opens a refusal instead;

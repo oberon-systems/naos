@@ -5,7 +5,7 @@
                 type="button"
                 role="checkbox"
                 aria-checked="{{ "true" if row.selected else "false" }}"
-                aria-label="Select {{ row.path }}"
+                aria-label="Select {{ fmt.spelled(row.path) }}"
                 hx-get="{{ diff.link(toggle=row.path) }}"
                 hx-include="#merge-state"
                 hx-target="#overlay"></button>
@@ -19,7 +19,7 @@
 {% macro switch(path, options, current, on) -%}
     <span class="changes__switch{{ " changes__switch--off" if not on }}"
           role="radiogroup"
-          aria-label="On merge for {{ path }}">
+          aria-label="On merge for {{ fmt.spelled(path) }}">
         {% for key, label in options %}
             {% if on %}
                 <button class="changes__option{{ " changes__option--on" if key == current }}"
@@ -41,9 +41,9 @@
 {% macro entry(row) -%}
     <span class="changes__change">{{ pill(row.change, row.tone) }}</span>
     <span class="changes__path">
-        <span class="changes__name">{{ row.path }}</span>
+        <span class="changes__name">{{ fmt.spelled(row.path) }}</span>
         {% if row.source %}
-            <span class="changes__from">← <span class="changes__name">{{ row.source }}</span></span>
+            <span class="changes__from">← <span class="changes__name">{{ fmt.spelled(row.source) }}</span></span>
         {% endif %}
     </span>
     <span class="changes__right">
@@ -148,7 +148,7 @@
                 <div class="run__card-header">
                     <h3 class="run__card-title">SELECTED ENTRY</h3>
                 </div>
-                <p class="changes__picked">{{ path }}</p>
+                <p class="changes__picked">{{ fmt.spelled(path) }}</p>
                 <dl class="run__facts">
                     <dt>Change</dt>
                     <dd>
@@ -172,7 +172,7 @@
                 <div class="run__card-header">
                     <h3 class="run__card-title">CONFLICT · {{ conflict.position }} OF {{ conflict.total }}</h3>
                 </div>
-                <p class="changes__picked">{{ conflict.path }}</p>
+                <p class="changes__picked">{{ fmt.spelled(conflict.path) }}</p>
                 <dl class="run__facts">
                     <dt>Reason</dt>
                     <dd class="changes__reason">
@@ -206,7 +206,7 @@
                 <ul class="changes__paths">
                     {% for row in diff.sensitive %}
                         <li>
-                            {{ tick(row) }}<span class="changes__name">{{ row.path }}</span>
+                            {{ tick(row) }}<span class="changes__name">{{ fmt.spelled(row.path) }}</span>
                         </li>
                     {% endfor %}
                 </ul>
@@ -220,7 +220,7 @@
                 </div>
                 <dl class="run__facts changes__rejected">
                     {% for row in diff.rejected %}
-                        <dt>{{ row.path }}</dt>
+                        <dt>{{ fmt.spelled(row.path) }}</dt>
                         <dd>
                             {{ row.detail }}
                         </dd>
@@ -286,7 +286,7 @@
             <div class="reader__header">
                 <div class="reader__title">
                     <h3 class="run__card-title">CONTENT</h3>
-                    <span class="reader__path">{{ item.path }}</span>
+                    <span class="reader__path">{{ fmt.spelled(item.path) }}</span>
                     <span class="reader__summary" data-summary>{{ item.change }}</span>
                 </div>
                 <div class="reader__jump">
@@ -300,12 +300,12 @@
             <div class="reader__heads">
                 <div class="reader__head">
                     <span class="reader__side">HOST</span>
-                    <span class="reader__where">{{ item.host or "not on the host" }}</span>
+                    <span class="reader__where">{{ fmt.spelled(item.host) if item.host else "not on the host" }}</span>
                     <span class="reader__size" data-size="host"></span>
                 </div>
                 <div class="reader__head">
                     <span class="reader__side">AGENT</span>
-                    <span class="reader__where">{{ item.agent or "not on the agent side" }}</span>
+                    <span class="reader__where">{{ fmt.spelled(item.agent) if item.agent else "not on the agent side" }}</span>
                     <span class="reader__size" data-size="agent"></span>
                 </div>
             </div>

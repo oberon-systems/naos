@@ -1,3 +1,5 @@
+import re
+
 DASH = "\u2014"
 MINUTE = 60
 HOUR = 3600
@@ -71,3 +73,17 @@ def grouped(number: int) -> str:
 
 def short_id(identifier: str) -> str:
     return identifier[:10]
+
+
+# What content.js spells out, and line breaks and tabs too: a guest path shows every character.
+_HIDDEN = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]"
+)
+
+
+def spelled(text: str) -> str:
+    def escaped(match: re.Match[str]) -> str:
+        code = ord(match[0])
+        return f"\\u{code:04x}" if code > 0xFF else f"\\x{code:02x}"
+
+    return _HIDDEN.sub(escaped, text)
