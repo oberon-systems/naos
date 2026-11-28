@@ -35,6 +35,24 @@ fn events_carry_an_id_and_flatten_their_fields() {
 }
 
 #[test]
+fn text_fields_are_cut_to_what_the_api_takes() {
+    let fields = json!({
+        "tool": "é".repeat(300),
+        "reason": "r".repeat(600),
+        "path": "p".repeat(5000),
+        "duration_ms": 7,
+    });
+
+    let event = Event::new("mcp_call", fields.as_object().cloned().expect("object")).expect("id");
+
+    let length = |name: &str| event.fields[name].as_str().map(|text| text.chars().count());
+    assert_eq!(length("tool"), Some(256));
+    assert_eq!(length("reason"), Some(500));
+    assert_eq!(length("path"), Some(4096));
+    assert_eq!(event.fields["duration_ms"], 7);
+}
+
+#[test]
 fn appended_events_are_taken_in_order_and_acked() {
     let (_dir, spool) = spool(1 << 20);
     let events: Vec<_> = ["run_a", "run_b", "run_c"].into_iter().map(event).collect();

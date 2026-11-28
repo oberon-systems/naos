@@ -1,8 +1,17 @@
+import re
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, create_model, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    ValidationError,
+    create_model,
+    model_validator,
+)
 from sqlmodel import Session, and_, col, func, or_, select
 
 from naos_api.clock import now_ts
@@ -11,6 +20,7 @@ from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, AuditEvent, Lease, Run
 
 Actor = Literal["operator", "runner", "system"]
+_EVENT_ID = re.compile(r"evt_[0-9a-f]{32}")
 EventId = Annotated[str, Field(pattern=r"^evt_[0-9a-f]{32}$")]
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{1,64}$")]
 Name = Annotated[str, Field(max_length=256)]
@@ -223,14 +233,33 @@ def _stored(session: Session, ids: list[str]) -> set[str]:
     return set(session.exec(select(AuditEvent.id).where(col(AuditEvent.id).in_(ids))).all())
 
 
+def parse_events(raw: Sequence[dict[str, Any]]) -> tuple[list[RunnerEventIn], list[str | None]]:
+    """An invalid event is refused alone, so one guest-fed field cannot sink the batch."""
+    events: list[RunnerEventIn] = []
+    invalid: list[str | None] = []
+    for item in raw:
+        try:
+            events.append(RunnerEventIn.model_validate(item))
+        except ValidationError:
+            event_id = item.get("id")
+            valid_id = isinstance(event_id, str) and _EVENT_ID.fullmatch(event_id)
+            invalid.append(event_id if valid_id else None)
+    return events, invalid
+
+
 def ingest(
-    session: Session, runner_id: str, events: Sequence[RunnerEventIn], now: int
+    session: Session,
+    runner_id: str,
+    events: Sequence[RunnerEventIn],
+    now: int,
+    invalid: Sequence[str | None] = (),
 ) -> tuple[int, list[str]]:
     run_ids = {e.fields["run_id"] for e in events if "run_id" in e.fields}
     held = _held(session, runner_id, run_ids, now)
-    refused = [e.id for e in events if "run_id" in e.fields and e.fields["run_id"] not in held]
+    foreign = [e.id for e in events if "run_id" in e.fields and e.fields["run_id"] not in held]
+    refused = foreign + [event_id for event_id in invalid if event_id]
     for attempt in range(2):
-        seen = _stored(session, [event.id for event in events]) | set(refused)
+        seen = _stored(session, [event.id for event in events]) | set(foreign)
         received = now_ts()
         accepted = 0
         for event in events:
@@ -253,13 +282,13 @@ def ingest(
                 )
             )
             accepted += 1
-        if refused:
+        if foreign or invalid:
             record(
                 session,
                 "runner_events_refused",
                 actor="runner",
                 runner_id=runner_id,
-                count=len(refused),
+                count=len(foreign) + len(invalid),
             )
         try:
             session.commit()

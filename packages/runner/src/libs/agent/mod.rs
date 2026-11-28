@@ -182,7 +182,7 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
                 match self.api.report_events(credentials, &batch.events).await {
                     Ok(reply) if !reply.refused.is_empty() => tracing::warn!(
                         refused = ?reply.refused,
-                        "the API refused audit events of runs it does not bind to this runner"
+                        "the API refused audit events: invalid, or of runs it does not bind here"
                     ),
                     Ok(_) => {}
                     Err(AgentError::Api {

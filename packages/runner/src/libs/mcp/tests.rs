@@ -1700,3 +1700,14 @@ async fn a_run_that_ends_lets_go_of_its_own_session_and_values_only() {
     let last = calls_seen(&server).await.pop().expect("call");
     assert_eq!(last.0, "session-2");
 }
+
+#[test]
+fn only_a_tool_name_of_mcp_shape_is_logged() {
+    for tool in ["search", "alpha.read-file_v2", "fs/read"] {
+        assert!(tool_shaped(tool), "{tool}");
+    }
+    let long = "t".repeat(129);
+    for tool in ["", long.as_str(), "a b", "a\nb", "é"] {
+        assert!(!tool_shaped(tool), "{tool:?}");
+    }
+}

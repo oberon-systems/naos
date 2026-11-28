@@ -81,7 +81,7 @@ describe, so a change and its event land or fail together.
 | `mcp_server_disabled` | operator | `name` and `runs`, the PENDING Runs it was taken out of |
 | `mcp_server_enabled` | operator | `name` only |
 | `console_attached` | operator | none; the Run is `run_id` |
-| `runner_events_refused` | runner | `count` of the events in one batch that named a Run the runner never held |
+| `runner_events_refused` | runner | `count` of the events in one batch that were invalid or named a Run the runner never held |
 
 A lease that expires fails its active Runs, and each of those is a
 `run_transition` by `system` with the reason `runner lease expired`.
@@ -99,9 +99,13 @@ target, and appends it to its spool. The events are those of the runtime
 `model_call`.
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
-them. An event that names a Run this runner never held is refused and
-listed in `refused`; an event whose `id` is already stored is skipped, so a
-repeated batch is harmless.
+them. An event that names a Run this runner never held, or that fails
+validation (an unknown event, a missing, extra, mistyped or over-long field),
+is refused alone and listed in `refused` by its `id` when it has one; the rest
+of the batch is stored. An event whose `id` is already stored is skipped, so a
+repeated batch is harmless. The runner cuts guest-fed text to the field limits
+before it spools an event, and logs an upstream tool name only when it has the
+shape of one.
 
 ```json
 {"accepted": 998, "refused": ["evt_0123456789abcdef0123456789abcdef"]}

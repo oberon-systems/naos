@@ -207,10 +207,27 @@ def test_runner_events_are_validated(
     other = register("beta")
     stranger = create_run("key-2")
 
-    unknown = _post_events(client, runner, [_event("vm_exploded", run_id=run_id)])
-    extra = _post_events(client, runner, [_event("run_claimed", run_id=run_id, note="x")])
-    typed = _post_events(client, runner, [_event("lease_fenced", vms="2")])
-    assert (unknown.status_code, extra.status_code, typed.status_code) == (422, 422, 422)
+    unknown = _event("vm_exploded", run_id=run_id)
+    extra = _event("run_claimed", run_id=run_id, note="x")
+    typed = _event("lease_fenced", vms="2")
+    long = _event(
+        "mcp_call",
+        run_id=run_id,
+        server="alpha",
+        tool="t" * 300,
+        resource="none",
+        decision="deny",
+        duration_ms=0,
+        category="denied",
+        rule="none",
+    )
+    nameless = {"at": now_ts(), "event": "run_claimed", "run_id": run_id}
+    kept = _event("lease_fenced", vms=1)
+    mixed = _post_events(client, runner, [unknown, extra, typed, long, nameless, kept])
+    assert mixed.json() == {
+        "accepted": 1,
+        "refused": [unknown["id"], extra["id"], typed["id"], long["id"]],
+    }
 
     mine = _event("run_claimed", run_id=run_id)
     foreign = _event("run_claimed", run_id=stranger)
@@ -221,11 +238,12 @@ def test_runner_events_are_validated(
     assert _post_events(client, other, [mine]).json()["refused"] == [mine["id"]]
 
     stored = [row for row in _rows(session) if row.source == "runner"]
-    assert [(row.id, row.run_id, row.runner_id) for row in stored] == [
-        (mine["id"], run_id, runner["runner_id"])
-    ]
+    assert sorted((row.id, row.run_id, row.runner_id) for row in stored) == sorted(
+        [(kept["id"], None, runner["runner_id"]), (mine["id"], run_id, runner["runner_id"])]
+    )
     refusals = [row for row in _rows(session) if row.event == "runner_events_refused"]
     assert [(row.actor, row.runner_id, row.data) for row in refusals] == [
+        ("runner", runner["runner_id"], {"count": 5}),
         ("runner", runner["runner_id"], {"count": 1}),
         ("runner", other["runner_id"], {"count": 1}),
     ]
@@ -264,11 +282,12 @@ def test_model_calls_are_typed(
     }
 
     accepted = _post_events(client, runner, [_event("model_call", **call)])
-    prompt = _post_events(client, runner, [_event("model_call", **call, prompt="hello")])
-    negative = _post_events(client, runner, [_event("model_call", **(call | {"input_tokens": -1}))])
+    prompt = _event("model_call", **call, prompt="hello")
+    negative = _event("model_call", **(call | {"input_tokens": -1}))
+    refused = _post_events(client, runner, [prompt, negative])
 
     assert accepted.json() == {"accepted": 1, "refused": []}
-    assert (prompt.status_code, negative.status_code) == (422, 422)
+    assert refused.json() == {"accepted": 0, "refused": [prompt["id"], negative["id"]]}
 
 
 def test_runner_events_need_runner_credentials(client: TestClient, register: Register) -> None:

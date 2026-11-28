@@ -4,7 +4,6 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from naos_api import audit, consoles, merges, runners
-from naos_api.audit import RunnerEventIn
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.lifecycle import RunStatus
@@ -131,7 +130,7 @@ class MergeResultIn(StrictModel):
 
 
 class EventsIn(StrictModel):
-    events: Annotated[list[RunnerEventIn], Field(min_length=1, max_length=1000)]
+    events: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=1000)]
 
 
 class EventsOut(BaseModel):
@@ -323,7 +322,8 @@ def report_merge(
 def report_events(
     body: EventsIn, principal: PrincipalDep, session: SessionDep, now: NowDep
 ) -> EventsOut:
-    accepted, refused = audit.ingest(session, principal.runner_id, body.events, now)
+    events, invalid = audit.parse_events(body.events)
+    accepted, refused = audit.ingest(session, principal.runner_id, events, now, invalid)
     return EventsOut(accepted=accepted, refused=refused)
 
 

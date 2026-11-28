@@ -323,7 +323,7 @@ impl<'a> Session<'a> {
             return Err("unknown tool".into());
         };
         let rules = policy.rules();
-        let logged = if rules.could_allow(&upstream.name, tool) {
+        let logged = if tool_shaped(tool) && rules.could_allow(&upstream.name, tool) {
             tool
         } else {
             UNKNOWN
@@ -500,6 +500,14 @@ fn logged_name(name: &str) -> &str {
     } else {
         "invalid"
     }
+}
+
+/// A tool name the guest sent is logged only when it has the shape MCP gives tool names.
+fn tool_shaped(tool: &str) -> bool {
+    (1..=128).contains(&tool.len())
+        && tool
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'/'))
 }
 
 /// The built-in server a rule names for this tool.

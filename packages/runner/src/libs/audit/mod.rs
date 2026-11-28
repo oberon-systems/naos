@@ -32,9 +32,26 @@ impl Event {
             id: format!("evt_{}", random_hex(16)?),
             at,
             event: event.into(),
-            fields,
+            fields: capped(fields),
         })
     }
+}
+
+/// Text fields cut to the lengths the API takes, so no guest-fed value can make it refuse an event.
+fn capped(mut fields: Map<String, Value>) -> Map<String, Value> {
+    for (name, value) in &mut fields {
+        let limit = match name.as_str() {
+            "reason" | "names" => 500,
+            "resource" | "path" => 4096,
+            _ => 256,
+        };
+        if let Value::String(text) = value {
+            if let Some((cut, _)) = text.char_indices().nth(limit) {
+                text.truncate(cut);
+            }
+        }
+    }
+    fields
 }
 
 pub fn install(spool: Spool) {
