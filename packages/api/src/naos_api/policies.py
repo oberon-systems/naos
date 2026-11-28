@@ -35,7 +35,7 @@ def _name(session: Session, policy: Policy, name: str) -> None:
     if policy.name == name:
         return
     if policy.name is not None:
-        raise PolicyNameError(f"this document is already stored as {policy.name}")
+        raise PolicyNameError("this document is already stored under another name")
     taken = select(Policy).where(Policy.kind == policy.kind, Policy.name == name)
     if session.exec(taken).first() is not None:
         raise PolicyNameError(f"a {policy.kind} policy named {name} already exists")

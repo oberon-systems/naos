@@ -42,8 +42,12 @@ reason.
 Hosts are lowercased and lose a trailing dot, so `EXAMPLE.COM.` and
 `example.com` resolve to one document and therefore to one `netpol_` id. An
 address literal in `host` is refused - addresses belong in `ip`, which is
-matched against what the destination resolves to. So are `localhost` and any
-name with an empty, over-long or otherwise invalid label.
+matched against what the destination resolves to - and so is a name whose
+last label is a number or `0x` hex, the forms such as `127.1` or `2130706433`
+that a resolver takes as an address. So are `localhost`, `*.localhost`,
+`localhost.localdomain`, `ip6-localhost`, `ip6-loopback` and any name with an
+empty, over-long or otherwise invalid label. The same rule holds for the host
+of an MCP server URL, a model provider URL and an image URL.
 
 A Run points at the policy through `spec.network.policy`, and the runner
 receives the resolved document as a snapshot rather than the id. An operator

@@ -133,7 +133,10 @@ answers 401 before its handler runs.
 PostgreSQL takes no NUL in a text value, so a request holding one anywhere,
 in its path, its query (raw or as `%00`) or as `\u0000` in a JSON body,
 answers 422 before any route reads it, and a socket upgrade with one closes
-with 1008. The check covers every route, the runner's included.
+with 1008. The check covers every route, the runner's included. Every
+answer carries `Cache-Control: no-store`, since credentials, keys and secret
+names travel in them, and a path with a trailing slash answers 404 rather
+than a redirect that would echo the request's `Host`.
 
 ## Responsibilities
 

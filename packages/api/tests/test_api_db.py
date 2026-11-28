@@ -143,3 +143,15 @@ def test_a_nul_in_a_json_body_never_reaches_the_app() -> None:
 
     assert (refused.status_code, escaped.status_code, kept.status_code) == (422, 422, 200)
     assert reached == [rb'{"a": "\\u0000"}']
+
+
+def test_no_answer_may_be_cached_and_no_slash_redirect_echoes_the_host(client: TestClient) -> None:
+    listed = client.get("/api/v1/profiles")
+    slashed = client.get(
+        "/api/v1/profiles/", headers={"Host": "evil.example"}, follow_redirects=False
+    )
+
+    assert listed.headers["cache-control"] == "no-store"
+    assert slashed.status_code == 404
+    assert "location" not in slashed.headers
+    assert slashed.headers["cache-control"] == "no-store"

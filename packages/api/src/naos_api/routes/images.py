@@ -3,8 +3,10 @@ from typing import Annotated, Self
 from fastapi import APIRouter, Response
 from pydantic import AnyUrl, BaseModel, Field, UrlConstraints, field_validator
 
+from naos_api.errors import PolicyError
 from naos_api.images import service as images
 from naos_api.models import MAX_INT, Image
+from naos_api.network import resolve_host
 from naos_api.routes.deps import SessionDep
 from naos_api.spec import Digest, ImageId, StrictModel
 
@@ -27,6 +29,10 @@ class ImageCreate(StrictModel):
     def _no_credentials(cls, url: AnyUrl) -> AnyUrl:
         if url.username or url.password:
             raise ValueError("image url must not carry credentials")
+        try:
+            resolve_host(url.host or "")
+        except PolicyError as err:
+            raise ValueError(str(err)) from None
         return url
 
 

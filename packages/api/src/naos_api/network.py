@@ -15,6 +15,9 @@ Protocol = Literal["http", "https"]
 RawHost = Annotated[str, Field(min_length=1, max_length=MAX_HOST + 1)]
 
 _LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+# No top-level domain is a number, so such a last label is an address in a form inet_aton takes.
+_NUMERIC = re.compile(r"[0-9]+|0x[0-9a-f]*")
+_LOOPBACK_NAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"})
 
 
 class NetworkRuleIn(StrictModel):
@@ -40,15 +43,18 @@ class NetworkPolicy(StrictModel):
 
 
 def resolve_host(raw: str) -> str:
+    """The one host rule of every URL and rule the API stores: a DNS name, never an address."""
     host = raw.removesuffix(".").lower()
     try:
-        ip_address(host)
+        ip_address(host.removeprefix("[").removesuffix("]"))
     except ValueError:
         pass
     else:
-        raise PolicyError(f"host {raw!r} is an address literal; use the ip field")
+        raise PolicyError(f"host {raw!r} is an address literal, not a hostname")
     labels = host.split(".")
-    if not host or len(host) > MAX_HOST or host == "localhost":
+    if _NUMERIC.fullmatch(labels[-1]):
+        raise PolicyError(f"host {raw!r} is an address literal, not a hostname")
+    if not host or len(host) > MAX_HOST or host in _LOOPBACK_NAMES or host.endswith(".localhost"):
         raise PolicyError(f"host {raw!r} is not a usable hostname")
     if any(len(label) > MAX_LABEL or not _LABEL.fullmatch(label) for label in labels):
         raise PolicyError(f"host {raw!r} is not a valid hostname")

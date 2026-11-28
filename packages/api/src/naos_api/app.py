@@ -17,6 +17,7 @@ from naos_api.content_hub import ContentHub
 from naos_api.db import Database
 from naos_api.errors import DomainError
 from naos_api.no_nul import NoNul
+from naos_api.no_store import NoStore
 from naos_api.nonces import Nonces
 from naos_api.routes import (
     api_router,
@@ -99,7 +100,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="naos", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # No slash redirect: its absolute Location would echo the request's Host back.
+    app = FastAPI(
+        title="naos",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+        redirect_slashes=False,
+    )
     app.state.db = Database(settings.database_url)
     app.state.console_hub = ConsoleHub()
     app.state.content_hub = ContentHub()
@@ -111,6 +120,7 @@ def create_app() -> FastAPI:
     # BodyLimit wraps NoNul, so the body NoNul buffers is already bounded.
     app.add_middleware(NoNul)
     app.add_middleware(BodyLimit)
+    app.add_middleware(NoStore)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
