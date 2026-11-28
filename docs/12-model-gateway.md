@@ -27,9 +27,11 @@ refused and written as `model_rejected`.
 
 The guest side has no logic. `naos-model` runs `socat` with `fork`, so
 parallel calls of the agent are parallel connections. Every connection
-carries one request, and every answer carries `Connection: close`. A client
-that closes before the answer drops the provider call; one that closes
-during a stream ends the relay.
+carries one request, and every answer carries `Connection: close`. A Run
+has at most 8 connections open at once; one more gets 503 before anything
+is read, and is not audited. A request has 30 seconds to arrive whole, or
+gets 408. A client that closes before the answer drops the provider call;
+one that closes during a stream ends the relay.
 
 QEMU opens `/dev/vhost-vsock` as the runner's user, and the runner checks
 that it can before it starts such a Run. A host where the user lacks access
@@ -56,7 +58,9 @@ The request's `model` picks exactly one provider, and that provider's `api`
 must match the path. Any other model gets 404 with `model_not_found`. A
 request needs `Content-Length`; `Transfer-Encoding` or a missing length gets
 411, a body over 32 MiB gets 413, a head over 64 KiB gets 431, and
-`Expect: 100-continue` is answered. A query string such as `beta=true` is
+`Expect: 100-continue` is answered. Once the head is read, a body whose
+estimate the input budget can no longer take, or a spent output budget, gets
+429 before the body is read. A query string such as `beta=true` is
 passed on when it is at most 256 characters of letters, digits and `_=&.-`.
 
 ## Policy
@@ -226,7 +230,9 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
   in each dialect;
 - over a connection, a request is answered and the connection ends,
   connections are served side by side, malformed requests are refused, and a
-  client that leaves before or during the answer ends the call;
+  client that leaves before or during the answer ends the call; a connection
+  past the cap is 503 at once, a request that does not arrive in time is 408,
+  and a body past the input budget is 429 before it is read;
 - a changed policy applies from the next call, keeps the tokens spent and the
   rate window of an unchanged provider, and lets go of a removed key; a
   stream in flight ends under the policy it started with; a document the

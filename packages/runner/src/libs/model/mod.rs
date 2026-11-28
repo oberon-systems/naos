@@ -1,7 +1,9 @@
 //! The model gateway a guest reaches over vsock: plain HTTP in, the provider's HTTPS out.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Semaphore;
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Method, Response, Url};
@@ -37,6 +39,8 @@ const MESSAGES: &str = "/v1/messages";
 const RESPONSES: &str = "/v1/responses";
 
 const IMPLICIT_RESERVE: u64 = 4096;
+const MAX_CONNECTIONS: usize = 8;
+const READ_DEADLINE: Duration = Duration::from_secs(30);
 const LIMITS: &[&str] = &["max_completion_tokens", "max_output_tokens", "max_tokens"];
 const BUDGET_SPENT: &str = "the Run's token budget is spent";
 
@@ -348,6 +352,8 @@ pub struct ModelGate {
     policy: Mutex<Arc<Policy>>,
     ledger: Arc<Mutex<Ledger>>,
     credentials: Mutex<BTreeMap<String, RunCredential>>,
+    connections: Semaphore,
+    read_deadline: Duration,
 }
 
 impl ModelGate {
@@ -372,6 +378,8 @@ impl ModelGate {
             )?)),
             ledger: Arc::default(),
             credentials: Mutex::new(BTreeMap::new()),
+            connections: Semaphore::new(MAX_CONNECTIONS),
+            read_deadline: READ_DEADLINE,
         })
     }
 
@@ -493,6 +501,19 @@ impl ModelGate {
         };
         audit::model_rejected(&self.run_id, message);
         error_body(dialect, status, message).into_bytes()
+    }
+
+    /// Checked once the head is read, so a body the budget could never take is not buffered.
+    fn admits(&self, length: usize) -> Result<(), (u16, &'static str)> {
+        let budget = self.policy().budget;
+        let ledger = self.ledger.lock().expect("ledger");
+        let estimate = u64::try_from(length.div_ceil(4)).unwrap_or(u64::MAX);
+        let input = ledger.spent.input.saturating_add(ledger.reserved.input);
+        let output = ledger.spent.output.saturating_add(ledger.reserved.output);
+        if output >= budget.output || input.saturating_add(estimate) > budget.input {
+            return Err((429, BUDGET_SPENT));
+        }
+        Ok(())
     }
 
     /// The guest closed the connection before the provider answered, so the call was dropped.
@@ -841,6 +862,10 @@ impl ModelGate {
         self.swap(Some(document), "http", &|_, policy| {
             NetworkGate::local(policy, ips.clone())
         });
+    }
+
+    pub(crate) fn set_read_deadline(&mut self, deadline: Duration) {
+        self.read_deadline = deadline;
     }
 
     pub(crate) fn served(&self) -> Vec<String> {

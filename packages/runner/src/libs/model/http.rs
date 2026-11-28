@@ -4,7 +4,7 @@ use std::future::Future;
 use reqwest::StatusCode;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::{ModelGate, Relay, Reply, Request};
+use super::{error_body, Dialect, ModelGate, Relay, Reply, Request};
 use crate::libs::error::AgentError;
 
 const MAX_HEAD: usize = 64 * 1024;
@@ -17,6 +17,7 @@ const LAST_CHUNK: &[u8] = b"0\r\n\r\n";
 enum Parsed {
     Partial {
         expects_continue: bool,
+        body: Option<(String, usize)>,
     },
     Complete(Request),
     Refused {
@@ -33,33 +34,24 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let mut buffer = Vec::new();
-    let mut chunk = vec![0; READ_CHUNK];
-    let mut continued = false;
-    let request = loop {
-        match parse(&buffer) {
-            Parsed::Complete(request) => break request,
-            Parsed::Refused {
-                path,
-                status,
-                message,
-            } => {
-                let body = gate.refuse(&path, status, message);
-                return local(&mut write, status, &body).await;
-            }
-            Parsed::Partial { expects_continue } => {
-                if expects_continue && !continued {
-                    continued = true;
-                    write.write_all(CONTINUE).await?;
-                    write.flush().await?;
-                }
-            }
+    // Refused before anything is buffered, and not audited: a flood would only flood the spool.
+    let Ok(_permit) = gate.connections.try_acquire() else {
+        let body = error_body(Dialect::Openai, 503, "too many connections");
+        return local(&mut write, 503, body.as_bytes()).await;
+    };
+    let request = match tokio::time::timeout(
+        gate.read_deadline,
+        read_request(gate, &mut read, &mut write),
+    )
+    .await
+    {
+        Ok(Ok(Some(request))) => request,
+        Ok(Ok(None)) => return Ok(()),
+        Ok(Err(refusal)) => return refusal,
+        Err(_) => {
+            let body = gate.refuse("", 408, "request not received in time");
+            return local(&mut write, 408, &body).await;
         }
-        let read = read.read(&mut chunk).await?;
-        if read == 0 {
-            return Ok(());
-        }
-        buffer.extend_from_slice(&chunk[..read]);
     };
 
     let Some(reply) = until_closed(&mut read, gate.handle(request)).await else {
@@ -69,6 +61,62 @@ where
     match reply {
         Reply::Local { status, body } => local(&mut write, status, &body).await,
         Reply::Relay(relay) => relay_to(gate, &mut read, &mut write, *relay).await,
+    }
+}
+
+/// Reads one request; `None` when the guest left first, `Err` once a refusal was answered.
+async fn read_request<R, W>(
+    gate: &ModelGate,
+    read: &mut R,
+    write: &mut W,
+) -> Result<Option<Request>, Result<(), AgentError>>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut buffer = Vec::new();
+    let mut chunk = vec![0; READ_CHUNK];
+    let mut continued = false;
+    let mut admitted = false;
+    loop {
+        match parse(&buffer) {
+            Parsed::Complete(request) => return Ok(Some(request)),
+            Parsed::Refused {
+                path,
+                status,
+                message,
+            } => {
+                let body = gate.refuse(&path, status, message);
+                return Err(local(write, status, &body).await);
+            }
+            Parsed::Partial {
+                expects_continue,
+                body,
+            } => {
+                if let (Some((path, length)), false) = (body, admitted) {
+                    admitted = true;
+                    if let Err((status, message)) = gate.admits(length) {
+                        let body = gate.refuse(&path, status, message);
+                        return Err(local(write, status, &body).await);
+                    }
+                }
+                if expects_continue && !continued {
+                    continued = true;
+                    let sent = write.write_all(CONTINUE).await;
+                    if let Err(err) = sent.and(write.flush().await) {
+                        return Err(Err(err.into()));
+                    }
+                }
+            }
+        }
+        let read = match read.read(&mut chunk).await {
+            Ok(read) => read,
+            Err(err) => return Err(Err(err.into())),
+        };
+        if read == 0 {
+            return Ok(None);
+        }
+        buffer.extend_from_slice(&chunk[..read]);
     }
 }
 
@@ -174,6 +222,7 @@ fn parse(buffer: &[u8]) -> Parsed {
         Ok(httparse::Status::Partial) if buffer.len() <= MAX_HEAD => {
             return Parsed::Partial {
                 expects_continue: false,
+                body: None,
             }
         }
         Ok(_) | Err(httparse::Error::TooManyHeaders) => {
@@ -220,6 +269,7 @@ fn parse(buffer: &[u8]) -> Parsed {
         return Parsed::Partial {
             expects_continue: field("expect")
                 .is_some_and(|value| value.eq_ignore_ascii_case("100-continue")),
+            body: Some((path.clone(), length)),
         };
     }
     let body = buffer[head..head + length].to_vec();

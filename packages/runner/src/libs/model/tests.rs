@@ -1096,3 +1096,85 @@ async fn a_stream_left_before_its_usage_books_what_it_held() {
     assert_eq!(gate.reserved(), Usage::default());
     assert_eq!(gate.spent().output, 40);
 }
+
+#[tokio::test]
+async fn connections_past_the_cap_are_refused_at_once() {
+    let server = MockServer::start().await;
+    let gate = Arc::new(gate(&server));
+    let mut held = Vec::new();
+    let mut served = tokio::task::JoinSet::new();
+    for _ in 0..MAX_CONNECTIONS {
+        let (mut guest, host) = tokio::io::duplex(1 << 16);
+        guest
+            .write_all(b"POST /v1/chat/completions HTTP/1.1\r\n")
+            .await
+            .expect("head");
+        let gate = Arc::clone(&gate);
+        served.spawn(async move {
+            let (read, write) = tokio::io::split(host);
+            serve(&gate, read, write).await
+        });
+        held.push(guest);
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    connect(&gate, |mut guest| async move {
+        assert_eq!(read_answer(&mut guest).await.0, 503);
+    })
+    .await;
+
+    drop(held);
+    while let Some(outcome) = served.join_next().await {
+        outcome.expect("task").expect("served");
+    }
+    assert_eq!(gate.connections.available_permits(), MAX_CONNECTIONS);
+}
+
+#[tokio::test]
+async fn a_request_that_does_not_arrive_in_time_is_refused() {
+    let server = MockServer::start().await;
+    let mut gate = gate(&server);
+    gate.set_read_deadline(Duration::from_millis(200));
+    let started = std::time::Instant::now();
+
+    connect(&gate, |mut guest| async move {
+        guest
+            .write_all(b"POST /v1/chat/completions HTTP/1.1\r\ncontent-length: 100\r\n\r\n{")
+            .await
+            .expect("partial");
+        assert_eq!(read_answer(&mut guest).await.0, 408);
+    })
+    .await;
+
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(server
+        .received_requests()
+        .await
+        .expect("requests")
+        .is_empty());
+}
+
+#[tokio::test]
+async fn a_body_past_the_input_budget_is_refused_before_it_is_read() {
+    let server = MockServer::start().await;
+    let gate = gate_for(&server, (100, 1_000), 60);
+
+    connect(&gate, |mut guest| async move {
+        guest
+            .write_all(b"POST /v1/chat/completions HTTP/1.1\r\ncontent-length: 10000\r\n\r\n")
+            .await
+            .expect("head");
+        assert_eq!(read_answer(&mut guest).await.0, 429);
+    })
+    .await;
+
+    assert!(server
+        .received_requests()
+        .await
+        .expect("requests")
+        .is_empty());
+}
