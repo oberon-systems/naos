@@ -343,7 +343,8 @@ write_env() {
     install -d -m 0700 "$secrets"
     (umask 077 && token >"$secrets/operator" && token >"$secrets/enrollment")
     chmod 0644 "$secrets/operator"
-    sed -e "s|^NAOS_BIND=.*|NAOS_BIND=$bind|" \
+    rm -f "$env_file.new"
+    (umask 077 && sed -e "s|^NAOS_BIND=.*|NAOS_BIND=$bind|" \
         -e "s|^NAOS_API_PORT=.*|NAOS_API_PORT=$api_port|" \
         -e "s|^NAOS_WEB_PORT=.*|NAOS_WEB_PORT=$web_port|" \
         -e "s|^NAOS_DB_DATA=.*|NAOS_DB_DATA=$db|" \
@@ -352,8 +353,7 @@ write_env() {
         -e "s|^NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=.*|NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=$(digest "$secrets/enrollment")|" \
         -e "s|^NAOS_WEB_API_BASE_URL=.*|NAOS_WEB_API_BASE_URL=http://$host:$api_port|" \
         -e "s|^NAOS_WEB_OPERATOR_TOKEN_FILE=.*|NAOS_WEB_OPERATOR_TOKEN_FILE=$secrets/operator|" \
-        "$dir/.env.example" | with_password "$(token)" "$(master_key)" >"$env_file.new"
-    chmod 0600 "$env_file.new"
+        "$dir/.env.example" | with_password "$(token)" "$(master_key)" >"$env_file.new")
     mv "$env_file.new" "$env_file"
     say "wrote $env_file and the tokens in $secrets"
 }
