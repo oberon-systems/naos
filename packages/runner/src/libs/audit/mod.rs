@@ -164,8 +164,14 @@ pub fn vm_destroyed(vm_id: &str, run_id: &str) {
     audit!(info, "vm_destroyed", vm_id = vm_id, run_id = run_id);
 }
 
-pub fn console_attached(vm_id: &str, run_id: &str) {
-    audit!(warn, "console_attached", vm_id = vm_id, run_id = run_id);
+/// Unlike every other event this one fails its caller, since an attach the spool lost goes unseen.
+pub fn console_attached(spool: &Spool, vm_id: &str, run_id: &str) -> io::Result<()> {
+    tracing::warn!(target: "audit", event = "console_attached", vm_id, run_id);
+    let fields = Map::from_iter([
+        ("vm_id".to_owned(), Value::from(vm_id)),
+        ("run_id".to_owned(), Value::from(run_id)),
+    ]);
+    spool.append(&Event::new("console_attached", fields)?)
 }
 
 pub fn network_policy_configured(run_id: &str) {

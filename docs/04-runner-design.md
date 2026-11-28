@@ -233,9 +233,11 @@ naos-runner console run_0123456789abcdef0123456789abcdef
 
 The command reads the runner's full settings, connects to `console.sock`,
 puts the terminal in raw mode and detaches on `Ctrl-]`. It writes a
-`console_attached` audit event to the runner's spool, and refuses to attach
-when the settings do not load, since the event would then be lost. The socket sits in a 0700 directory,
-so only the runner's user can open it.
+`console_attached` audit event to the runner's spool before the first key
+travels, and refuses to attach when the settings do not load, when the state
+directory fails the checks the service applies to it, or when the spool does
+not take the event, since the attach would then go unrecorded. The socket
+sits in a 0700 directory, so only the runner's user can open it.
 
 QEMU also appends everything the guest writes to `ttyS0` to `console.log`.
 Both logs sit on the runner's disk, so once a second the agent checks their

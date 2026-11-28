@@ -53,6 +53,22 @@ fn text_fields_are_cut_to_what_the_api_takes() {
 }
 
 #[test]
+fn a_console_attach_the_spool_cannot_take_is_an_error() {
+    let (dir, spool) = spool(1 << 20);
+    console_attached(&spool, "vm_a", "run_a").expect("spooled");
+    let taken = spool.take(10).expect("take");
+    assert_eq!(taken.events[0].event, "console_attached");
+    assert_eq!(taken.events[0].fields["run_id"], "run_a");
+
+    fs::remove_file(spool.path()).expect("rm");
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).expect("chmod");
+    let refused = console_attached(&spool, "vm_a", "run_a");
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).expect("chmod");
+
+    assert!(refused.is_err());
+}
+
+#[test]
 fn appended_events_are_taken_in_order_and_acked() {
     let (_dir, spool) = spool(1 << 20);
     let events: Vec<_> = ["run_a", "run_b", "run_c"].into_iter().map(event).collect();

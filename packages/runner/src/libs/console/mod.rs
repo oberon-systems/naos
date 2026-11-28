@@ -41,7 +41,7 @@ impl Drop for RawMode {
     }
 }
 
-pub fn attach(vm_dir: &Path, run_id: &str) -> Result<(), AgentError> {
+pub fn attach(vm_dir: &Path, run_id: &str, spool: &audit::Spool) -> Result<(), AgentError> {
     let vm = scan(vm_dir)?
         .into_iter()
         .find(|vm| vm.run_id == run_id && vm.running)
@@ -49,7 +49,11 @@ pub fn attach(vm_dir: &Path, run_id: &str) -> Result<(), AgentError> {
             AgentError::Runtime(format!("run {run_id} has no running VM on this runner"))
         })?;
     let socket = UnixStream::connect(VmPaths::new(vm_dir.join(&vm.vm_id)).console())?;
-    audit::console_attached(&vm.vm_id, run_id);
+    audit::console_attached(spool, &vm.vm_id, run_id).map_err(|err| {
+        AgentError::Runtime(format!(
+            "the attach cannot be audited, so it is refused: {err}"
+        ))
+    })?;
     eprintln!("attached to {run_id} ({}), detach with Ctrl-]", vm.vm_id);
 
     let _raw = RawMode::enter()?;
@@ -109,7 +113,7 @@ mod tests {
     fn attaching_to_a_run_without_a_vm_fails() {
         let dir = tempfile::tempdir().expect("tempdir");
 
-        let outcome = attach(dir.path(), "run_a");
+        let outcome = attach(dir.path(), "run_a", &audit::Spool::new(dir.path()));
 
         assert!(matches!(outcome, Err(AgentError::Runtime(_))));
     }

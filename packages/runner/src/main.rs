@@ -51,8 +51,10 @@ fn run() -> Result<(), AgentError> {
             // Without the full config there is no spool, and an attach nobody audits is refused.
             (Some(run_id), None) => {
                 let config = config::load()?;
-                audit::install(Spool::new(&config.state_dir));
-                console::attach(&config.runtime.vm_dir, &run_id)
+                config.prepare()?;
+                let spool = Spool::new(&config.state_dir);
+                audit::install(spool.clone());
+                console::attach(&config.runtime.vm_dir, &run_id, &spool)
             }
             _ => Err(AgentError::Config(USAGE.into())),
         },
