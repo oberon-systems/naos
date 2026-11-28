@@ -2,6 +2,7 @@ import re
 from typing import Any
 
 import pytest
+import stub_api
 from fastapi.testclient import TestClient
 from stub_api import (
     IDLE_GATE,
@@ -395,6 +396,19 @@ def test_an_mcp_call_says_why_it_was_denied_and_never_shows_arguments(
     assert "docs://alpha/" in calls and "refused: unexpected field arguments" in calls
     assert "<b>search</b>" not in calls
     assert "Arguments and results of a call are never logged" in calls
+
+
+def test_a_denied_call_naming_a_non_decimal_rule_still_renders(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    odd = stub_api._runner(
+        87, stub_api.NOW - 4, "mcp_call", stub_api.DENIED_CALL | {"rule": "\u00b2"}
+    )
+    monkeypatch.setattr(stub_api, "MCP_EVENTS", [*stub_api.MCP_EVENTS, odd])
+
+    calls = _calls(_mcp(client))
+
+    assert "no rule allows this call" in calls
 
 
 def test_mcp_calls_are_filtered_by_decision(client: TestClient) -> None:

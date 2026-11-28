@@ -221,12 +221,13 @@ def test_runner_events_are_validated(
         category="denied",
         rule="none",
     )
+    digit = {**long, "id": _event("mcp_call")["id"], "tool": "fetch", "rule": "\u00b2"}
     nameless = {"at": now_ts(), "event": "run_claimed", "run_id": run_id}
     kept = _event("lease_fenced", vms=1)
-    mixed = _post_events(client, runner, [unknown, extra, typed, long, nameless, kept])
+    mixed = _post_events(client, runner, [unknown, extra, typed, long, digit, nameless, kept])
     assert mixed.json() == {
         "accepted": 1,
-        "refused": [unknown["id"], extra["id"], typed["id"], long["id"]],
+        "refused": [unknown["id"], extra["id"], typed["id"], long["id"], digit["id"]],
     }
 
     mine = _event("run_claimed", run_id=run_id)
@@ -243,7 +244,7 @@ def test_runner_events_are_validated(
     )
     refusals = [row for row in _rows(session) if row.event == "runner_events_refused"]
     assert [(row.actor, row.runner_id, row.data) for row in refusals] == [
-        ("runner", runner["runner_id"], {"count": 5}),
+        ("runner", runner["runner_id"], {"count": 6}),
         ("runner", runner["runner_id"], {"count": 1}),
         ("runner", other["runner_id"], {"count": 1}),
     ]

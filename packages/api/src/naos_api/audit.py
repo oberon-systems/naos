@@ -27,6 +27,7 @@ Name = Annotated[str, Field(max_length=256)]
 Text = Annotated[str, Field(max_length=500)]
 GuestPath = Annotated[str, Field(max_length=4096)]
 Count = Annotated[StrictInt, Field(ge=0, le=MAX_INT)]
+McpRule = Annotated[str, Field(pattern=r"^(none|[0-9]{1,6})$")]
 
 API_EVENTS: dict[str, frozenset[str]] = {
     "run_created": frozenset({"workspace", "profile"}),
@@ -115,7 +116,7 @@ RUNNER_EVENTS: dict[str, dict[str, Any]] = {
         "decision": Literal["allow", "deny"],
         "duration_ms": Count,
         "category": Name,
-        "rule": Name,
+        "rule": McpRule,
     },
     "model_policy_configured": _RUN,
     "model_attached": _RUN,

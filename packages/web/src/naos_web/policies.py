@@ -823,7 +823,7 @@ def _mcp_rule(item: dict[str, str]) -> Row:
     if item["arguments"]:
         try:
             rule["arguments"] = json.loads(item["arguments"])
-        except ValueError:
+        except (ValueError, RecursionError):
             raise FormError("argument constraints must be a JSON object") from None
     for key, name in (("per_minute", "max_calls_per_minute"), ("per_run", "max_calls")):
         if item[key]:

@@ -109,6 +109,25 @@ def test_the_mcp_document_shows_rules_servers_and_grants(client: TestClient) -> 
     assert "sec_alpha" not in body
 
 
+def test_nested_mcp_arguments_are_a_form_error(client: TestClient, writes: list[Any]) -> None:
+    fields = {
+        "kind": "mcp",
+        "name": "alpha-search",
+        "rules.0.effect": "allow",
+        "rules.0.server": "alpha",
+        "rules.0.target": "fetch",
+        "rules.0.arguments": "[" * 100_000,
+        "rules.0.per_minute": "",
+        "rules.0.per_run": "",
+    }
+
+    answer = client.post("/policies/new", data=fields, headers=HX)
+
+    assert answer.status_code < 500
+    assert "argument constraints must be a JSON object" in answer.text
+    assert writes == []
+
+
 def test_the_mcp_form_turns_grants_into_rules(client: TestClient, writes: list[Any]) -> None:
     form = client.get("/policies/new", params={"kind": "mcp"}, headers=HX).text
     fields = {

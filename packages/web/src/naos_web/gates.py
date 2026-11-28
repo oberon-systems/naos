@@ -997,7 +997,7 @@ def _mcp_call(row: Row, held: list[Held], secret: str = "") -> McpCall:
     if why:
         tone, reason = "red", f"refused: {why}"
     elif category == "denied":
-        index = int(rule) if rule.isdigit() else None
+        index = int(rule) if rule.isascii() and rule.isdigit() else None
         if index is None:
             tone, reason = "red", "no rule allows this call"
         elif index < len(policy.rules) and policy.rules[index]["effect"] == "allow":
