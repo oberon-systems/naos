@@ -73,7 +73,13 @@ it. The token never goes on the command line.
 | Layout | Binaries | Settings and token | State | Unit |
 |---|---|---|---|---|
 | `xdg` | `~/.local/share/naos/bin` | `~/.config/naos` | `~/.local/state/naos/agent` | user unit |
-| `system` | `/opt/naos/runner-bin`, `/usr/local/bin/runner` | `/opt/naos/runner` | `/opt/naos/runner/state` | system unit, `User=` you |
+| `system` | `/usr/local/libexec/naos-runner`, `/usr/local/bin/runner` | `/opt/naos/runner` | `/opt/naos/runner/state` | system unit, `User=` you |
+
+In the system layout root runs `/usr/local/bin/runner`, so every directory on
+the way to its binary is root's. The stack's system layout gives `/opt/naos`
+to the installing user, who is also the runner's user and could rename a
+directory inside it, so the binaries live in `/usr/local/libexec/naos-runner`.
+An upgrade removes the old `/opt/naos/runner-bin`.
 
 The other flags are `--name`, `--capacity`, `--zone`, `--labels`,
 `--systemd`/`--no-systemd`, `--linger`/`--no-linger`, `--release` and `--yes`;

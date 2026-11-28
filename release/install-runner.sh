@@ -170,8 +170,8 @@ paths() {
         unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
         ;;
     system)
-        # Apart from conf_dir, which the runner user owns and could swap a bin/ inside of.
-        bin_dir=/opt/naos/runner-bin
+        # Outside /opt/naos, which the stack's system layout gives the runner's user to rename in.
+        bin_dir=/usr/local/libexec/naos-runner
         conf_dir=/opt/naos/runner
         state_dir=/opt/naos/runner/state
         link=/usr/local/bin/runner
@@ -196,7 +196,7 @@ choose_layout() {
 Where should the runner live?
   xdg     ${XDG_DATA_HOME:-$HOME/.local/share}/naos/bin, ${XDG_CONFIG_HOME:-$HOME/.config}/naos,
           ${XDG_STATE_HOME:-$HOME/.local/state}/naos/agent, a systemd user unit; no sudo
-  system  /opt/naos/runner-bin, /opt/naos/runner/state, /usr/local/bin/runner, a system unit
+  system  /usr/local/libexec/naos-runner, /opt/naos/runner/state, /usr/local/bin/runner, a system unit
           that runs as $(id -un); needs sudo
 EOF
     ask layout "layout" xdg --layout
@@ -296,6 +296,7 @@ download() {
     if [ "$layout" = system ]; then
         as_root ln -sfn "$bin_dir/runner-$stamped_runner" "$bin_dir/runner"
         as_root ln -sfn "$bin_dir/runner" "$link"
+        [ ! -d /opt/naos/runner-bin ] || as_root rm -r /opt/naos/runner-bin
     else
         ln -sfn "$bin_dir/runner-$stamped_runner" "$link"
     fi
@@ -403,7 +404,7 @@ the settings and the enrollment token in $conf_dir and the state in $state_dir."
     put rm -rf "$bin_dir" "$env_file" "$conf_dir/enrollment" "$conf_dir/linger-enabled"
     put rm -rf "$state_dir" 2>/dev/null || as_root rm -rf "$state_dir"
     if [ "$layout" = system ]; then
-        as_root rm -rf "$conf_dir"
+        as_root rm -rf "$conf_dir" /opt/naos/runner-bin
         as_root rmdir "${conf_dir%/*}" 2>/dev/null || true
     else
         rmdir "$conf_dir" "${bin_dir%/*}" "${state_dir%/*}" 2>/dev/null || true
