@@ -6,14 +6,13 @@ WORKDIR /srv
 # Only the hashed lock, the one the scans read, is installed; the package adds no dependency.
 COPY docker/api/requirements.txt requirements.txt
 COPY packages/api packages/api
-# zlib1g takes the security update the pinned base predates; its version moves with Debian.
-# hadolint ignore=DL3008
+# Every Debian security update the pinned base predates is taken; versions move with Debian.
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
     && pip install --no-cache-dir --no-deps --no-build-isolation ./packages/api \
     && rm -rf packages requirements.txt \
     && pip uninstall --yes pip \
     && apt-get update \
-    && apt-get install --yes --no-install-recommends --only-upgrade zlib1g \
+    && apt-get upgrade --yes --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 USER nobody
