@@ -235,6 +235,32 @@ store_mount_roots() {
     say "set NAOS_ALLOWED_MOUNT_ROOTS=$roots_json in $env_file"
 }
 
+# The web ui answers only what it lists, and a .env of an older release lists one loopback address.
+store_allowed_hosts() {
+    case "$bind" in
+    127.* | localhost) ;;
+    *) return 0 ;;
+    esac
+    hosts="$(setting NAOS_WEB_ALLOWED_HOSTS)"
+    case "$hosts" in
+    '') hosts='["127.0.0.0/8", "localhost"]' ;;
+    *'"127.0.0.0/8"'* | *'"*"'*) return 0 ;;
+    '[]') hosts='["127.0.0.0/8"]' ;;
+    '['*']') hosts="${hosts%]}, \"127.0.0.0/8\"]" ;;
+    *)
+        say "add \"127.0.0.0/8\" to NAOS_WEB_ALLOWED_HOSTS in $env_file, or the web ui may refuse $bind"
+        return 0
+        ;;
+    esac
+    if grep -q '^NAOS_WEB_ALLOWED_HOSTS=' "$env_file"; then
+        escaped="$(printf '%s' "$hosts" | sed 's/[&|\\]/\\&/g')"
+        sed -i "s|^NAOS_WEB_ALLOWED_HOSTS=.*|NAOS_WEB_ALLOWED_HOSTS=$escaped|" "$env_file"
+    else
+        echo "NAOS_WEB_ALLOWED_HOSTS=$hosts" >>"$env_file"
+    fi
+    say "set NAOS_WEB_ALLOWED_HOSTS=$hosts in $env_file"
+}
+
 master_key() {
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
 }
@@ -560,6 +586,7 @@ doctor || exit 1
 fetch
 write_env
 store_mount_roots
+store_allowed_hosts
 compose pull --quiet
 if [ -n "$upgrade" ]; then
     compose run --rm api naos-api migrate

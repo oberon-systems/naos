@@ -60,6 +60,11 @@ runs from a download (`sh install-stack.sh`) or from a checkout
 (`sh release/install-stack.sh`); either way it installs the latest release
 unless told otherwise.
 
+The web UI answers `localhost` and every address in `127.0.0.0/8`, so `--bind`
+takes any of them, such as `127.0.0.2`. An upgrade adds the network to
+`NAOS_WEB_ALLOWED_HOSTS` in `.env` when the stack is bound to loopback and keeps
+the hosts already there.
+
 ## Install a runner
 
 A runner host needs Linux on x86_64 with KVM, `/dev/vhost-vsock`, QEMU, git,

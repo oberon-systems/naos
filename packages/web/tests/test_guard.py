@@ -13,14 +13,27 @@ def test_a_foreign_host_is_refused(client: TestClient) -> None:
     assert client.get("/healthz", headers={"host": "example.com:8000"}).status_code == 400
 
 
-def test_by_default_only_loopback_names_are_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_by_default_only_loopback_hosts_are_answered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NAOS_WEB_ALLOWED_HOSTS")
     get_settings.cache_clear()
     client = TestClient(create_app(), base_url="http://127.0.0.1:8000")
 
-    assert client.get("/healthz").status_code == 200
-    assert client.get("/healthz", headers={"host": "localhost"}).status_code == 200
-    assert client.get("/healthz", headers={"host": "testserver"}).status_code == 400
+    def status(host: str) -> int:
+        code: int = client.get("/healthz", headers={"host": host}).status_code
+        return code
+
+    for host in ("127.0.0.1:8000", "127.0.0.2:8000", "127.255.255.254", "localhost"):
+        assert status(host) == 200, host
+    for host in ("testserver", "127.0.0.2.example.com", "128.0.0.1", "192.0.2.10", "[::1]", ""):
+        assert status(host) == 400, host
+
+
+def test_a_network_with_host_bits_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NAOS_WEB_ALLOWED_HOSTS", '["127.0.0.2/8"]')
+    get_settings.cache_clear()
+
+    with pytest.raises(ValueError, match="host bits"), TestClient(create_app()):
+        pass
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,4 @@
+from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -35,14 +36,15 @@ class Guard:
 
     def __init__(self, app: ASGIApp, hosts: list[str]) -> None:
         self.app = app
-        self.hosts = {host.lower() for host in hosts}
+        self.hosts = {host.lower() for host in hosts if "/" not in host}
+        self.networks = [ip_network(host) for host in hosts if "/" in host]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             send = unframed(send)
         if scope["type"] in ("http", "websocket"):
             headers = Headers(scope=scope)
-            if "*" not in self.hosts and hostname(headers.get("host", "")) not in self.hosts:
+            if not self.answers(hostname(headers.get("host", ""))):
                 await self.refuse(scope, receive, send, 400, "invalid host")
                 return
             writes = scope["type"] == "websocket" or scope["method"] not in SAFE_METHODS
@@ -50,6 +52,16 @@ class Guard:
                 await self.refuse(scope, receive, send, 403, "cross-origin request refused")
                 return
         await self.app(scope, receive, send)
+
+    # A network takes an address only, so no name a foreign DNS server points at it gets in.
+    def answers(self, host: str) -> bool:
+        if "*" in self.hosts or host in self.hosts:
+            return True
+        try:
+            address = ip_address(host)
+        except ValueError:
+            return False
+        return any(address in network for network in self.networks)
 
     @staticmethod
     async def refuse(scope: Scope, receive: Receive, send: Send, code: int, reason: str) -> None:
