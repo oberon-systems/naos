@@ -1,9 +1,11 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from naos_api import mcp_servers
 from naos_api.clock import NowDep
 from naos_api.mcp_servers import ServerCreate, ServerPatch, ServerView
-from naos_api.models import McpServer
+from naos_api.models import MAX_INT, McpServer
 from naos_api.routes.deps import SessionDep
 
 
@@ -20,8 +22,12 @@ def register_server(body: ServerCreate, session: SessionDep) -> ServerView:
 
 
 @router.get("/mcp-servers")
-def list_servers(session: SessionDep) -> list[ServerView]:
-    return mcp_servers.list_servers(session)
+def list_servers(
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=MAX_INT)] = 0,
+) -> list[ServerView]:
+    return mcp_servers.list_servers(session)[offset : offset + limit]
 
 
 @router.get("/mcp-servers/{name}")

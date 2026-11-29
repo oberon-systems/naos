@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from naos_api import policies
 from naos_api.mcp import McpPolicyIn
 from naos_api.model import ModelPolicyIn
-from naos_api.models import Policy
+from naos_api.models import MAX_INT, Policy
 from naos_api.mounts import MountPolicyIn
 from naos_api.network import NetworkPolicyIn
 from naos_api.routes.deps import MountRootsDep, SessionDep
@@ -112,8 +112,10 @@ def list_policies(
     session: SessionDep,
     kind: PolicyKind | None = None,
     q: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=MAX_INT)] = 0,
 ) -> list[PolicyRead]:
-    page = policies.list_policies(session, kind, q)
+    page = policies.list_policies(session, kind, q, limit, offset)
     return [PolicyRead.viewed(view) for view in policies.view_policies(session, page)]
 
 

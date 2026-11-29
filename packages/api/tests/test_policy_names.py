@@ -133,3 +133,25 @@ def test_a_delete_and_a_reference_check_lock_the_policy_row(
 
     assert [lock.key_share for lock in referenced] == [True]
     assert [lock.key_share for lock in deleted] == [False]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/policies?limit=101",
+        "/api/v1/policies?offset=-1",
+        "/api/v1/mcp-servers?limit=101",
+        "/api/v1/mcp-servers?limit=0",
+        "/api/v1/profiles?policy=" + "p" * 129,
+    ],
+)
+def test_a_list_read_is_bounded(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 422
+
+
+def test_the_server_list_is_paged(client: TestClient) -> None:
+    every = client.get("/api/v1/mcp-servers").json()
+
+    page = client.get("/api/v1/mcp-servers", params={"limit": 1, "offset": 1}).json()
+
+    assert page == every[1:2]

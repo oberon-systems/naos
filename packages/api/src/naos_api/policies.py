@@ -122,7 +122,11 @@ def create_model_policy(
 
 
 def list_policies(
-    session: Session, kind: PolicyKind | None = None, query: str | None = None
+    session: Session,
+    kind: PolicyKind | None = None,
+    query: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
 ) -> Sequence[Policy]:
     statement = select(Policy)
     if kind is not None:
@@ -136,7 +140,8 @@ def list_policies(
                 func.lower(col(Policy.name)).contains(needle),
             )
         )
-    return session.exec(statement.order_by(col(Policy.created_at).desc(), col(Policy.id))).all()
+    ordered = statement.order_by(col(Policy.created_at).desc(), col(Policy.id))
+    return session.exec(ordered.limit(limit).offset(offset)).all()
 
 
 def get_policy(session: Session, policy_id: str) -> Policy:

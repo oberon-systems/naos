@@ -454,9 +454,9 @@ policy ([Changing a policy of a started Run](#changing-a-policy-of-a-started-run
 shell document in [07](07-shell-gate.md), the MCP document in
 [08](08-mcp-gate.md), the model document in [12](12-model-gateway.md).
 
-`GET /policies` lists every policy newest first; `kind` narrows it to one
-kind, and `q` to the policies whose id, digest or name holds the substring, ignoring
-case. Each policy, here and in `GET /policies/{policy_id}`, carries
+`GET /policies` lists the policies newest first, `limit` (1 to 100, default
+100) at a time from `offset`; `kind` narrows it to one kind, and `q` to the
+policies whose id, digest or name holds the substring, ignoring case. Each policy, here and in `GET /policies/{policy_id}`, carries
 `profiles`, the ids of the profiles naming it now, and `runs_open` and
 `runs_total`, the Runs that hold it now, not terminal and ever.
 `GET /profiles?policy=` and `GET /runs?policy=` list those profiles and Runs.
@@ -562,7 +562,7 @@ the url, the credential and the limits live on the registry entry
   optional `credential`, `timeout_seconds` and `max_calls_per_minute`. It
   answers 201, 409 for a name that is taken and 422 for a field that breaks
   the rules of [08](08-mcp-gate.md#external-servers).
-- `GET /api/v1/mcp-servers` lists the external servers newest first, then
+- `GET /api/v1/mcp-servers` pages like `GET /policies` (`limit`, `offset`) and lists the external servers newest first, then
   the built-in ones. `GET /api/v1/mcp-servers/{name}` answers one or 404.
 - `PATCH /api/v1/mcp-servers/{name}` takes any of `url`, `credential`,
   `timeout_seconds` and `max_calls_per_minute`; `credential` may be null,
