@@ -16,7 +16,9 @@ use crate::libs::error::{unparsed, AgentError};
 use crate::libs::network::{GateRequest, NetworkGate};
 
 mod http;
+mod shape;
 pub use http::serve;
+use shape::ProviderTool;
 
 const WINDOW: Duration = Duration::from_secs(60);
 const REDACTED: &[u8] = b"<redacted>";
@@ -87,6 +89,8 @@ struct ProviderDoc {
     models: Vec<String>,
     timeout_seconds: u64,
     max_requests_per_minute: u32,
+    #[serde(default)]
+    provider_tools: Vec<ProviderTool>,
 }
 
 #[derive(Debug)]
@@ -99,6 +103,7 @@ struct Provider {
     models: BTreeSet<String>,
     timeout: Duration,
     max_requests: u32,
+    provider_tools: Vec<ProviderTool>,
     window: Mutex<(Instant, u32)>,
     network: NetworkGate,
 }
@@ -322,6 +327,7 @@ impl Policy {
                 models: provider.models.into_iter().collect(),
                 timeout: Duration::from_secs(provider.timeout_seconds),
                 max_requests: provider.max_requests_per_minute,
+                provider_tools: provider.provider_tools,
                 window: Mutex::new((Instant::now(), 0)),
                 network,
             }));
@@ -613,6 +619,8 @@ impl ModelGate {
         {
             return Err(refuse(400, "query is not allowed", "invalid"));
         }
+        shape::check(&request.path, &body, &provider.provider_tools)
+            .map_err(|message| refuse(400, &message, "feature"))?;
         {
             let ledger = self.ledger.lock().expect("ledger");
             let input = ledger.spent.input.saturating_add(ledger.reserved.input);

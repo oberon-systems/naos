@@ -51,6 +51,25 @@ def test_providers_are_canonical() -> None:
     assert (resolved.max_input_tokens, resolved.max_output_tokens) == (1000, 100)
 
 
+def test_granted_provider_tools_are_kept_and_no_grant_leaves_the_document_alone() -> None:
+    plain = resolve_model_policy(_policy(_provider(provider_tools=[])))
+    granted = resolve_model_policy(
+        _policy(_provider(api="anthropic", provider_tools=["web_search", "web_fetch"]))
+    )
+
+    assert set(plain.model_dump(mode="json")["providers"][0]) == {
+        "name",
+        "api",
+        "url",
+        "credential",
+        "models",
+        "timeout_seconds",
+        "max_requests_per_minute",
+    }
+    document = granted.model_dump(mode="json")
+    assert document["providers"][0]["provider_tools"] == ["web_fetch", "web_search"]
+
+
 def test_equivalent_documents_share_one_digest(session: Session) -> None:
     create_secret(session, "alpha-key", "secret-alpha-value", None)
     first, created = create_model_policy(session, _policy(_provider(models=["a", "b"])))
@@ -75,6 +94,8 @@ def test_equivalent_documents_share_one_digest(session: Session) -> None:
         [_provider(url="https://models.example.com/#alpha")],
         [_provider(url="https://192.0.2.10")],
         [_provider(url="https://localhost")],
+        [_provider(provider_tools=["web_fetch"])],
+        [_provider(api="gemini", provider_tools=["web_search"])],
     ],
 )
 def test_unusable_policies_are_refused(providers: list[dict[str, Any]]) -> None:
@@ -94,6 +115,8 @@ def test_unusable_policies_are_refused(providers: list[dict[str, Any]]) -> None:
         _provider(timeout_seconds=0),
         _provider(timeout_seconds=901),
         _provider(max_requests_per_minute=601),
+        _provider(provider_tools=["mcp"]),
+        _provider(provider_tools="web_search"),
         _provider(extra=1),
     ],
 )

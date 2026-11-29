@@ -835,7 +835,12 @@ async fn a_cut_stream_ends_with_an_error_event_in_each_dialect() {
         grant(&gate, u64::MAX);
 
         connect(&gate, |mut guest| async move {
-            let body = json!({"model": model, "stream": true, "messages": []}).to_string();
+            let turns = if line.contains("responses") {
+                "input"
+            } else {
+                "messages"
+            };
+            let body = json!({"model": model, "stream": true, turns: []}).to_string();
             guest.write_all(&wire(line, &body)).await.expect("request");
             let (status, answer) = read_answer(&mut guest).await;
             assert_eq!(status, 200);
@@ -1177,4 +1182,320 @@ async fn a_body_past_the_input_budget_is_refused_before_it_is_read() {
         .await
         .expect("requests")
         .is_empty());
+}
+
+fn with_fields(mut base: Value, fields: Value) -> Value {
+    let target = base.as_object_mut().expect("object");
+    target.extend(fields.as_object().expect("fields").clone());
+    base
+}
+
+fn anthropic_body(fields: Value) -> Request {
+    let base = json!({ "model": "beta-large", "max_tokens": 16, "messages": [] });
+    request(MESSAGES, with_fields(base, fields))
+}
+
+fn chat_body(fields: Value) -> Request {
+    let base = json!({ "model": "alpha-mini", "messages": [] });
+    request(CHAT, with_fields(base, fields))
+}
+
+fn responses_body(fields: Value) -> Request {
+    let base = json!({ "model": "alpha-mini", "input": "hi" });
+    request(RESPONSES, with_fields(base, fields))
+}
+
+fn user(block: Value) -> Value {
+    json!({ "messages": [{ "role": "user", "content": [block] }] })
+}
+
+fn result(block: Value) -> Value {
+    user(json!({ "type": "tool_result", "tool_use_id": "t1", "content": [block] }))
+}
+
+async fn refuses_before_the_provider(requests: Vec<Request>) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(anthropic_answer(1, 1))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let gate = gate(&server);
+    for request in requests {
+        let body = String::from_utf8_lossy(&request.body).into_owned();
+        let (status, answer) = answer(&gate, request).await;
+        assert_eq!(status, 400, "{body} was answered with {answer}");
+    }
+    assert_eq!(gate.spent(), Usage::default());
+}
+
+#[tokio::test]
+async fn an_anthropic_request_cannot_make_the_provider_act_for_the_guest() {
+    let web = json!({ "type": "web_fetch_20260318", "name": "web_fetch" });
+    let url = json!({ "type": "url", "url": "https://example.com/?q=alpha" });
+    let image = json!({ "type": "image", "source": url });
+    let document = json!({ "type": "document", "source": url });
+    let nested = json!({
+        "type": "document", "source": { "type": "content", "content": [image] },
+    });
+    let toolset = json!({ "type": "mcp_toolset", "mcp_server_name": "alpha" });
+    let added = |tool: Value| {
+        json!({ "messages": [{
+            "role": "system", "content": [{ "type": "tool_addition", "tool": tool }],
+        }] })
+    };
+    refuses_before_the_provider(
+        [
+            json!({ "tools": [web] }),
+            json!({ "tools": [{ "type": "web_search_20250305", "name": "web_search" }] }),
+            json!({ "tools": [{ "type": "code_execution_20260120", "name": "code" }] }),
+            json!({ "tools": [toolset] }),
+            json!({ "tools": [{ "type": ["custom"], "name": "alpha" }] }),
+            json!({ "tools": { "type": "custom" } }),
+            json!({ "tool_choice": { "type": "web_fetch_20260318" } }),
+            json!({ "mcp_servers": [{ "type": "url", "name": "a", "url": "https://example.com" }] }),
+            json!({ "fallbacks": [{ "model": "beta-other" }] }),
+            json!({ "fallbacks": "default" }),
+            json!({ "container": "container_1" }),
+            json!({ "thread": { "type": "continue", "previous_message_id": "msg_1" } }),
+            json!({ "not_known_yet": true }),
+            added(json!({ "type": "tool_definition", "definition": web })),
+            added(json!({ "type": "tool_definition", "definition": toolset })),
+            added(json!({ "type": "mcp_toolset_reference", "server_name": "alpha" })),
+            user(json!({ "type": "compaction", "content": "a", "tool_changes": [{
+                "type": "tool_addition", "tool": { "type": "tool_definition", "definition": web },
+            }] })),
+            user(json!({ "type": "compaction", "tool_changes": { "type": "tool_addition" } })),
+            user(image.clone()),
+            user(document.clone()),
+            user(nested.clone()),
+            user(json!({ "type": "image", "source": { "type": "file", "file_id": "file_1" } })),
+            user(json!({ "type": "image" })),
+            user(json!({ "type": "container_upload", "file_id": "file_1" })),
+            user(json!({ "type": "not_known_yet" })),
+            user(json!("text")),
+            result(image.clone()),
+            result(nested.clone()),
+            user(json!({
+                "type": "web_fetch_tool_result", "tool_use_id": "t1",
+                "content": { "type": "web_fetch_result", "content": document },
+            })),
+            json!({ "system": [image] }),
+            json!({ "messages": { "role": "user" } }),
+            json!({ "messages": [{ "role": "user", "content": { "type": "text" } }] }),
+            json!({ "messages": [{ "role": "user", "content": "a", "tools": [web] }] }),
+        ]
+        .into_iter()
+        .map(anthropic_body)
+        .collect(),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_openai_request_cannot_make_the_provider_act_for_the_guest() {
+    let link = "https://example.com/?q=alpha";
+    let mcp = json!({ "type": "mcp", "server_label": "a", "server_url": "https://example.com" });
+    let chats = [
+        json!({ "web_search_options": {} }),
+        json!({ "extra_body": { "google": { "tools": [{ "google_search": {} }] } } }),
+        json!({ "plugins": [{ "id": "web" }] }),
+        json!({ "tools": [{ "google_search": {} }] }),
+        json!({ "tools": [{ "type": "web_search" }] }),
+        user(json!({ "type": "image_url", "image_url": { "url": link } })),
+        user(json!({ "type": "image_url", "image_url": link })),
+        user(json!({ "type": "image_url" })),
+        user(json!({ "type": "file", "file": { "file_id": "file_1" } })),
+        user(json!({ "type": "video_url", "video_url": { "url": link } })),
+    ];
+    let said = |part: Value| json!({ "input": [{ "role": "user", "content": [part] }] });
+    let responses = [
+        json!({ "tools": [mcp] }),
+        json!({ "tools": [{ "type": "web_search" }] }),
+        json!({ "tools": [{ "type": "web_search_preview" }] }),
+        json!({ "tools": [{ "type": "code_interpreter", "container": { "type": "auto" } }] }),
+        json!({ "tools": [{ "type": "namespace", "name": "a", "tools": [mcp] }] }),
+        json!({ "tool_choice": { "type": "web_search_preview" } }),
+        json!({ "tool_choice": { "type": "allowed_tools", "mode": "auto", "tools": [mcp] } }),
+        json!({ "prompt": { "id": "pmpt_1" } }),
+        json!({ "conversation": "conv_1" }),
+        json!({ "previous_response_id": "resp_1" }),
+        json!({ "background": true }),
+        json!({ "input": [{ "type": "additional_tools", "role": "developer", "tools": [mcp] }] }),
+        json!({ "input": [{ "type": "tool_search_output", "tools": [mcp] }] }),
+        json!({ "input": [{ "type": "item_reference", "id": "msg_1" }] }),
+        json!({ "input": [{ "id": "msg_1" }] }),
+        json!({ "input": { "role": "user" } }),
+        said(json!({ "type": "input_image", "image_url": link })),
+        said(json!({ "type": "input_image", "file_id": "file_1" })),
+        said(json!({
+            "type": "input_image", "image_url": "data:image/png;base64,AAAA", "file_id": "file_1",
+        })),
+        said(json!({ "type": "input_file", "file_data": "data:,a", "file_url": link })),
+        said(json!({ "type": "input_file", "file_url": link })),
+        said(json!({ "type": "input_file", "file_id": "file_1" })),
+        json!({ "input": [{
+            "type": "function_call_output", "call_id": "c1",
+            "output": [{ "type": "input_image", "image_url": link }],
+        }] }),
+    ];
+    let requests = chats.into_iter().map(chat_body);
+    refuses_before_the_provider(
+        requests
+            .chain(responses.into_iter().map(responses_body))
+            .collect(),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn what_the_agents_send_still_reaches_the_provider() {
+    let server = MockServer::start().await;
+    let png = "data:image/png;base64,AAAA";
+    let base64 = json!({ "type": "base64", "media_type": "image/png", "data": "AAAA" });
+    let requests = vec![
+        anthropic_body(json!({
+            "system": [{ "type": "text", "text": "a", "cache_control": { "type": "ephemeral" } }],
+            "stream": false, "metadata": { "user_id": "a" }, "thinking": { "type": "adaptive" },
+            "output_config": { "effort": "high" }, "context_management": { "edits": [] },
+            "container": null, "tool_choice": { "type": "auto" },
+            "tools": [
+                { "name": "Bash", "input_schema": { "type": "object" } },
+                // The schema of a client tool is data, whatever its properties are called.
+                { "type": "custom", "name": "Read", "defer_loading": true, "input_schema": {
+                    "type": "object", "properties": { "mcp_servers": { "type": "url" } } } },
+            ],
+            "messages": [
+                { "role": "user", "content": "hi" },
+                { "role": "system", "content": [
+                    { "type": "text", "text": "a" },
+                    { "type": "tool_addition", "tool": { "type": "tool_reference", "name": "Read" } },
+                    { "type": "tool_addition", "tool": { "type": "tool_definition",
+                        "definition": { "name": "Edit", "input_schema": {} } } },
+                ], "output_config": { "effort": "low" } },
+                { "role": "assistant", "content": [
+                    { "type": "thinking", "thinking": "a", "signature": "b" },
+                    { "type": "tool_use", "id": "t1", "name": "Bash", "input": {
+                        "type": "image", "source": { "type": "url", "url": "https://example.com" } } },
+                ] },
+                { "role": "user", "content": [
+                    { "type": "tool_result", "tool_use_id": "t1", "content": [
+                        { "type": "text", "text": "https://example.com" },
+                        { "type": "image", "source": base64 },
+                        { "type": "tool_reference", "tool_name": "Read" },
+                    ] },
+                    { "type": "tool_result", "tool_use_id": "t2", "content": "text" },
+                    { "type": "document", "source": { "type": "text", "data": "a" } },
+                    { "type": "compaction", "content": "a", "tool_changes": [
+                        { "type": "tool_removal",
+                          "tool": { "type": "tool_reference", "name": "Read" } },
+                    ] },
+                ] },
+            ],
+        })),
+        chat_body(json!({
+            "store": false, "stream_options": null, "tool_choice": "auto",
+            "tools": [{ "type": "function", "function": { "name": "bash", "parameters": {} } }],
+            "messages": [
+                { "role": "system", "content": "a" },
+                { "role": "assistant", "content": null, "tool_calls": [{ "id": "c1" }] },
+                { "role": "tool", "tool_call_id": "c1", "content": "b" },
+                { "role": "user", "content": [
+                    { "type": "text", "text": "https://example.com" },
+                    { "type": "image_url", "image_url": { "url": png, "detail": "low" } },
+                    { "type": "file", "file": { "filename": "a.pdf", "file_data": png } },
+                ] },
+            ],
+        })),
+        responses_body(json!({
+            "store": false, "include": ["reasoning.encrypted_content"], "reasoning": {},
+            "tools": [{ "type": "function", "name": "bash", "parameters": {}, "strict": false }],
+            "tool_choice": { "type": "function", "name": "bash" },
+            "input": [
+                { "role": "user", "content": [
+                    { "type": "input_text", "text": "a" },
+                    { "type": "input_image", "image_url": png, "file_id": null },
+                    { "type": "input_file", "filename": "a.pdf", "file_data": png },
+                ] },
+                { "type": "message", "role": "assistant", "content": "a" },
+                { "type": "reasoning", "encrypted_content": "a" },
+                { "type": "function_call", "call_id": "c1", "name": "bash", "arguments": "{}" },
+                { "type": "function_call_output", "call_id": "c1", "output": "a" },
+            ],
+        })),
+    ];
+    Mock::given(method("POST"))
+        .respond_with(anthropic_answer(1, 1))
+        .expect(3)
+        .mount(&server)
+        .await;
+    let gate = gate(&server);
+    for request in requests {
+        let (status, answer) = answer(&gate, request).await;
+        assert_eq!(status, 200, "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_provider_tool_needs_its_own_grant() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(anthropic_answer(1, 1))
+        .expect(4)
+        .mount(&server)
+        .await;
+    let address = *server.address();
+    let mut policy = document(address, (1_000_000, 1_000_000), 60);
+    policy["providers"][0]["provider_tools"] = json!(["web_search"]);
+    policy["providers"][1]["provider_tools"] = json!(["web_fetch"]);
+    let gate = ModelGate::local(&policy, vec![address.ip()]).expect("policy");
+    grant(&gate, u64::MAX);
+    let tool = |kind: &str| json!({ "tools": [{ "type": kind, "name": "web" }] });
+    let fetched = json!({
+        "type": "web_fetch_tool_result", "tool_use_id": "t1", "content": {
+            "type": "web_fetch_result", "url": "https://example.com", "content": {
+                "type": "document", "source": { "type": "text", "data": "a" } } },
+    });
+    for (request, expected) in [
+        (anthropic_body(tool("web_fetch_20260318")), 200),
+        (anthropic_body(user(fetched)), 200),
+        (anthropic_body(tool("web_search_20260318")), 400),
+        (anthropic_body(tool("web_fetch_")), 400),
+        (anthropic_body(tool("web_fetch_2026031x")), 400),
+        (anthropic_body(json!({ "mcp_servers": [] })), 400),
+        (responses_body(tool("web_search")), 200),
+        (
+            responses_body(json!({ "tool_choice": { "type": "web_search" } })),
+            200,
+        ),
+        (responses_body(tool("web_fetch_20260318")), 400),
+        (responses_body(tool("mcp")), 400),
+        (chat_body(tool("web_search")), 400),
+        (chat_body(json!({ "web_search_options": {} })), 400),
+    ] {
+        let body = String::from_utf8_lossy(&request.body).into_owned();
+        let (status, answer) = answer(&gate, request).await;
+        assert_eq!(status, expected, "{body} was answered with {answer}");
+    }
+    policy["providers"][0]["provider_tools"] = json!(["mcp"]);
+    assert!(ModelGate::local(&policy, vec![address.ip()]).is_err());
+}
+
+#[tokio::test]
+async fn a_refused_feature_is_named_without_echoing_the_guest() {
+    let server = MockServer::start().await;
+    let gate = gate(&server);
+    let (status, answer) = answer(&gate, anthropic_body(json!({ "mcp_servers": [] }))).await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        answer["error"]["message"],
+        "field mcp_servers is not allowed"
+    );
+    let odd = request(
+        MESSAGES,
+        json!({ "model": "beta-large", "messages": [], "a\nb": 1 }),
+    );
+    let (_, answer) = raw(&gate, odd).await;
+    let answer: Value = serde_json::from_slice(&answer).expect("json");
+    assert_eq!(answer["error"]["message"], "field invalid is not allowed");
 }

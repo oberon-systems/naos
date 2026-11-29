@@ -95,6 +95,9 @@
                                 <code class="profile__tag">{{ provider.credential }}</code>
                                 {{ provider.limits }}
                             </div>
+                            {% if provider.tools %}
+                                <div class="table__secondary">provider runs {{ provider.tools }}, past the network policy</div>
+                            {% endif %}
                         </li>
                     {% endfor %}
                 </ul>

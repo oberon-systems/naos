@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from stub_api import MCPPOL, MNTPOL, MODELPOL, NETPOL, POLICIES, SHELLPOL, WRITES, policy_row
 
 from naos_web.client import detail_of
+from naos_web.policies import from_document
 
 HX = {"HX-Request": "true"}
 ROW = '<tr class="runs-table__row"'
@@ -463,6 +464,45 @@ def test_a_new_model_policy_sends_the_document(client: TestClient, writes: list[
             "max_output_tokens": 200000,
         },
     }
+
+
+def test_granted_provider_tools_are_sent(client: TestClient, writes: list[Any]) -> None:
+    form = {
+        "kind": "model",
+        "name": "model_alpha",
+        "max_input": "2000000",
+        "max_output": "200000",
+        "providers.0.name": "alpha",
+        "providers.0.api": "anthropic",
+        "providers.0.url": "https://api.example.com",
+        "providers.0.models": "alpha-large",
+        "providers.0.credential": "alpha-key",
+        "providers.0.tools": "web_search, web_fetch",
+    }
+    response = client.post("/policies/new", data=form, headers=HX)
+
+    assert response.headers["HX-Redirect"] == "/policies/modelpol_new001"
+    provider = writes[0][2]["document"]["providers"][0]
+    assert provider["provider_tools"] == ["web_search", "web_fetch"]
+
+
+def test_editing_a_model_document_keeps_its_granted_provider_tools() -> None:
+    provider = {
+        "name": "alpha",
+        "api": "anthropic",
+        "url": "https://api.example.com",
+        "credential": "alpha-key",
+        "models": ["alpha-large"],
+        "timeout_seconds": 300,
+        "max_requests_per_minute": 30,
+    }
+    limits = {"max_input_tokens": 1000, "max_output_tokens": 100}
+    granted = {"providers": [provider | {"provider_tools": ["web_search"]}]} | limits
+    plain = {"providers": [provider]} | limits
+
+    for document in (granted, plain):
+        form = from_document({"kind": "model", "document": document, "name": "model_alpha"})
+        assert form.document()["providers"] == document["providers"]
 
 
 def test_a_model_budget_must_be_a_number(client: TestClient, writes: list[Any]) -> None:

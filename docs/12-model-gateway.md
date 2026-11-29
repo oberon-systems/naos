@@ -67,6 +67,37 @@ estimate the input budget can no longer take, or a spent output budget, gets
 429 before the body is read. A query string such as `beta=true` is
 passed on when it is at most 256 characters of letters, digits and `_=&.-`.
 
+## Allowed requests
+
+A provider can do more than run a model. It can fetch pages, search the web,
+call MCP servers, download an image from a URL, resume stored objects or
+switch to another model. The guest writes the request, so each of these would
+take data past the Run's network policy and its list of models. The gateway
+therefore passes only what it knows, and refuses the rest with 400 and the
+category `feature` before the request reaches the provider or uses its rate
+or budget. An unknown field, tool, content block or input item is refused
+too, so a new provider feature stays off until `model/shape.rs` allows it.
+
+| Part | Allowed |
+|---|---|
+| Fields of the request | those that shape the answer; not `mcp_servers`, `fallbacks`, `container`, `thread`, `web_search_options`, `extra_body`, `prompt`, `conversation`, `previous_response_id` or an unknown field, unless it is null |
+| `tools` | tools the agent runs: no type or `custom` for anthropic, `function` and `custom` for the others. `tool_choice` follows |
+| Tools added in a conversation | a `tool_addition` block, also in the `tool_changes` of a `compaction` block, follows the rule of `tools`. `additional_tools`, `tool_search_output` and `namespace` are refused |
+| Images and files | bytes carried in the request: `base64`, `text` or a `data:` URL. Any other URL and any file id are refused, also inside a tool result or a document |
+| Stored items | `item_reference`, with or without its type, is refused |
+
+Tool schemas and the input of a tool call are data and are not checked. The
+gateway rebuilds the body from what it checked, so a repeated JSON key cannot
+hide another value. A model that always searches the web is chosen by the
+policy's `models`, and the gateway cannot tell it from another.
+
+`provider_tools` grants tools the provider runs: `web_search` and `web_fetch`
+for `anthropic`, `web_search` on `/v1/responses` for `openai`, none for
+`gemini`. Such a tool reaches the internet past the Run's network policy, so
+grant it only to a Run whose data may leave. Claude Code's web search needs
+the grant. `mcp_servers` cannot be granted: use the
+[MCP gate](08-mcp-gate.md).
+
 ## Policy
 
 The `model` policy is named by `spec.model.policy`, and the API resolves it
@@ -99,6 +130,7 @@ like the others ([03](03-api-design.md#policies)):
 | `models` | 1 to 64 exact names; one model belongs to one provider |
 | `timeout_seconds` | 1 to 900, default 600; it bounds the whole call, stream included |
 | `max_requests_per_minute` | 1 to 600, default 60 |
+| `provider_tools` | optional, `web_search` or `web_fetch` as in [Allowed requests](#allowed-requests), default none; left out of the stored document when empty |
 | `max_input_tokens`, `max_output_tokens` | the budget of the whole Run, required |
 
 Each provider gets its own network gate that allows https to its host and
@@ -200,7 +232,7 @@ The gateway writes to the `audit` target ([11](11-observability.md)):
 the model list and `unknown` before a model is routed. `model` is `none`
 when the request named none, and `invalid` when the name is not a model name.
 `decision` is `allow` or `deny`. `category` is `none`, `invalid`, `denied`,
-`budget`, `rate`, `credential`, `timeout`, `provider` or `aborted`. Prompts,
+`feature`, `budget`, `rate`, `credential`, `timeout`, `provider` or `aborted`. Prompts,
 completions and keys are never logged.
 
 ## Smoke build
@@ -208,8 +240,17 @@ completions and keys are never logged.
 The network gate refuses loopback, so `make smoke` builds the runner with the
 cargo feature `smoke-stubs`. With it, the gateway resolves every provider
 host to `127.0.0.1` and trusts the CA in `NAOS_AGENT_SMOKE_CA_FILE`. The
+image download does the same for the one name `images.example.com`. The
 feature weakens the gate and is off in every other build
 ([01](01-security-model.md#host-risks)).
+
+By default the smoke test downloads the released agents image. To test a
+change in `packer/`, build the image and name the file: the runner still
+downloads it, from the stub, and checks its digest.
+
+```bash
+NAOS_SMOKE_IMAGE=build/agents/naos-agents-0.0.0.qcow2 make smoke
+```
 
 ## Acceptance
 
@@ -224,6 +265,10 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
 - parallel calls hold no more input than the budget, every limit field is
   cut, a fractional or foreign one is refused, and a call or stream the guest
   leaves early books what it held and leaves nothing reserved;
+- provider-run tools, MCP servers, other models, stored objects and URLs
+  never reach a provider, at any depth of a request, unknown fields and types
+  included; what the agents send still does; a granted tool passes only for
+  its provider and API;
 - a missing or expired credential never reaches the provider;
 - a provider error is passed on once, a slow provider times out, and an
   echoed key is redacted, also across chunks;
@@ -240,17 +285,8 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
   and a body past the input budget is 429 before it is read;
 - a changed policy applies from the next call, keeps the tokens spent and the
   rate window of an unchanged provider, and lets go of a removed key; a
-image download does the same for the one name `images.example.com`. The
   stream in flight ends under the policy it started with; a document the
   runner cannot read grants nothing.
-
-By default the smoke test downloads the released agents image. To test a
-change in `packer/`, build the image and name the file: the runner still
-downloads it, from the stub, and checks its digest.
-
-```bash
-NAOS_SMOKE_IMAGE=build/agents/naos-agents-0.0.0.qcow2 make smoke
-```
 
 `sync_swaps_a_changed_model_policy_and_lets_go_of_a_removed_key` in
 `packages/runner/src/libs/runtime/tests.rs` checks the same through a

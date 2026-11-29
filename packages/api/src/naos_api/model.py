@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, StrictInt
+from pydantic import Field, SerializerFunctionWrapHandler, StrictInt, model_serializer
 
 from naos_api.errors import PolicyError
 from naos_api.mcp import RawUrl, https_url
@@ -14,6 +14,13 @@ MAX_TOKENS = 10_000_000_000
 ProviderName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
 ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$")]
 Dialect = Literal["openai", "anthropic", "gemini"]
+ProviderTool = Literal["web_fetch", "web_search"]
+# The provider runs these itself, so what they reach is outside the Run's network policy.
+PROVIDER_TOOLS: dict[Dialect, frozenset[ProviderTool]] = {
+    "anthropic": frozenset({"web_fetch", "web_search"}),
+    "openai": frozenset({"web_search"}),
+    "gemini": frozenset(),
+}
 Tokens = Annotated[StrictInt, Field(ge=1, le=MAX_TOKENS)]
 
 
@@ -25,6 +32,7 @@ class ProviderIn(StrictModel):
     models: Annotated[list[ModelName], Field(min_length=1, max_length=MAX_MODELS)]
     timeout_seconds: Annotated[StrictInt, Field(ge=1, le=900)] = 600
     max_requests_per_minute: Annotated[StrictInt, Field(ge=1, le=600)] = 60
+    provider_tools: Annotated[list[ProviderTool], Field(max_length=2)] = []
 
 
 class ModelPolicyIn(StrictModel):
@@ -41,6 +49,15 @@ class Provider(StrictModel):
     models: list[str]
     timeout_seconds: int
     max_requests_per_minute: int
+    provider_tools: list[ProviderTool] = []
+
+    # Without a grant the document, and so its digest, is what it was before grants existed.
+    @model_serializer(mode="wrap")
+    def _granted(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        document: dict[str, Any] = handler(self)
+        if not self.provider_tools:
+            del document["provider_tools"]
+        return document
 
 
 class ModelPolicy(StrictModel):
@@ -52,6 +69,9 @@ class ModelPolicy(StrictModel):
 def _provider(provider: ProviderIn) -> Provider:
     if len(set(provider.models)) != len(provider.models):
         raise PolicyError(f"provider {provider.name} repeats a model")
+    granted = set(provider.provider_tools)
+    if unknown := sorted(granted - PROVIDER_TOOLS[provider.api]):
+        raise PolicyError(f"a provider of api {provider.api} has no {', '.join(unknown)} tool")
     return Provider(
         name=provider.name,
         api=provider.api,
@@ -61,6 +81,7 @@ def _provider(provider: ProviderIn) -> Provider:
         models=sorted(provider.models),
         timeout_seconds=provider.timeout_seconds,
         max_requests_per_minute=provider.max_requests_per_minute,
+        provider_tools=sorted(granted),
     )
 
 

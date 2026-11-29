@@ -58,6 +58,12 @@ A model provider's key never enters the VM. The model gateway
 provider's own on the host and redacts the key in every answer, so the agent
 only ever holds a placeholder.
 
+A provider can also act for whoever writes the request: it can fetch pages,
+call MCP servers or download a URL. The gateway lets through only what it
+knows to stay between the agent and the model. `provider_tools` of a model
+policy is the one exception, and what it grants reaches the internet past the
+network policy ([12](12-model-gateway.md#allowed-requests)).
+
 ## Run isolation
 
 Runs on one runner share the host and nothing else. Every item below is kept

@@ -184,6 +184,8 @@
                                 {{ input(at ~ "timeout", item.timeout, "Timeout, s") }}
                                 {{ input(at ~ "requests", item.requests, "Requests / min") }}
                             </div>
+                            {{ input(at ~ "tools", item.tools, "Provider tools", "none, or web_search, web_fetch", mono=true) }}
+                            <span class="field__hint">the provider runs these itself, past the network policy</span>
                         </div>
                     {% endfor %}
                     {% if not form.full("providers") %}{{ step('add:providers', '+ Add provider') }}{% endif %}

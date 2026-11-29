@@ -24,6 +24,7 @@ Row = dict[str, Any]
 MODEL_REFUSALS = {
     "invalid": "malformed request",
     "denied": "model outside the policy",
+    "feature": "provider feature not allowed",
     "budget": "token budget spent",
     "rate": "request rate reached",
     "credential": "credential missing or expired",

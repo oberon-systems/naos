@@ -238,6 +238,8 @@ check_models() {
         # shellcheck disable=SC2086  # the three fields are one argument each
         [ "$(model_calls $call)" -ge 1 ] || fail "no model_call for: $call"
     done
+    [ "$(model_calls beta deny feature)" -ge 2 ] ||
+        fail "the gateway passed a provider feature or a url the provider would download"
     [ "$(events model_attached)" -ge 1 ] || fail "model_attached is missing from the agent log"
     for value in "$openai_key" "$anthropic_key"; do
         if grep -qF -- "$value" "$TEMP_DIR/console.log" "$TEMP_DIR/agent.log"; then
@@ -1734,9 +1736,16 @@ guest \
     "cat > /tmp/foreign <<'JSON'" \
     '{"model":"gamma","messages":[]}' \
     "JSON" \
+    "cat > /tmp/server <<'JSON'" \
+    '{"model":"beta-large","max_tokens":16,"messages":[],"mcp_servers":[{"type":"url","name":"a","url":"https://example.com"}]}' \
+    "JSON" \
+    "cat > /tmp/link <<'JSON'" \
+    '{"model":"beta-large","max_tokens":16,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"https://example.com"}}]}]}' \
+    "JSON" \
     'wget -q -O - --header "content-type: application/json" --header "authorization: Bearer $OPENAI_API_KEY" --post-file /tmp/chat "$OPENAI_BASE_URL/chat/completions"; echo' \
     'wget -q -O - --header "content-type: application/json" --header "x-api-key: $ANTHROPIC_API_KEY" --header "anthropic-version: 2023-06-01" --post-file /tmp/messages "$ANTHROPIC_BASE_URL/v1/messages"; echo' \
     'wget -O - --header "content-type: application/json" --post-file /tmp/foreign "$OPENAI_BASE_URL/chat/completions"; echo' \
+    'for body in server link; do wget -O - --header "content-type: application/json" --post-file "/tmp/$body" "$ANTHROPIC_BASE_URL/v1/messages"; echo; done' \
     'wget -O - --header "content-type: application/json" --post-file /tmp/chat "$OPENAI_BASE_URL/chat/completions"; echo' \
     "echo NAOS-SMOKE-DONE"
 check_gates
