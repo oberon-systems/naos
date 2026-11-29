@@ -71,8 +71,10 @@ source "qemu" "agents" {
   disk_interface = "virtio"
   net_device     = "virtio-net"
 
-  memory      = var.memory
-  cpus        = var.cpus
+  memory = var.memory
+  cpus   = var.cpus
+  # Bun in Claude Code needs SSE4.2, which QEMU's default CPU model lacks.
+  cpu_model   = "host"
   accelerator = "kvm"
   headless    = true
 
