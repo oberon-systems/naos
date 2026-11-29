@@ -1,3 +1,42 @@
+## naos-api-0.3.0 (2026-11-29)
+
+### Features
+
+- **api**: sign operator requests with short-lived credentials
+
+### Bug Fixes
+
+- **api**: page the policy and MCP server lists
+- **merge**: back up a host FIFO, bound the content viewer and its ranges
+- **api**: harden host rules, caching and redirects of the API
+- **api**: end a credential renewal chain twelve hours after its token login
+- **api**: verify an operator signature over the raw path and query
+- **api**: refuse a NUL anywhere in a request as invalid
+- **web**: answer a form error for nested MCP arguments and read only a decimal rule
+- **api**: end an open operator console with its credential
+- **api**: bound every console queue against empty frames and a runner that stops reading
+- **api**: send the sign command's token only to an https or loopback api
+- **audit**: refuse an invalid runner event alone instead of its whole batch
+- **api**: lock the policy row against a concurrent delete
+- **api**: store image sizes as bigint
+- **api**: document the string detail of a 422
+- **api**: bound integer inputs by their column range
+- **api**: limit request bodies and size-check mcp constraints first
+- **api**: bound the mcp gate's budget read
+- **runner**: send error codes and ids instead of error text
+- **api**: answer internal errors with an error id
+- **api**: answer request validation errors without their input
+- **api**: settle a content ask only from the runner it went to
+- **api**: hold runners to a live lease
+- **api**: bound the console queues and frames
+- **api**: hide bound values in database errors
+- **api**: keep naos credentials out of mcp secret grants
+- **api**: type the gate queries for SQLAlchemy 2.1
+
+### Build
+
+- **ci**: pin the release's database, cache and BuildKit frontend by digest
+
 ## naos-api-0.2.0 (2026-10-15)
 
 ### Features
