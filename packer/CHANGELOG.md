@@ -1,3 +1,9 @@
+## image-0.5.2 (2026-11-29)
+
+### Bug Fixes
+
+- **packer**: build the agents image on the host CPU
+
 ## image-0.5.1 (2026-11-29)
 
 ### Bug Fixes
