@@ -10,6 +10,7 @@ updates:
       - /packages/web
       - /docker/api
       - /docker/web
+      - /docs/.build
     schedule:
       interval: weekly
     cooldown:

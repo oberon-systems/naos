@@ -15,7 +15,7 @@ export PATH := $(CURDIR)/.packer/bin:$(PATH)
 export PACKER_PLUGIN_PATH := $(CURDIR)/.packer/plugins
 
 .DEFAULT_GOAL := shell
-.PHONY: install shell test test-api test-image test-web smoke lint run-api run-web migrate kickstart vendor
+.PHONY: install shell test test-api test-image test-web smoke lint run-api run-web migrate kickstart vendor docs
 
 
 # common targets
@@ -61,6 +61,13 @@ kickstart:
 # vendored browser code, versions from packages/web/vendor/package-lock.json
 vendor:
 	cd packages/web/vendor && npm ci --ignore-scripts --no-audit --no-fund && python3 sync.py
+
+
+# the documentation site in site/, as .github/workflows/docs.yml publishes it
+docs:
+	python3 -m venv build/docs
+	build/docs/bin/pip install --quiet --require-hashes -r docs/.build/requirements.txt
+	build/docs/bin/mkdocs build
 
 
 # defaults

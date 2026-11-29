@@ -16,6 +16,8 @@ repos:
       - id: check-vcs-permalinks
       - id: check-yaml
         files: .*\.(yaml|yml)$
+        # MkDocs reads its URLs through the !ENV tag, which a plain YAML loader refuses.
+        exclude: ^mkdocs\.yml$
       - id: detect-aws-credentials
         args: [--allow-missing-credentials]
       - id: detect-private-key
@@ -52,6 +54,7 @@ repos:
           - fastapi==0.162.4
           - httpx==0.28.1
           - httpx-ws==0.9.0
+          - mkdocs==1.6.1
           - pydantic==2.14.3
           - pydantic-settings==2.16.2
           - pytest==9.2.0
@@ -129,6 +132,8 @@ repos:
     rev: 3.0.0
     hooks:
       - id: forbid-binary
+        # The vendored web fonts of the docs site, each beside its licence.
+        exclude_types: [woff2]
       # Templates carry the separators and dashes the mockups show; vendored code stays as shipped.
       - id: require-ascii
         exclude: (.*\.md$|^packages/web/.*\.html$|^packages/web/src/naos_web/static/vendor/|^dev/web/templates/base/state\.json$)

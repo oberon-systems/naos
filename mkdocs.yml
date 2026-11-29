@@ -1,0 +1,32 @@
+# docs/ rendered with the readthedocs theme, restyled; .github/workflows/docs.yml
+# publishes it to GitHub Pages and passes the two URLs below.
+site_name: naos
+site_description: Self-hosted sandbox for untrusted AI agents.
+site_url: !ENV [SITE_URL, ""]
+repo_url: !ENV [REPO_URL, "https://example.com/naos"]
+edit_uri: blob/main/docs/
+
+docs_dir: docs
+site_dir: site
+strict: true
+
+validation:
+  anchors: warn
+
+# No nav: pages are listed in file name order, so they are numbered.
+theme:
+  name: readthedocs
+  custom_dir: docs/.theme
+  collapse_navigation: false
+  navigation_depth: 2
+  highlightjs: false
+
+extra_css:
+  - assets/fonts.css
+  - assets/site.css
+
+extra_javascript:
+  - assets/site.js
+
+hooks:
+  - docs/.theme/hooks.py
