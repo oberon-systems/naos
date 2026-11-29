@@ -39,7 +39,9 @@ section() {
     done
 }
 
-body="$(sed 1d "$file")"
+# From HEAD, not the file: `cz bump -ch` has already written a section of its own there.
+committed="$(git -C "$root" show HEAD:release/CHANGELOG.md)"
+body="$(printf '%s\n' "$committed" | sed 1d)"
 {
     printf '# Changelog\n\n'
     section
