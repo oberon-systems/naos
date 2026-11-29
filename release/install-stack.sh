@@ -492,6 +492,8 @@ uninstall() {
     detect_layout
     [ -n "$layout" ] || { say "no stack is installed" && return 0; }
     paths
+    enabled_linger=
+    [ ! -f "$dir/linger-enabled" ] || enabled_linger=yes
     confirm "This removes the naos stack: its containers, volumes and images, $unit_name,
 $dir with .env and the tokens, and the database in $db."
     if [ -f "$unit_dir/$unit_name" ]; then
@@ -508,11 +510,13 @@ $dir with .env and the tokens, and the database in $db."
         compose down --volumes --rmi all --remove-orphans || true
     fi
     put rm -rf "$db" 2>/dev/null || as_root rm -rf "$db"
-    put rm -rf "$dir/compose.yaml" "$dir/compose.yaml.prev" "$dir/.env" "$dir/.env.example" "$dir/secrets"
+    put rm -rf "$dir/compose.yaml" "$dir/compose.yaml.prev" "$dir/.env" "$dir/.env.example" "$dir/secrets" \
+        "$dir/linger-enabled"
     put rmdir "$dir" 2>/dev/null || true
     [ "$layout" = system ] || rmdir "${dir%/*}" "${db%/*}" 2>/dev/null || true
     say "removed the stack"
-    [ "$layout" = system ] || ! linger_on || say "linger stays on, turn it off with: loginctl disable-linger"
+    [ -z "$enabled_linger" ] || ! linger_on ||
+        say "the installer turned linger on and it stays on; turn it off with: loginctl disable-linger"
 }
 
 if [ "$command" = uninstall ]; then
@@ -599,8 +603,12 @@ register_image
 if [ "$systemd" = yes ] && [ "$layout" = xdg ] && ! linger_on; then
     ask_yes linger "keep the stack running after you log out (loginctl enable-linger)?"
     if [ "$linger" = yes ]; then
-        loginctl enable-linger "$(id -un)" 2>/dev/null || as_root loginctl enable-linger "$(id -un)" ||
+        if loginctl enable-linger "$(id -un)" 2>/dev/null || as_root loginctl enable-linger "$(id -un)"; then
+            # Linger is per user, so uninstall mentions it only when this script turned it on.
+            : >"$dir/linger-enabled"
+        else
             say "could not enable linger, run: sudo loginctl enable-linger $(id -un)"
+        fi
     fi
 fi
 

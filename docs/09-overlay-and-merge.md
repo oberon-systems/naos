@@ -171,8 +171,10 @@ The agent's changes outlive the Run. Destroying a VM that has an upper disk,
 because its Run ended or it became an orphan, moves `upper.img`,
 `diff.json`, `merge/` and `vm.json` to `archive/<vm_id>/` in the runner's VM
 directory and deletes the rest. `vm.json` names the workspace of a writable
-Run, so the content of an archived diff can still be read. Nothing removes the archive yet: an operator
-deletes a directory once its backup and exports are no longer needed.
+Run, so the content of an archived diff can still be read. The runner never
+removes the archive: an operator deletes a directory once its backup and
+exports are no longer needed, and uninstalling the runner removes all of it
+([13](13-install.md#uninstall)).
 
 ```bash
 ls "$NAOS_AGENT_VM_DIR/archive"

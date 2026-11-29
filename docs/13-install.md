@@ -126,11 +126,18 @@ curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/insta
 
 | Installer | Removed |
 |---|---|
-| `install-runner.sh` | the unit, the `runner` link, the binaries, `runner.env`, the enrollment token, the state |
+| `install-runner.sh` | the unit, the `runner` link, the binaries, `runner.env`, the enrollment token, the state, the Run data |
 | `install-stack.sh` | the unit, the containers, volumes and images, `compose.yaml`, `.env`, the tokens, the database |
 
-The api keeps the record of a removed runner. A user unit
-leaves linger on; `loginctl disable-linger` turns it off.
+The Run data is `vm_*`, `images/` and `archive/` in `NAOS_AGENT_VM_DIR`, by
+default `~/.local/state/naos/runs` in both layouts; other files there stay.
+`archive/` holds the agent's changes and the merge backups of host files, so
+copy what you need first. `uninstall` warns about changes that may not be
+merged, with `--force` too, and stops while a VM still runs.
+
+The api keeps the record of a removed runner. Linger stays on. An installer
+that turned it on says so; before `loginctl disable-linger`, check that none of
+your other user units needs it.
 
 ## Check a host
 

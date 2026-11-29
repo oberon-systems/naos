@@ -386,15 +386,62 @@ confirm() {
     case "$answer" in [yY]*) ;; *) fail "nothing removed" ;; esac
 }
 
+# The runner keeps its VMs in its user's home in both layouts, unless runner.env names a directory.
+runs_path() {
+    runs_dir="$(setting NAOS_AGENT_VM_DIR)"
+    if [ -z "$runs_dir" ] && [ "$layout" = system ]; then
+        owner="$(sed -n 's/^User=//p' "$unit_dir/$unit_name" 2>/dev/null || true)"
+        home="$(getent passwd "${owner:-$(id -un)}" | cut -d: -f6)"
+        runs_dir="${home:-$HOME}/.local/state/naos/runs"
+    elif [ -z "$runs_dir" ]; then
+        runs_dir="${XDG_STATE_HOME:-$HOME/.local/state}/naos/runs"
+    fi
+    case "$runs_dir" in
+    /*) ;;
+    *) fail "NAOS_AGENT_VM_DIR in $env_file is not an absolute path: $runs_dir" ;;
+    esac
+}
+
+# Counts the VMs whose changes were neither merged nor found empty.
+unmerged() {
+    count=0
+    for vm in "$runs_dir"/vm_* "$runs_dir"/archive/vm_*; do
+        if [ ! -f "$vm/upper.img" ] || [ -f "$vm/merge/result.json" ]; then continue; fi
+        [ "$(cat "$vm/diff.json" 2>/dev/null)" = '{"entries":[]}' ] || count=$((count + 1))
+    done
+    echo "$count"
+}
+
+# Only what the runner creates goes: a directory set by hand can hold other files.
+remove_runs() {
+    [ -d "$runs_dir" ] || return 0
+    rm -rf "$runs_dir"/vm_* "$runs_dir/archive" "$runs_dir/images" 2>/dev/null ||
+        as_root rm -rf "$runs_dir"/vm_* "$runs_dir/archive" "$runs_dir/images"
+    rmdir "$runs_dir" 2>/dev/null || say "$runs_dir is not empty or cannot be removed, so it stays"
+    case "$runs_dir" in */naos/runs) rmdir "${runs_dir%/*}" 2>/dev/null || true ;; esac
+}
+
 # The state can hold files of the Runs' user namespaces, which only root removes.
 uninstall() {
     detect_layout
     [ -n "$layout" ] || { say "no runner is installed" && return 0; }
     paths
+    runs_path
+    pending="$(unmerged)"
+    [ "$pending" = 0 ] ||
+        echo "WARNING: $pending VM(s) in $runs_dir may hold changes that were not merged; they are removed too" >&2
     confirm "This removes the naos runner: $unit_name, $link, the binaries in $bin_dir,
-the settings and the enrollment token in $conf_dir and the state in $state_dir."
+the settings and the enrollment token in $conf_dir, the state in $state_dir and
+the Run data in $runs_dir: VM disks and logs, images, and archive/ with
+the agent's changes and the merge backups of host files."
     if [ -f "$unit_dir/$unit_name" ]; then
         systemctl_unit disable --now "$unit_name" >/dev/null 2>&1 || true
+    fi
+    # Without systemd the VMs outlive the runner.
+    if pgrep -f "(qemu|virtiofsd).*$runs_dir/vm_" >/dev/null 2>&1; then
+        fail "VMs still run from $runs_dir; stop the runner and its VMs, then run uninstall again"
+    fi
+    if [ -f "$unit_dir/$unit_name" ]; then
         put rm -f "$unit_dir/$unit_name"
         systemctl_unit daemon-reload
     fi
@@ -403,6 +450,7 @@ the settings and the enrollment token in $conf_dir and the state in $state_dir."
     [ ! -f "$conf_dir/linger-enabled" ] || enabled_linger=yes
     put rm -rf "$bin_dir" "$env_file" "$conf_dir/enrollment" "$conf_dir/linger-enabled"
     put rm -rf "$state_dir" 2>/dev/null || as_root rm -rf "$state_dir"
+    remove_runs
     if [ "$layout" = system ]; then
         as_root rm -rf "$conf_dir" /opt/naos/runner-bin
         as_root rmdir "${conf_dir%/*}" 2>/dev/null || true
