@@ -1,3 +1,22 @@
+## image-0.5.1 (2026-11-29)
+
+### Bug Fixes
+
+- **release**: isolate the stack's database and cache and pin what the installers build
+- **scripts**: count guest devices and tell the runner's vsock listener by pid
+
+### Build
+
+- **image**: Bump @anthropic-ai/claude-code
+- **packer**: QEMU plugin 1.1.8
+- **image**: Bump the agents group
+- **image**: Alpine 3.24.4
+- **image**: Bump the agents group across 1 directory with 2 updates
+- **packer**: install the agent clis without npm install scripts
+- **packer**: check the base image's sha256 in the agents build
+- **image**: Bump the agents group across 1 directory with 2 updates
+- **image**: pin the agent CLIs by lockfile and check goose by sha256
+
 ## image-0.5.0 (2026-10-12)
 
 ### Features
