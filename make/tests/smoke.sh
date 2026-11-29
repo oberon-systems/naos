@@ -229,7 +229,7 @@ model_calls() {
 # Both dialects answer through the gateway, a foreign model and a spent budget do not, and no key
 # the runner set ever reaches the guest, a log or the audit.
 check_models() {
-    grep -q 'MODEL-ENV http://127.0.0.1:4000/v1 http://127.0.0.1:4000' "$TEMP_DIR/console.log" ||
+    grep -q 'MODEL-ENV http://127.0.0.1:4000/v1 http://127.0.0.1:4000 http://127.0.0.1:4000' "$TEMP_DIR/console.log" ||
         fail "the guest environment does not point at the model gateway"
     grep -q 'echo-<redacted>' "$TEMP_DIR/console.log" || fail "the echoed key was not redacted"
     for call in "alpha allow none" "beta allow none" "unknown deny denied" "alpha deny budget"; do
@@ -1715,7 +1715,7 @@ guest \
     '{"jsonrpc":"2.0","id":11,"method":"ping"}' \
     "JSON" \
     "{ cat /tmp/rpc; sleep 20; } | naos-mcp" \
-    'echo "MODEL-ENV $OPENAI_BASE_URL $ANTHROPIC_BASE_URL"' \
+    'echo "MODEL-ENV $OPENAI_BASE_URL $ANTHROPIC_BASE_URL $ANTHROPIC_HOST"' \
     "cat > /tmp/chat <<'JSON'" \
     '{"model":"alpha-mini","messages":[{"role":"user","content":"hi"}]}' \
     "JSON" \
