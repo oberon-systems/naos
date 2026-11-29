@@ -3,7 +3,7 @@
   "private": true,
   "description": "The agent CLIs install.sh puts in the image with npm ci; dependabot keeps it current.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.322",
+    "@anthropic-ai/claude-code": "2.1.325",
     "@google/gemini-cli": "0.68.0"
   }
 }
