@@ -39,6 +39,8 @@ behind it answer 401.
 | `NAOS_OPERATOR_TOKEN_SHA256` | unset | SHA-256 of the operator token, which only logs in |
 | `NAOS_MASTER_KEYS` | `{}` | Keys operator credentials derive from, by id, as JSON |
 | `NAOS_MASTER_KID` | unset | The key that issues new credentials |
+| `NAOS_SECRET_KEYS` | `{}` | Keys that encrypt the stored secrets, by id, as JSON |
+| `NAOS_SECRET_KID` | unset | The key that encrypts new values; unset refuses to store a secret |
 | `NAOS_CACHE_URL` | unset | Redis URL for used nonces; unset keeps them in the process |
 | `NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256` | unset | SHA-256 of the enrollment token |
 | `NAOS_LEASE_TTL_SECONDS` | `60` | Lease extension per heartbeat, 5 to 3600 |

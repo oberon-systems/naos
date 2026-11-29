@@ -43,7 +43,9 @@ A secret value is write-only. The operator types it once, and no API
 response, error or audit event carries it afterwards. A rotation reaches the
 next issue to a runner; a Run already holding the old value keeps it until its
 credential TTL ends. A secret cannot be deleted while a policy names it or an
-open Run holds it.
+open Run holds it. The database holds secrets only encrypted, under a key
+kept outside it ([03](03-api-design.md#encryption)). That protects a copy of
+the database alone, not a host whose `.env` is read as well.
 
 An agent gets a secret only by asking the MCP broker for it, and only one an
 `mcp` policy grants by its exact name ([08](08-mcp-gate.md#secrets)). The

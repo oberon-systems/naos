@@ -12,6 +12,7 @@ from naos_api.app import create_app
 from naos_api.db import get_session
 from naos_api.models import Secret
 from naos_api.no_nul import NoNul
+from naos_api.sealing import keyring
 from naos_api.settings import Settings
 
 
@@ -26,9 +27,10 @@ def test_session_dependency_uses_app_engine(settings: Settings) -> None:
 
 
 def test_a_failed_statement_carries_no_bound_value(session: Session) -> None:
-    session.add(Secret(id="sec_" + "a" * 32, name="alpha", value="first", expires_at=None))
+    sealed = keyring().seal("sec_a", "secret-alpha-value")
+    session.add(Secret(id="sec_" + "a" * 32, name="alpha", value=sealed, expires_at=None))
     session.commit()
-    session.add(Secret(id="sec_" + "b" * 32, name="alpha", value="secret-beta-value"))
+    session.add(Secret(id="sec_" + "b" * 32, name="alpha", value=sealed))
 
     try:
         session.commit()
@@ -38,7 +40,7 @@ def test_a_failed_statement_carries_no_bound_value(session: Session) -> None:
         pytest.fail("a second secret named alpha was stored")
 
     assert "INSERT" in failed
-    assert "secret-beta-value" not in failed
+    assert sealed not in failed
 
 
 def test_an_internal_error_answers_an_id_the_log_holds(

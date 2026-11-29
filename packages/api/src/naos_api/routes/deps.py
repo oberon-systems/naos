@@ -24,6 +24,7 @@ from naos_api.errors import (
     ProfileConflictError,
     SecretBusyError,
     SecretConflictError,
+    SecretKeyError,
     ServerConflictError,
 )
 from naos_api.settings import get_settings
@@ -67,6 +68,7 @@ _ERROR_STATUS: dict[type[Exception], int] = {
     ImageBusyError: 409,
     ImageConflictError: 409,
     SecretConflictError: 409,
+    SecretKeyError: 503,
     SecretBusyError: 409,
     ServerConflictError: 409,
     ProfileConflictError: 409,

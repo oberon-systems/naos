@@ -38,6 +38,10 @@ class SecretConflictError(DomainError):
     """A secret with this name already exists."""
 
 
+class SecretKeyError(DomainError):
+    """No key is configured to encrypt a secret with."""
+
+
 class SecretBusyError(DomainError):
     """The secret cannot be deleted while something names or holds it."""
 

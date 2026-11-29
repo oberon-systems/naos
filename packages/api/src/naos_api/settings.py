@@ -10,7 +10,7 @@ Kid = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="NAOS_")
+    model_config = SettingsConfigDict(env_prefix="NAOS_", hide_input_in_errors=True)
 
     database_url: str
     database_auto_migrate: bool = False
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # Keys that sign operator credentials, by id; the one named by master_kid issues new ones.
     master_keys: dict[Kid, MasterKey] = {}
     master_kid: Kid | None = None
+    # Keys that encrypt the stored secrets, by id; the one named by secret_kid encrypts new ones.
+    secret_keys: dict[Kid, MasterKey] = {}
+    secret_kid: Kid | None = None
     cache_url: str | None = None
     lease_ttl_seconds: Annotated[int, Field(ge=5, le=3600)] = 60
     runner_token_ttl_seconds: Annotated[int, Field(ge=60, le=604800)] = 86400

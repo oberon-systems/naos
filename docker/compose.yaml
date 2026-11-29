@@ -41,6 +41,8 @@ services:
       NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256: ${NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256:?sha256 of the runner enrollment token}
       NAOS_MASTER_KEYS: '${NAOS_MASTER_KEYS:?the keys that sign operator credentials}'
       NAOS_MASTER_KID: ${NAOS_MASTER_KID:?the master key that issues credentials}
+      NAOS_SECRET_KEYS: '${NAOS_SECRET_KEYS:?the keys that encrypt the stored secrets}'
+      NAOS_SECRET_KID: ${NAOS_SECRET_KID:?the key that encrypts new secrets}
       NAOS_CACHE_URL: ${NAOS_CACHE_URL:-redis://cache:6379/0}
       # Host paths as the runner sees them; the api only validates the strings.
       NAOS_ALLOWED_MOUNT_ROOTS: '${NAOS_ALLOWED_MOUNT_ROOTS:-[]}'

@@ -27,6 +27,7 @@ ENROLLMENT_TOKEN = "enroll-alpha-" + "0" * 32
 LEASE_TTL = 60
 TOKEN_TTL = 3600
 EXTERNAL_DATABASE_URL = os.environ.get("NAOS_TEST_DATABASE_URL")
+SECRET_KEYS = {"k1": "c" * 64}
 
 Configure = Callable[..., Settings]
 
@@ -64,6 +65,8 @@ def settings(tmp_path: Path, configure: Configure) -> Settings:
         runner_enrollment_token_sha256=hashlib.sha256(ENROLLMENT_TOKEN.encode()).hexdigest(),
         lease_ttl_seconds=LEASE_TTL,
         runner_token_ttl_seconds=TOKEN_TTL,
+        secret_keys=SECRET_KEYS,
+        secret_kid=next(iter(SECRET_KEYS)),
     )
     if EXTERNAL_DATABASE_URL:
         external = Database(EXTERNAL_DATABASE_URL)

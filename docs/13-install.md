@@ -101,14 +101,24 @@ To update, run the same install command again: the installer updates what is
 installed to the new release. It finds the layout and the settings of what is
 installed and asks nothing it already knows. The stack keeps `.env`, the tokens and the
 database, saves the old `compose.yaml` as `compose.yaml.prev`, pulls the new
-images, migrates the database, restarts the unit and registers the new VM
-image. The runner installs the new binary next to the old ones, moves the
+images, stops the api and the web UI, saves the database to `backups/` next to
+`.env`, migrates it, restarts the unit and registers the new VM image. If the
+backup or the migration fails, the previous version is started again. The
+installer does not remove old backups, and it refuses to upgrade a stack whose
+database is elsewhere (`NAOS_DB_HOST`). The runner installs the new binary next to the old ones, moves the
 `runner` link and restarts its unit; pointing the link back is the rollback.
 
 ```bash
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh
 ```
+
+Secrets are encrypted with the key in `NAOS_SECRET_KEYS`, which the installer
+adds to `.env` once and never replaces. Keep a copy of it apart from the
+backups: without it the stored secrets are lost. The first upgrade to a release
+that encrypts secrets leaves a backup that holds them as plain text, and the
+installer names the file. Check the stack, delete that file, then rotate every
+secret.
 
 Arguments reach a piped script only after `sh -s --`; `sh uninstall` or
 `sh doctor` makes `sh` look for a file of that name.
@@ -127,7 +137,7 @@ curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/insta
 | Installer | Removed |
 |---|---|
 | `install-runner.sh` | the unit, the `runner` link, the binaries, `runner.env`, the enrollment token, the state, the Run data |
-| `install-stack.sh` | the unit, the containers, volumes and images, `compose.yaml`, `.env`, the tokens, the database |
+| `install-stack.sh` | the unit, the containers, volumes and images, `compose.yaml`, `.env`, the tokens, the database and its backups |
 
 The Run data is `vm_*`, `images/` and `archive/` in `NAOS_AGENT_VM_DIR`, by
 default `~/.local/state/naos/runs` in both layouts; other files there stay.

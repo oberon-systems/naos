@@ -384,8 +384,49 @@ write_env() {
     say "wrote $env_file and the tokens in $secrets"
 }
 
+# Without its key a stored secret is lost, so a key is made once and never replaced. The random
+# id tells it from any other; shell builtins write it, so it never sits on a command line.
+store_secret_key() {
+    [ -z "$(setting NAOS_SECRET_KEYS)" ] || return 0
+    kid="k$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+    rm -f "$env_file.new"
+    (umask 077 && {
+        sed -E '/^NAOS_SECRET_(KEYS|KID)=/d' "$env_file" &&
+            printf '\nNAOS_SECRET_KEYS={"%s":"%s"}\nNAOS_SECRET_KID=%s\n' "$kid" "$(master_key)" "$kid"
+    } >"$env_file.new") || fail "cannot write the secret key to $env_file"
+    mv "$env_file.new" "$env_file"
+    say "added the key that encrypts the stored secrets to $env_file"
+}
+
 compose() {
     (cd "$dir" && docker compose "$@")
+}
+
+backup_database() {
+    install -d -m 0700 "$dir/backups" || return 1
+    backup="$dir/backups/naos-$(date -u +%Y%m%dT%H%M%SZ).sql"
+    # shellcheck disable=SC2016  # the container expands its own variables
+    if (umask 077 && compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$backup.part") &&
+        tail -n 10 "$backup.part" | grep -q 'PostgreSQL database dump complete'; then
+        mv "$backup.part" "$backup"
+        say "saved the database to $backup"
+        return 0
+    fi
+    rm -f "$backup.part"
+    say "could not back up the database"
+    return 1
+}
+
+# The old api must not read or write values the migration changed, so it stops first.
+upgrade_database() {
+    if compose stop web api && compose up -d --wait db && backup_database &&
+        compose run --rm api naos-api migrate; then
+        return 0
+    fi
+    say "starting the previous version again"
+    cp "$dir/compose.yaml.prev" "$dir/compose.yaml"
+    compose up -d --wait || say "it did not start, see: cd $dir && docker compose logs"
+    fail "the upgrade stopped before the new version started"
 }
 
 linger_on() {
@@ -495,7 +536,7 @@ uninstall() {
     enabled_linger=
     [ ! -f "$dir/linger-enabled" ] || enabled_linger=yes
     confirm "This removes the naos stack: its containers, volumes and images, $unit_name,
-$dir with .env and the tokens, and the database in $db."
+$dir with .env, the tokens and the database backups, and the database in $db."
     if [ -f "$unit_dir/$unit_name" ]; then
         systemctl_unit disable --now "$unit_name" >/dev/null 2>&1 || true
         put rm -f "$unit_dir/$unit_name"
@@ -511,7 +552,7 @@ $dir with .env and the tokens, and the database in $db."
     fi
     put rm -rf "$db" 2>/dev/null || as_root rm -rf "$db"
     put rm -rf "$dir/compose.yaml" "$dir/compose.yaml.prev" "$dir/.env" "$dir/.env.example" "$dir/secrets" \
-        "$dir/linger-enabled"
+        "$dir/linger-enabled" "$dir/backups"
     put rmdir "$dir" 2>/dev/null || true
     [ "$layout" = system ] || rmdir "${dir%/*}" "${db%/*}" 2>/dev/null || true
     say "removed the stack"
@@ -545,6 +586,10 @@ other="$xdg_dir"
 [ ! -f "$other/compose.yaml" ] || fail "a stack is already installed in $other; uninstall it first"
 upgrade=
 [ ! -f "$env_file" ] || upgrade=yes
+case "$(setting NAOS_DB_HOST)" in
+'' | db) ;;
+*) [ -z "$upgrade" ] || fail "the database is not the stack's own, so it cannot be backed up here; upgrade by hand: docker/README.md" ;;
+esac
 bind="${bind:-$(setting NAOS_BIND)}"
 api_port="${api_port:-$(setting NAOS_API_PORT)}"
 web_port="${web_port:-$(setting NAOS_WEB_PORT)}"
@@ -591,9 +636,10 @@ fetch
 write_env
 store_mount_roots
 store_allowed_hosts
+store_secret_key
 compose pull --quiet
 if [ -n "$upgrade" ]; then
-    compose run --rm api naos-api migrate
+    upgrade_database
 fi
 [ "$systemd" != yes ] || install_unit
 start
@@ -627,6 +673,12 @@ Install a runner on this host with:
   curl -fsSL https://github.com/$repo/releases/download/$stamped_release/install-runner.sh | sh -s -- \\
     --api-url $api --enrollment-token-file $dir/secrets/enrollment
 EOF
+
+say "keep a copy of NAOS_SECRET_KEYS from $env_file apart from the database: without it the stored secrets are lost"
+# The version before kept secrets as plain text, and so does the backup of its database.
+if [ -n "$upgrade" ] && ! grep -q NAOS_SECRET_KEYS "$dir/compose.yaml.prev"; then
+    echo "WARNING: $backup holds every secret as plain text: check the stack, delete the file, then rotate every secret" >&2
+fi
 
 if [ "$roots_json" = "[]" ]; then
     cat >&2 <<EOF

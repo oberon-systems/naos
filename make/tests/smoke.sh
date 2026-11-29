@@ -248,6 +248,14 @@ check_models() {
     done
 }
 
+# The file is searched as bytes, so pages the database freed count too.
+check_sealed() {
+    grep -qa 'v1\.s1\.' "$TEMP_DIR/naos.db" || fail "the database holds no encrypted secret"
+    for value in "$openai_key" "$anthropic_key" "$secret_key"; do
+        ! grep -qaF -- "$value" "$TEMP_DIR"/naos.db* || fail "a secret or its key is in the database"
+    done
+}
+
 model_card() {
     curl -fsS "$web/runs/$run" >"$TEMP_DIR/run-model.html"
     for text in "$model_policy" "of 10 · 100%" "token budget spent" "model outside the policy" "openai-key"; do
@@ -1371,6 +1379,7 @@ operator="$(token)"
 token >"$TEMP_DIR/enrollment"
 chmod 600 "$TEMP_DIR/enrollment"
 master_key="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+secret_key="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$operator" >"$TEMP_DIR/operator"
 chmod 600 "$TEMP_DIR/operator"
 touch "$TEMP_DIR/api.log" "$TEMP_DIR/web.log" "$TEMP_DIR/agent.log" "$TEMP_DIR/console.log"
@@ -1401,6 +1410,8 @@ echo "starting api..."
 NAOS_OPERATOR_TOKEN_SHA256="$(printf '%s' "$operator" | sha256sum | cut -d' ' -f1)" \
 NAOS_MASTER_KEYS="{\"s1\": \"$master_key\"}" \
 NAOS_MASTER_KID=s1 \
+NAOS_SECRET_KEYS="{\"s1\": \"$secret_key\"}" \
+NAOS_SECRET_KID=s1 \
 NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256="$(sha256sum "$TEMP_DIR/enrollment" | cut -d' ' -f1)" \
 NAOS_DATABASE_URL="sqlite:///$TEMP_DIR/naos.db" \
 NAOS_DATABASE_AUTO_MIGRATE=true \
@@ -1750,6 +1761,7 @@ guest \
     "echo NAOS-SMOKE-DONE"
 check_gates
 check_models
+check_sealed
 check_model_card
 echo "giving the started run its stored mcp policy back through the web: the server is gone..."
 web_change_mcp "source=stored&policy_id=$mcp_policy" "stored policy"

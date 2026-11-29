@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,7 +14,10 @@ from naos_api.errors import NotFoundError, SecretBusyError, SecretConflictError
 from naos_api.lifecycle import CREDENTIAL_BOUND, RunStatus
 from naos_api.mcp import granted_secrets
 from naos_api.models import AuditEvent, McpServer, Policy, Run, Secret, SecretMeta
+from naos_api.sealing import UnsealError, keyring
 from naos_api.spec import PolicyKind
+
+log = logging.getLogger(__name__)
 
 SecretName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
 SecretValue = Annotated[
@@ -74,7 +78,9 @@ def _find(session: Session, name: str) -> Secret | None:
 def create_secret(session: Session, name: str, value: str, expires_at: int | None) -> Secret:
     if _find(session, name) is not None:
         raise SecretConflictError(f"secret {name} already exists")
-    secret = Secret(id=f"sec_{uuid4().hex}", name=name, value=value, expires_at=expires_at)
+    owner = f"sec_{uuid4().hex}"
+    sealed = keyring().seal(owner, value)
+    secret = Secret(id=owner, name=name, value=sealed, expires_at=expires_at)
     session.add(secret)
     audit.record(session, "secret_created", actor="operator", name=name)
     try:
@@ -215,7 +221,7 @@ def detail_secret(session: Session, name: str, now: int) -> SecretDetail:
 
 def rotate_secret(session: Session, name: str, value: str, now: int) -> Secret:
     secret = get_secret(session, name)
-    secret.value = value
+    secret.value = keyring().seal(secret.id, value)
     secret.rotated_at = now
     session.add(secret)
     audit.record(session, "secret_rotated", actor="operator", name=name)
@@ -285,9 +291,16 @@ def issue_credentials(
 ) -> dict[str, IssuedCredential]:
     if not names:
         return {}
-    found = session.exec(select(Secret).where(col(Secret.name).in_(names))).all()
-    return {
-        secret.name: IssuedCredential(secret.value, min(now + ttl, secret.expires_at or now + ttl))
-        for secret in found
-        if secret.expires_at is None or secret.expires_at > now
-    }
+    ring, issued = keyring(), {}
+    for secret in session.exec(select(Secret).where(col(Secret.name).in_(names))).all():
+        if secret.expires_at is not None and secret.expires_at <= now:
+            continue
+        # One value that does not open must not keep the others from their Runs.
+        try:
+            value = ring.open(secret.id, secret.value)
+        except UnsealError as err:
+            log.error("secret %s is not issued: %s", secret.name, err)
+            continue
+        expires_at = min(now + ttl, secret.expires_at or now + ttl)
+        issued[secret.name] = IssuedCredential(value, expires_at)
+    return issued

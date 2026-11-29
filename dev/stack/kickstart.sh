@@ -71,6 +71,14 @@ fill_key() {
     echo "set $key=$value in $env_file"
 }
 
+# Unlike fill_key it never prints what it adds, and a key that is there is never replaced.
+fill_secret_key() {
+    if grep -q '^NAOS_SECRET_KEYS=.' "$env_file"; then return; fi
+    sed -i -e "/^NAOS_SECRET_KEYS=/d" -e "/^NAOS_SECRET_KID=/d" "$env_file"
+    printf 'NAOS_SECRET_KEYS={"k1":"%s"}\nNAOS_SECRET_KID=k1\n' "$(master_key)" >>"$env_file"
+    echo "added NAOS_SECRET_KEYS to $env_file"
+}
+
 # Postgres keeps the password of its first start, so a generated one and a
 # cluster from an older .env never match.
 write_env() {
@@ -80,6 +88,7 @@ write_env() {
         fill_key NAOS_WEB_OPERATOR_TOKEN_FILE "$LOCAL/operator"
         fill_key NAOS_API_IMAGE "$api_image"
         fill_key NAOS_WEB_IMAGE "$web_image"
+        fill_secret_key
         return
     fi
     if docker volume inspect naos_db >/dev/null 2>&1; then
@@ -95,6 +104,7 @@ write_env() {
         "$env_file.example" >"$env_file"
     sed -i -e "/^NAOS_MASTER_KEYS=/d" -e "/^NAOS_MASTER_KID=/d" "$env_file"
     printf 'NAOS_MASTER_KEYS={"k1":"%s"}\nNAOS_MASTER_KID=k1\n' "$(master_key)" >>"$env_file"
+    fill_secret_key
     chmod 600 "$env_file"
     echo "wrote $env_file"
 }

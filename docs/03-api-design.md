@@ -33,6 +33,8 @@ process. List values are JSON. Every route depends only on the values it uses.
 | `NAOS_OPERATOR_TOKEN_SHA256` | unset | SHA-256 of the operator token, which only logs in; unset closes every operator route |
 | `NAOS_MASTER_KEYS` | `{}` | JSON object of key id to 64 hex characters; the keys operator credentials derive from |
 | `NAOS_MASTER_KID` | unset | The key that issues new credentials; unset answers 503 to a login |
+| `NAOS_SECRET_KEYS` | `{}` | JSON object of key id to 64 hex characters; the keys that encrypt the stored secrets ([Encryption](#encryption)). Use none of the master keys |
+| `NAOS_SECRET_KID` | unset | The key that encrypts new values; without it creating or rotating a secret answers 503 |
 | `NAOS_CACHE_URL` | unset | Redis URL where used nonces are kept; unset keeps them in the process |
 | `NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256` | unset | SHA-256 of the enrollment token; unset closes registration |
 | `NAOS_RUNNER_TOKEN_TTL_SECONDS` | `86400` | Runner token lifetime, 60 to 604800 |
@@ -613,7 +615,7 @@ agent never lists or receives it.
 
 A secret is a value a registry server or a model policy names as its
 credential, or an `mcp` policy grants to the agent
-([08](08-mcp-gate.md#secrets)), always by `name`. The API stores it as given, without encryption for now, and never
+([08](08-mcp-gate.md#secrets)), always by `name`. The API stores it encrypted ([Encryption](#encryption)) and never
 returns its value: no response, error or audit event carries it.
 
 - `POST /api/v1/secrets` takes `name`, `value` and an optional `expires_at`
@@ -647,6 +649,38 @@ Each secret carries these fields beside `id`, `name`, `expires_at`,
 `GET /api/v1/audit?secret=<name>` returns the secret's own events, the
 `secret_read` events of the runners and the `credentials_issued` events that
 name it.
+
+### Encryption
+
+`secrets.value` always holds encrypted text, never the value itself:
+
+```text
+v1.<key id>.<base64url of nonce, ciphertext and tag>
+```
+
+- The cipher is AES-256-GCM with a random nonce. The format version, the key
+  id and the id of the secret are bound in, so text moved to another secret
+  or changed in any way does not open.
+- The model refuses to store text that is not in this form, and nothing reads
+  a value as plain text. A value that does not open is not issued: the log
+  names the secret and the reason, and the other secrets still reach their
+  Runs. To recover it, put its key back or rotate the secret.
+- A value is opened only to be issued to a runner.
+- To change the key, add a new one to `NAOS_SECRET_KEYS`, name it in
+  `NAOS_SECRET_KID` and restart the API. Rotate every secret, then remove the
+  old key. A rotation always uses the key `NAOS_SECRET_KID` names.
+- Keep a copy of the keys apart from the database backups. Without its key a
+  value is lost. Whoever holds both the database and the keys can read every
+  secret.
+
+Revision `0004` encrypts the values older releases stored as plain text, in
+one transaction. When there are secrets and no key it stops and changes
+nothing. Its downgrade stores plain text again. No API may run during
+either: an older one takes encrypted text for a value.
+
+Plain text from before the migration can stay in older backups, and in the
+database's freed space and write-ahead log. Rotate every secret after the
+migration.
 
 ## Images
 

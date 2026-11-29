@@ -31,8 +31,8 @@ The same command with `web` in place of `api` writes the web image's lock.
 ## Configure
 
 Copy the example and fill it in. Every variable is documented in the file
-itself; `NAOS_DB_PASSWORD` and the two token hashes have no default and compose
-refuses to start without them.
+itself; `NAOS_DB_PASSWORD`, the two token hashes, `NAOS_MASTER_KEYS` and
+`NAOS_SECRET_KEYS` have no default and compose refuses to start without them.
 
 ```bash
 cd docker
@@ -163,11 +163,15 @@ There is no operator route listing runners yet, and the web ui is still a shell
 that makes no api calls, so the audit trail is the place to look.
 
 Upgrading is a new tag, a migration and a restart. The api refuses to start
-on a database behind the schema of its image, so take a backup (below) and
-migrate before `up`:
+on a database behind the schema of its image, so back it up and migrate before
+`up`. Stop the api first: an older one must not read or write the database
+during or after a migration. Set every new variable of `.env.example` in
+`.env` before you start:
 
 ```bash
 docker compose pull
+docker compose stop web api
+(umask 077 && docker compose exec -T db pg_dump -U naos naos > naos.sql)
 docker compose run --rm api naos-api migrate
 docker compose up -d
 ```
@@ -176,13 +180,17 @@ A database the api built before migrations existed has tables but no
 revision. `migrate` checks that its tables match the first revision and stamps
 it there; when they differ it names them and changes nothing.
 
-The cluster is the only state the stack keeps: in the directory `NAOS_DB_DATA`
-names, or in the docker volume `naos_db` when it is empty, so it never sits in
-the checkout. Back it up with the database stopped, or with `pg_dump` while it
-runs:
+A backup from a release that did not encrypt secrets yet holds them as plain
+text: once the new version works, delete it and rotate every secret.
+
+The cluster and the keys in `.env` are the only state the stack keeps, and
+without `NAOS_SECRET_KEYS` the stored secrets are lost. The cluster is kept in
+the directory `NAOS_DB_DATA` names, or in the docker volume `naos_db` when it
+is empty, so it never sits in the checkout. Back it up with the database
+stopped, or with `pg_dump` while it runs:
 
 ```bash
-docker compose exec db pg_dump -U naos naos > naos.sql
+(umask 077 && docker compose exec -T db pg_dump -U naos naos > naos.sql)
 ```
 
 `docker compose down` keeps either. `down -v` removes the `naos_db` volume and

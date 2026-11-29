@@ -1,13 +1,34 @@
 from typing import Any
 
-from sqlmodel import JSON, BigInteger, Column, Field, LargeBinary, SQLModel, UniqueConstraint
+from sqlmodel import (
+    JSON,
+    AutoString,
+    BigInteger,
+    Column,
+    Field,
+    LargeBinary,
+    SQLModel,
+    UniqueConstraint,
+)
 
 from naos_api.clock import now_ts
 from naos_api.lifecycle import RunStatus
+from naos_api.sealing import is_sealed
 from naos_api.spec import PolicyKind
 
 # Every integer column is a 32-bit integer, so no input past this reaches one.
 MAX_INT = 2**31 - 1
+
+
+class Sealed(AutoString):
+    """Text that is always encrypted: anything else is refused before it reaches the database."""
+
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        if not is_sealed(value):
+            raise ValueError("a secret value must be sealed before it is stored")
+        return value
 
 
 class Policy(SQLModel, table=True):
@@ -139,7 +160,8 @@ class SecretMeta(SQLModel):
 class Secret(SecretMeta, table=True):
     __tablename__ = "secrets"
 
-    value: str
+    # Opened with naos_api.sealing, and only to be issued to a runner.
+    value: str = Field(sa_column=Column(Sealed(), nullable=False))
 
 
 class McpServer(SQLModel, table=True):

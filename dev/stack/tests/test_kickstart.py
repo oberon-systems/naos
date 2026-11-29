@@ -104,3 +104,36 @@ def test_a_release_without_its_checksum_stops_the_start(stand: Path) -> None:
     assert done.returncode != 0
     assert "is not listed in" in done.stderr
     assert not (stand / "fake/posted").exists()
+
+
+FILL = r"""
+eval "$(sed -n '/^master_key() {/,/^}/p; /^fill_secret_key() {/,/^}/p' "$1")"
+env_file="$2"
+fill_secret_key
+"""
+
+
+def _fill(env_file: Path) -> tuple[str, str]:
+    done = subprocess.run(  # noqa: S603
+        ["/bin/bash", "-euc", FILL, "fill", str(SCRIPT), str(env_file)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return env_file.read_text(), done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("empty", ["", "NAOS_SECRET_KEYS=\nNAOS_SECRET_KID=k1\n"])
+def test_the_secret_key_is_made_once_and_never_printed(tmp_path: Path, empty: str) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"NAOS_BIND=127.0.0.1\n{empty}NAOS_LAST=1\n")
+
+    filled, said = _fill(env_file)
+    settings = dict(line.split("=", 1) for line in filled.splitlines())
+    key = json.loads(settings["NAOS_SECRET_KEYS"])[settings["NAOS_SECRET_KID"]]
+
+    assert len(bytes.fromhex(key)) == 32
+    assert filled.count("NAOS_SECRET_") == 2
+    assert (settings["NAOS_BIND"], settings["NAOS_LAST"]) == ("127.0.0.1", "1")
+    assert key not in said and "NAOS_SECRET_KEYS" in said
+    assert _fill(env_file) == (filled, "")
