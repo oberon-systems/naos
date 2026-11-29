@@ -27,7 +27,7 @@
                 name="{{ name }}"
                 aria-label="{{ label }}">
             {% if value not in options %}<option value="{{ value }}"
-        selected>{{ value or "pick one" }}</option>{% endif %}
+                                                 selected>{{ value or "pick one" }}</option>{% endif %}
             {% for option in options %}
                 <option value="{{ option }}" {% if option == value %}selected{% endif %}>{{ option }}</option>
             {% endfor %}
@@ -88,7 +88,7 @@
                         name="{{ at }}name"
                         aria-label="Secret">
                     {% if item.name not in secrets %}<option value="{{ item.name }}"
-        selected>{{ item.name or "pick a secret" }}</option>{% endif %}
+                                                             selected>{{ item.name or "pick a secret" }}</option>{% endif %}
                     {% for name, note in secrets.items() %}
                         <option value="{{ name }}"
                                 {% if name == item.name %}selected{% endif %}>{{ name }} · {{ note }}</option>
