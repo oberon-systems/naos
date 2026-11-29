@@ -240,8 +240,17 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
   and a body past the input budget is 429 before it is read;
 - a changed policy applies from the next call, keeps the tokens spent and the
   rate window of an unchanged provider, and lets go of a removed key; a
+image download does the same for the one name `images.example.com`. The
   stream in flight ends under the policy it started with; a document the
   runner cannot read grants nothing.
+
+By default the smoke test downloads the released agents image. To test a
+change in `packer/`, build the image and name the file: the runner still
+downloads it, from the stub, and checks its digest.
+
+```bash
+NAOS_SMOKE_IMAGE=build/agents/naos-agents-0.0.0.qcow2 make smoke
+```
 
 `sync_swaps_a_changed_model_policy_and_lets_go_of_a_removed_key` in
 `packages/runner/src/libs/runtime/tests.rs` checks the same through a

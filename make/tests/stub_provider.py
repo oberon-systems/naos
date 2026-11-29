@@ -1,7 +1,8 @@
-"""A stub model provider for the smoke test: both dialects over https, with usage."""
+"""Stubs for the smoke test, over https: a model provider of both dialects and a local image."""
 
 import json
 import os
+import shutil
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,18 @@ class Provider(BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        image = os.environ.get("STUB_IMAGE")
+        if not image or self.path != f"/{os.path.basename(image)}":
+            self._send(404, b"{}")
+            return
+        with open(image, "rb") as source:
+            self.send_response(200)
+            self.send_header("content-type", "application/octet-stream")
+            self.send_header("content-length", str(os.fstat(source.fileno()).st_size))
+            self.end_headers()
+            shutil.copyfileobj(source, self.wfile, 1024 * 1024)
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length", "0"))

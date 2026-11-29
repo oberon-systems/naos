@@ -109,7 +109,7 @@ line here when it lands.
 | A guest fills the runner's disk through its serial ports | QEMU writes `ttyS0` to `console.log` and `ttyS1` to `boot.log` in the VM directory, on the disk every Run's overlay, upper disk and the image cache share | The agent kills a VM whose `console.log` passes 1 GiB or whose `boot.log` passes 1 MiB, checked once a second, and writes `run_failed` naming the log |
 | A Run spends past its token budget | Calls already in flight when the budget runs out still finish, and the budget lives in the runner's memory, so a restarted runner starts it afresh | Bounded by the calls in flight and by the Run's rate limit per provider |
 | A granted secret leaves naos's control | `secrets__get` hands the value to the agent, which may send it to the model provider, write it to its files and so the upper disk, or print it into the console log | Granted by exact name only, never by pattern; a per-rule budget; every read audited by name; issued with the credential TTL and only to the runner holding the Run. Registry and model provider credentials are never in the granted set |
-| A test build weakens the gateway | The `smoke-stubs` feature lets the gateway reach loopback and trust the CA in `NAOS_AGENT_SMOKE_CA_FILE` | Off by default and only built by `make smoke`; no release enables it |
+| A test build weakens the gateway | The `smoke-stubs` feature lets the gateway, and the image download for one name, reach loopback and trust the CA in `NAOS_AGENT_SMOKE_CA_FILE` | Off by default and only built by `make smoke`; no release enables it |
 
 ## Security acceptance
 

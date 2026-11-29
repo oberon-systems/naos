@@ -7,6 +7,8 @@ version="$(sed -n 's/^  version: //p' "$ROOT/packer/.cz.yaml")"
 repo="$(git -C "$ROOT" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
 release="https://github.com/$repo/releases/download/image-$version"
 image="naos-agents-$version.qcow2"
+# NAOS_SMOKE_IMAGE names a local agents image to test instead of the released one.
+local_image="${NAOS_SMOKE_IMAGE:+$(realpath -e -- "$NAOS_SMOKE_IMAGE")}"
 
 cleanup() {
     for group in "${agent:-}" "${server:-}" "${ui:-}"; do
@@ -1346,13 +1348,18 @@ mkdir "$TEMP_DIR/workspaces/alpha/dir"
 printf 'keep\n' >"$TEMP_DIR/workspaces/alpha/dir/keep.txt"
 printf 'gone\n' >"$TEMP_DIR/workspaces/alpha/dir/gone.txt"
 tree_before="$(workspace_tree)"
-echo "smoke test of $release/$image, working dir: $TEMP_DIR"
+echo "smoke test of ${local_image:-$release/$image}, working dir: $TEMP_DIR"
 if [ ! -r /dev/vhost-vsock ] || [ ! -w /dev/vhost-vsock ]; then
     echo "the model gateway needs /dev/vhost-vsock, see docs/host/vhost-vsock.md" >&2
     exit 1
 fi
 
-digest="$(curl -fsSL "$release/SHA256SUMS" | awk -v name="$image" '$2 == name { print "sha256:" $1 }')"
+if [ -n "$local_image" ]; then
+    image="$(basename "$local_image")"
+    digest="sha256:$(sha256sum "$local_image" | cut -d' ' -f1)"
+else
+    digest="$(curl -fsSL "$release/SHA256SUMS" | awk -v name="$image" '$2 == name { print "sha256:" $1 }')"
+fi
 if [ -z "$digest" ]; then
     echo "$image is not listed in $release/SHA256SUMS" >&2
     exit 1
@@ -1374,14 +1381,16 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=naos-smoke-ca \
     -keyout "$TEMP_DIR/ca.key" -out "$TEMP_DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=naos-smoke-stub \
     -keyout "$TEMP_DIR/stub.key" -out "$TEMP_DIR/stub.csr" 2>/dev/null
-printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com' \
+printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com,DNS:images.example.com' \
     'basicConstraints=CA:FALSE' 'extendedKeyUsage=serverAuth' >"$TEMP_DIR/stub.ext"
 openssl x509 -req -in "$TEMP_DIR/stub.csr" -CA "$TEMP_DIR/ca.crt" -CAkey "$TEMP_DIR/ca.key" \
     -CAcreateserial -days 1 -extfile "$TEMP_DIR/stub.ext" -out "$TEMP_DIR/stub.crt" 2>/dev/null
 openai_key="$(token)"
 anthropic_key="$(token)"
 stub_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$anthropic_key" \
+image_url="$release/$image"
+[ -z "$local_image" ] || image_url="https://images.example.com:$stub_port/$image"
+STUB_IMAGE="$local_image" STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$anthropic_key" \
     "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" "$stub_port" \
     "$TEMP_DIR/stub.crt" "$TEMP_DIR/stub.key" >"$TEMP_DIR/stub.log" 2>&1 &
 stub=$!
@@ -1515,7 +1524,7 @@ if any(set(row["data"]) - {"view"} for row in rows):
 
 echo "registering the image and creating a run..."
 acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
-{"id": "naos-agents", "version": "$version", "digest": "$digest", "url": "$release/$image"}
+{"id": "naos-agents", "version": "$version", "digest": "$digest", "url": "$image_url"}
 EOF
 network_policy="$(
     acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id

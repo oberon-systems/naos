@@ -65,6 +65,19 @@ impl Resolve for PublicOnly {
     }
 }
 
+/// A locally built image is still downloaded over https and verified; only this one name moves.
+#[cfg(feature = "smoke-stubs")]
+fn smoke_images(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder, AgentError> {
+    let Some(path) = std::env::var_os("NAOS_AGENT_SMOKE_CA_FILE") else {
+        return Ok(builder);
+    };
+    let roots = reqwest::Certificate::from_pem_bundle(&fs::read(path)?)
+        .map_err(|err| AgentError::Image(format!("smoke ca: {err}")))?;
+    Ok(builder
+        .resolve("images.example.com", SocketAddr::from(([127, 0, 0, 1], 0)))
+        .tls_certs_merge(roots))
+}
+
 /// An https URL whose host is a name or a public address; a name is checked when it resolves.
 pub(crate) fn reachable(url: &Url) -> bool {
     url.scheme() == "https"
@@ -103,11 +116,14 @@ impl HttpImages {
         } else {
             builder
         };
-        let client = builder
+        let builder = builder
             .redirect(policy)
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
-            .user_agent(concat!("naos-runner/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("naos-runner/", env!("CARGO_PKG_VERSION")));
+        #[cfg(feature = "smoke-stubs")]
+        let builder = smoke_images(builder)?;
+        let client = builder
             .build()
             .map_err(|err| AgentError::Transport(err.to_string()))?;
         Ok(Self {
