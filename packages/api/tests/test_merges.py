@@ -17,6 +17,7 @@ from naos_api.content_hub import Absent, ContentHub, Piece
 from naos_api.errors import ContentUnavailableError
 from naos_api.lifecycle import RunStatus
 from naos_api.models import AuditEvent
+from naos_api.routes import content as content_routes
 
 S = RunStatus
 LEASE_TTL = 60
@@ -444,3 +445,20 @@ def test_only_the_asked_runner_settles_an_ask_and_only_within_its_length() -> No
     assert first == Piece(size=3, data=b"abc")
     assert isinstance(second, ContentUnavailableError)
     assert len(ids) == 2 and all(ask_id > 2 for ask_id in ids)
+
+
+@pytest.mark.parametrize(
+    ("asked", "taken"),
+    [
+        ({"side": "agent", "offset": 0, "length": 64}, True),
+        ({"side": "agent", "offset": 2**63 - 1, "length": 64}, True),
+        ({"side": "agent", "offset": 2**63, "length": 64}, False),
+        ({"side": "agent", "offset": True, "length": 64}, False),
+        ({"side": "agent", "offset": 0, "length": True}, False),
+        ({"side": "agent", "offset": -1, "length": 64}, False),
+    ],
+)
+def test_a_range_takes_only_whole_numbers_the_runner_reads(
+    asked: dict[str, Any], taken: bool
+) -> None:
+    assert (content_routes._range(json.dumps(asked)) is not None) == taken

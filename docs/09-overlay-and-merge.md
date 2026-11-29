@@ -139,13 +139,15 @@ reached one component at a time with `O_NOFOLLOW`:
    deleted is moved into staging, and new entries land with
    `RENAME_NOREPLACE`.
 4. Commit: the journal records the report, the moved host entries are copied
-   to `merge/backup/` in the VM directory, and staging is removed.
+   to `merge/backup/` in the VM directory, and staging is removed. A FIFO is
+   made again with its mode; a socket or a device node holds nothing a copy
+   could keep, so it is left out of the backup and the runner logs it.
 
 Any failure during apply undoes the journal newest step first and reports
 the failed path as a conflict. A runner that stops mid-merge finds the
 journal on its next pass: it undoes an uncommitted one before trying again
-and finishes a committed one. Nothing on the host is ever deleted by a
-merge; it is moved into the backup.
+and finishes a committed one. Nothing on the host but a socket or a device
+node is ever deleted by a merge; the rest is moved into the backup.
 
 ## Conflicts
 

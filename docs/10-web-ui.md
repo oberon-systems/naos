@@ -40,7 +40,8 @@ Views:
 - filesystem diff, with the content of the picked file entry: the host and
   agent sides scrolled together, the lines that differ marked, a jump to the
   next difference and bytes that are not text shown as hex. Both sides are
-  read in ranges as the operator scrolls, with no size cap, and rendered as
+  read in ranges as the operator scrolls, up to the first 8 MiB of a side
+  (the page then says it shows only the first 8 MiB), and rendered as
   inert text: no markup, links or terminal escapes are interpreted and every
   byte is kept. A directory and a rejected entry have no content. Every guest
   path in the list and the reader shows a control, bidi or zero-width

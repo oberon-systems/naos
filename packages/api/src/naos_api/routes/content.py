@@ -18,6 +18,7 @@ from naos_api.runners import RunnerPrincipal
 
 SIDES = {"host": 0, "agent": 1}
 MAX_LENGTH = 256 * 1024
+MAX_OFFSET = 2**63 - 1
 ANSWER_SECONDS = 10.0
 # The runner's answer starts with the ask it answers and the side's whole size.
 ID_BYTES = 8
@@ -43,9 +44,11 @@ def _range(text: str | None) -> tuple[str, int, int] | None:
         side, offset, length = wanted["side"], wanted["offset"], wanted["length"]
     except (TypeError, ValueError, KeyError):
         return None
-    if side not in SIDES or not isinstance(offset, int) or not isinstance(length, int):
+    # A bool is an int to Python, and the runner reads the offset as a u64 it then drops.
+    numbers = (offset, length)
+    if side not in SIDES or not all(type(number) is int for number in numbers):
         return None
-    if offset < 0 or not 0 < length <= MAX_LENGTH:
+    if not 0 <= offset <= MAX_OFFSET or not 0 < length <= MAX_LENGTH:
         return None
     return side, offset, length
 

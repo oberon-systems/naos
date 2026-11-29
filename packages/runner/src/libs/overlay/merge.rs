@@ -4,13 +4,13 @@ use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{symlink, FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use nix::errno::Errno;
 use nix::fcntl::{openat, renameat2, AtFlags, OFlag, RenameFlags};
 use nix::sys::stat::{fstatat, mkdirat, Mode};
-use nix::unistd::{symlinkat, unlinkat, UnlinkatFlags};
+use nix::unistd::{mkfifo, symlinkat, unlinkat, UnlinkatFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -770,6 +770,12 @@ fn copy_tree(source: &Path, target: &Path) -> Result<(), AgentError> {
         }
     } else if kind.is_file() {
         fs::copy(source, target)?;
+    } else if kind.is_fifo() {
+        let mode = fs::symlink_metadata(source)?.permissions().mode() & 0o777;
+        mkfifo(target, Mode::from_bits_truncate(mode)).map_err(errno)?;
+    } else {
+        // A socket holds nothing to keep, and a device needs root to make again.
+        tracing::warn!(path = %source.display(), "a host socket or device is not backed up");
     }
     Ok(())
 }
@@ -818,4 +824,22 @@ fn dir_flags() -> OFlag {
 
 fn errno(err: Errno) -> AgentError {
     AgentError::Io(std::io::Error::from(err))
+}
+
+#[cfg(test)]
+mod backup {
+    use super::*;
+
+    #[test]
+    fn a_fifo_is_backed_up_as_a_fifo() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (source, target) = (dir.path().join("pipe"), dir.path().join("kept"));
+        mkfifo(&source, Mode::from_bits_truncate(0o640)).expect("mkfifo");
+
+        copy_tree(&source, &target).expect("copied");
+
+        let meta = fs::symlink_metadata(&target).expect("kept");
+        assert!(meta.file_type().is_fifo());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o640);
+    }
 }

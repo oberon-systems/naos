@@ -2,6 +2,8 @@
   "use strict";
 
   const CHUNK = 64 * 1024;
+  // Every chunk re-renders the side, so a page reads no more of a file than this.
+  const MAX_SHOWN = 8 * 1024 * 1024;
   const SIDES = ["host", "agent"];
   const ROW_BYTES = 16;
   const NEAR_END = 400;
@@ -207,7 +209,9 @@
     let hex = false;
     let starts = [];
 
-    const done = (side) => side.failed !== null || (side.size !== null && side.bytes.length >= side.size);
+    const capped = (side) => side.bytes.length >= MAX_SHOWN && (side.size === null || side.size > side.bytes.length);
+    const done = (side) =>
+      side.failed !== null || capped(side) || (side.size !== null && side.bytes.length >= side.size);
     const finished = () => SIDES.every((name) => done(sides[name]));
 
     const scheme = location.protocol === "https:" ? "wss" : "ws";
@@ -235,7 +239,7 @@
 
     // A side still being read ends at its last whole line, so no line is shown cut.
     function textOf(side) {
-      const end = done(side) ? side.bytes.length : side.bytes.lastIndexOf(10) + 1;
+      const end = done(side) && !capped(side) ? side.bytes.length : side.bytes.lastIndexOf(10) + 1;
       const text = decoder.decode(side.bytes.subarray(0, end));
       const split = text.split("\n");
       if (split[split.length - 1] === "") {
@@ -389,6 +393,9 @@
       if (failed.length) {
         state.hidden = false;
         state.textContent = failed.map((name) => `${name}: ${sides[name].failed}`).join(" \u00b7 ");
+      } else if (SIDES.some((name) => capped(sides[name]))) {
+        state.hidden = false;
+        state.textContent = `Showing the first ${size(MAX_SHOWN)} of a larger file.`;
       } else if (finished()) {
         state.hidden = true;
       } else {
