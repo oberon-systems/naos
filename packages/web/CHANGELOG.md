@@ -1,3 +1,35 @@
+## naos-web-0.3.0 (2026-11-29)
+
+### Features
+
+- **api**: sign operator requests with short-lived credentials
+
+### Bug Fixes
+
+- **merge**: back up a host FIFO, bound the content viewer and its ranges
+- **web**: answer a form error for nested MCP arguments and read only a decimal rule
+- **web**: render the ten API audit events the web registry lacked
+- **web**: spell out control, bidi and zero-width characters in guest paths
+- **web**: refuse to be shown in a frame
+- **web**: Ignore unknown sides in the content socket
+- **web**: bound browser input and refuse malformed forms
+- **web**: check ids before they reach api paths and download names
+- **web**: show api error ids instead of paths and library text
+- **web**: make the merge selection linear in the diff
+- **web**: refuse foreign hosts and cross-origin writes
+- **web**: version the static urls by their content
+
+### Refactor
+
+- **web**: take djLint's indentation in the MCP templates
+
+### Build
+
+- **ci**: pin the release's database, cache and BuildKit frontend by digest
+- **npm**: copy the updated packages into static/vendor
+- **npm**: Bump the npm group in /packages/web/vendor with 2 updates
+- **github-actions**: add dependabot and the pins workflow
+
 ## naos-web-0.2.0 (2026-10-15)
 
 ### Features
