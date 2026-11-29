@@ -1,1 +1,285 @@
 # Changelog
+
+## 1.0.0-rc0 (2026-11-29)
+
+### Features
+
+- **api, web**: sign operator requests with short-lived credentials
+- **runner**: install the runner of a release
+- **web**: show entry content in the changes tab
+- **api**: broker entry content to the runner
+- **runner**: read entry content for the api
+- **web**: show the mcp gate in the gates tab
+- **api**: group mcp calls by server, tool and minute
+- **web**: show the model gate in the gates tab
+- **api**: group model calls by model and minute
+- **web**: show policy names instead of ids
+- **web**: name policies and delete finished runs
+- **api**: delete finished runs
+- **runner**: serve the openai responses api
+- **web**: offer gemini and current models in the policy form
+- **runner**: serve a gemini provider in the openai format
+- **api**: accept gemini as a provider api
+- **image**: install goose as the default agent
+- **web**: delete a policy and pick credentials from secrets
+- **runner**: start goose and hand it the model
+- **api**: delete a policy and check model credentials
+- **web**: delete an image and mark required fields
+- **runner**: boot only the image the api handed over
+- **api**: delete an image no open run boots
+- **web**: show the shell gate in the gates tab
+- **api**: count what the shell gate decided for a run
+- **web**: manage mcp servers and the mcp policy of a run
+- **api**: show the runs and calls of an mcp server
+- **web**: show the network gate in the gates tab
+- **api**: count what the network gate decided for a run
+- **runner**: apply a changed model policy to a running vm
+- **api**: change the model policy of a started run
+- **runner**: apply a changed network policy to a running vm
+- **api**: change the network policy of a started run
+- **runner**: apply a changed shell policy to a running vm
+- **api**: change the shell policy of a started run
+- **web**: show policy changes in the audit
+- **runner**: swap the mcp policy of a running vm
+- **api**: change the policy of a started run
+- **web**: show the secrets granted to the agent
+- **runner**: serve granted secrets from the broker
+- **api**: grant secrets to the agent by rule
+- **web**: edit and show the mcp rules
+- **runner**: enforce the mcp rules in the broker
+- **api**: turn the mcp policy into rules
+- **api**: show the mcp entries a run holds
+- **web**: read mcp servers from the registry
+- **api**: add the mcp server registry
+- **web**: add the model policy screens
+- **api**: count the model calls of a run from the audit
+- **web**: add the secrets screens
+- **api**: let alembic own the database schema
+- **image**: pipe the model gateway to the runner and point agents at it
+- **runner**: serve each Run a model gateway on its naos.model port
+- **api**: resolve model policies and issue provider keys with the Run
+- **api**: list, rotate, re-date and delete secrets and show who uses them
+- **web**: merge a run from its Changes tab
+- **web**: read the collected diff of a run on its Changes tab
+- **web**: list policies and open each in a popup with its document, usage and a form
+- **api**: search policies and count the profiles and runs that use each
+- **web**: list the audit trail and open each event in a popup with its logs
+- **api**: state when events arrived, count refusals and summarize the trail
+- **web**: list profiles and open each in a tabbed popup with a form and delete
+- **api**: delete profiles and count the runs copied from each
+- **web**: list images and open each in a tabbed popup with a register dialog
+- **api**: state image facts and count the runs booting each image
+- **web**: list runners and open each in a tabbed popup
+- **runner**: report where the agent runs
+- **api**: revoke, drain and place runners for an operator
+- **web**: show a run's audit timeline in its logs tab
+- **api**: record where a run waits and which slot takes it
+- **api**: stamp each line of the console log with its time
+- **web**: type into a run from its terminal
+- **runner**: hold a console socket to the api and type into the guest
+- **api**: carry a live console between the runner and the terminals
+- **web**: ask in a popup before a stop or a rerun
+- **image**: follow the console size the runner sends
+- **runner**: apply the console size inside the guest
+- **api**: carry the console size a viewer asks for
+- **web**: watch a run from its terminal tab
+- **api**: broker a read-only console attach
+- **runner**: ship the console log to the api
+- **web**: inspect, stop and rerun a run from its overlay
+- **api**: show the profile and lease a run holds
+- **web**: start a run from the new run dialog
+- **api**: keep profiles and pin a run to a runner
+- **web**: open a runner from the runs page
+- **web**: the runs list over the api
+- **api**: read the runs and runners an operator screen shows
+- **api**: list the runners for an operator
+- **runner**: install the runner from the github releases
+- **web**: add the htmx shell and shared components
+- **runner**: spool audit events and post them to the api
+- **api**: record audit events and take the runner's own
+- **runner**: merge the decided diff and archive the agent's changes
+- **api**: store the collected diff and take merge decisions
+- **runner**: collect the workspace diff from the upper disk
+- **runner**: share the run workspace read-only through virtiofsd
+- **image**: mount the run workspace as a read-only share with an overlay
+- **api, runner**: proxy external mcp servers through the broker
+- **runner**: serve the run gates as mcp tools
+- **runner**: serve the guest mcp port with no tools
+- **image**: base, agent: added native embeded mcp into image
+- **api, runner**: add the per-Run shell gate
+- **api, runner**: add the per-Run network gate
+- **api, image, runner**: register image urls, agent downloads them itself
+- **runner**: add qemu runtime, image cache and console
+- **api**: add image catalog and fs image store
+- **api, runner**: add runner registration, leases and reconciliation
+- **api**: add run domain with lifecycle and policy snapshots
+- **api, runner**: add api and runner skeletons with fail-closed stubs
+
+### Bug Fixes
+
+- **image**: build the agents image on the host CPU
+- **image**: isolate the stack's database and cache and pin what the installers build
+- **api**: page the policy and MCP server lists
+- **api, runner, web**: back up a host FIFO, bound the content viewer and its ranges
+- **runner**: hold the runner to its own capacity, spec ceilings and answer sizes
+- **runner**: close the small leaks and bounds of the runner gateways
+- **runner**: keep image downloads public and stop a VM whose model port is taken
+- **api**: harden host rules, caching and redirects of the API
+- **runner**: bound every read of the upper disk during collection
+- **api**: end a credential renewal chain twelve hours after its token login
+- **api**: verify an operator signature over the raw path and query
+- **api**: refuse a NUL anywhere in a request as invalid
+- **api, web**: answer a form error for nested MCP arguments and read only a decimal rule
+- **web**: render the ten API audit events the web registry lacked
+- **web**: spell out control, bidi and zero-width characters in guest paths
+- **api**: end an open operator console with its credential
+- **api**: bound every console queue against empty frames and a runner that stops reading
+- **runner**: match an MCP prefix only up to a name boundary and never across a percent escape
+- **api**: send the sign command's token only to an https or loopback api
+- **runner**: refuse a console attach the audit spool cannot record
+- **runner**: pin the shell gate's git to a checked repository with no filter driver
+- **runner**: stop a VM whose console or boot log passes its cap
+- **runner**: cap the model gateway's guest connections and their read time
+- **runner**: hold the model budget against parallel and abandoned calls
+- **web**: refuse to be shown in a frame
+- **api, runner**: refuse an invalid runner event alone instead of its whole batch
+- **runner**: fence the VMs within one heartbeat of a lost lease
+- **runner**: mark every executable and agent instruction file sensitive
+- **web**: Ignore unknown sides in the content socket
+- **image**: count guest devices and tell the runner's vsock listener by pid
+- **api**: lock the policy row against a concurrent delete
+- **api**: store image sizes as bigint
+- **api**: document the string detail of a 422
+- **api**: bound integer inputs by their column range
+- **api**: limit request bodies and size-check mcp constraints first
+- **api**: bound the mcp gate's budget read
+- **runner**: refuse home mounts reached through a symlink
+- **web**: bound browser input and refuse malformed forms
+- **web**: check ids before they reach api paths and download names
+- **runner**: bound the values the runner takes from the api
+- **runner**: refuse a console attach that cannot be audited
+- **runner**: make an existing private dir private
+- **runner**: never merge group or world writable files
+- **runner**: reserve output tokens before a model request
+- **runner**: refuse dot segments after an mcp prefix
+- **runner**: charge mcp listings to the call budget
+- **runner**: drop kept mcp grants when a policy update is refused
+- **runner**: refuse ipv6 ranges that carry ipv4 addresses
+- **runner**: answer the guest gate failures with codes and ids
+- **web**: show api error ids instead of paths and library text
+- **api, runner**: send error codes and ids instead of error text
+- **api**: answer internal errors with an error id
+- **api**: answer request validation errors without their input
+- **runner**: fence as soon as the lease is lost mid-pass
+- **runner**: bound the work on the agent's diff
+- **web**: make the merge selection linear in the diff
+- **api**: settle a content ask only from the runner it went to
+- **runner**: mark more host-run files and new exec bits sensitive
+- **runner**: refuse symlink targets that climb back through a name
+- **api**: hold runners to a live lease
+- **api**: bound the console queues and frames
+- **api**: hide bound values in database errors
+- **api**: keep naos credentials out of mcp secret grants
+- **runner**: refuse a base image naming an external data file
+- **runner**: take only short string and integer mcp request ids
+- **runner**: pin only the address an ip allow rule names
+- **runner**: stop the git gate at its mount
+- **web**: refuse foreign hosts and cross-origin writes
+- **runner**: pin the network gate's DNS for every spelling of the host
+- **api**: type the gate queries for SQLAlchemy 2.1
+- **runner**: count rejected heartbeats without fetch_update
+- **web**: version the static urls by their content
+- **web**: require a name when saving an mcp policy
+- **api**: name policies in refusals
+- **web**: redraw run statuses live
+- **web**: require a model policy in the new run dialog
+- **api**: refuse an unknown api, not gemini, in the model test
+- **web**: keep device attribute answers out of the guest
+- **image**: grow the root filesystem to the image disk
+- **web**: fill the model policy form and mark an auto image
+- **api**: count model denials in the audit summary
+- **runner**: let go of what a run holds when it ends
+- **runner**: start a claimed run from a fresh read
+- **web**: count the secrets of a run from its own entries
+- **web**: show model gateway events in the logs and the audit trail
+- **image**: reach the model gateway over vsock
+- **runner**: serve the model gateway over vsock instead of a serial port
+- **web**: keep model policies off the policy pages until their screens exist
+- **web**: stretch the policy used-by cards and give their tables the board's columns
+- **web**: draw the audit as the board does and link run, runner and policy
+- **web**: keep the image digest in one piece around its line break
+- **api, web**: hand the keyboard to the terminal the operator acted on
+- **web**: follow the terminal by its scroll, as the boards have it
+- **api**: keep the text and not the screen
+- **web**: close an overlay back to its page
+- **web**: put the terminal toolbar the way the board has it
+- **api**: take an empty console report
+- **web**: center the page column
+- **web**: drop the size note no board shows
+- **web**: fit the terminal to the popup and the window
+- **web**: scroll the new run dialog instead of shrinking it
+- **web**: keep the shell when the nav is boosted
+- **web**: serve the web ui on 8000 and build the stack every run
+- **runner**: prepare the state directory at start
+- **api**: declare the transitions dependency
+- **image**: keep the upper disk in the format the runner reads
+- **runner**: pin every resolved address, not just the last
+- **runner**: verify that runs stay apart
+- **image**: fail the probe on any virtio device but disk and serial
+- **runner**: cap git output while reading and test every limit
+- **runner**: run filesystem walks off the async threads
+- **api, runner**: hand credentials to the first start and sync running vms
+- **runner**: renew the lease while reconcile runs
+
+### Refactor
+
+- **web**: take djLint's indentation in the MCP templates
+- **api, web**: drop the empty package
+- **api**: drop sqlalchemy imports again
+- **api**: drop the console logs nobody could read
+- **runner**: rename the crate and binary to naos-runner
+- **runner**: call the runs endpoints of the api
+- **api**: rename tasks to runs in the model, routes and audit events
+- **runner**: use tasks endpoints
+- **api**: narrow settings, plain sql, tasks and policies
+- **api**: drop sqlalchemy imports and sqlite lock-in
+- **runner**: move modules into sleipnir libs layout
+
+### Build
+
+- **runner**: Bump nix from 0.31.3 to 0.32.0
+- **image**: Bump @anthropic-ai/claude-code
+- **image**: QEMU plugin 1.1.8
+- **image**: Bump the agents group
+- **api, web**: pin the release's database, cache and BuildKit frontend by digest
+- **image**: Alpine 3.24.4
+- **image**: Bump the agents group across 1 directory with 2 updates
+- **web**: copy the updated packages into static/vendor
+- **web**: Bump the npm group in /packages/web/vendor with 2 updates
+- **image**: install the agent clis without npm install scripts
+- **image**: check the base image's sha256 in the agents build
+- **runner**: Bump nix from 0.30.1 to 0.31.3
+- **runner**: Bump sha2 from 0.10.9 to 0.11.1
+- **image**: Bump the agents group across 1 directory with 2 updates
+- **runner**: move to tokio-tungstenite 0.30
+- **web**: add dependabot and the pins workflow
+- **image**: pin the agent CLIs by lockfile and check goose by sha256
+- **web**: carry model denials in the stub summary
+- **api**: test two runs on one runner
+- **runner**: kickstart the whole stack locally
+- **api, runner, web**: version every package from its own config
+- **api, web**: release every package from its own tag
+- **image**: write the image changelog on bump
+- **image**: move test targets to make/tests
+- **image**: build base and agents together in the packer image
+- **image**: add alpine agent images and release workflow
+- **api, image, runner, web**: bootstrap tooling and component layout
+
+### Documentation
+
+- **runner**: move the roadmap out of the docs
+- **runner**: say that installing again updates
+- **runner**: show upgrading and uninstalling in the readmes
+- **runner**: describe installing a release
+- **api, web**: give api and web a page of their own
+- **image**: describe images, qemu runtime, console and packer
