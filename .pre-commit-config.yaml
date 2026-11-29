@@ -51,14 +51,14 @@ repos:
       - id: mypy
         additional_dependencies:
           - alembic==1.20.1
-          - fastapi==0.162.4
+          - fastapi==0.163.1
           - httpx==0.28.1
-          - httpx-ws==0.9.0
+          - httpx-ws==0.10.0
           - mkdocs==1.6.1
           - pydantic==2.14.3
-          - pydantic-settings==2.16.2
+          - pydantic-settings==2.16.3
           - pytest==9.2.0
-          - sqlmodel==0.0.48
+          - sqlmodel==0.0.50
           - transitions==0.9.3
 
   - repo: https://github.com/djlint/djLint
@@ -157,9 +157,9 @@ repos:
     rev: v4.19.3
     hooks:
       - id: commitizen
-        additional_dependencies: [wyld-cz==0.4.1]
+        additional_dependencies: [wyld-cz==0.5.0]
       - id: commitizen-branch
-        additional_dependencies: [wyld-cz==0.4.1]
+        additional_dependencies: [wyld-cz==0.5.0]
         stages: [pre-push]
 
   - repo: meta
