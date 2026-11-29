@@ -1,6 +1,8 @@
 # Packer images for naos: `base` from the Alpine ISO and `agents` on top of it, always built together.
 
 PACKER_VERSION := 1.16.0
+# The zip's hash lives here, not in a SHA256SUMS fetched from the same host as the zip.
+PACKER_SHA256 := 5edcd14ab59b535040c512dbecd6ec9ef976a000b073c19d93e4c431c948581e
 TOOLS := $(abspath ../.packer)
 BUILD := $(abspath ../build)
 
@@ -16,8 +18,7 @@ install:
 	@packer version 2> /dev/null | grep -qx "Packer v$(PACKER_VERSION)" && exit 0; \
 	mkdir -p $(TOOLS)/bin && cd $(TOOLS)/bin && \
 	curl -fsSLO https://releases.hashicorp.com/packer/$(PACKER_VERSION)/packer_$(PACKER_VERSION)_linux_amd64.zip && \
-	curl -fsSLO https://releases.hashicorp.com/packer/$(PACKER_VERSION)/packer_$(PACKER_VERSION)_SHA256SUMS && \
-	grep " packer_$(PACKER_VERSION)_linux_amd64.zip$$" packer_$(PACKER_VERSION)_SHA256SUMS | sha256sum -c - && \
+	echo "$(PACKER_SHA256)  packer_$(PACKER_VERSION)_linux_amd64.zip" | sha256sum -c - && \
 	unzip -o -q packer_$(PACKER_VERSION)_linux_amd64.zip packer && rm packer_$(PACKER_VERSION)_*
 
 

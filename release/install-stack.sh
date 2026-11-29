@@ -509,6 +509,10 @@ fi
 say "every question has a flag, --help lists them"
 choose_layout
 paths
+other="$xdg_dir"
+[ "$layout" = xdg ] && other=/opt/naos
+# Both layouts are one compose project, so a second stack would take over the first.
+[ ! -f "$other/compose.yaml" ] || fail "a stack is already installed in $other; uninstall it first"
 upgrade=
 [ ! -f "$env_file" ] || upgrade=yes
 bind="${bind:-$(setting NAOS_BIND)}"

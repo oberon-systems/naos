@@ -111,8 +111,14 @@ jobs:
           current="$(sed -n 's/^PACKER_VERSION := //p' packer/Makefile)"
           release="$(curl -fsS https://api.releases.hashicorp.com/v1/releases/packer/latest)"
           latest="$(checked version "$(jq -r .version <<< "$release")")"
+          sums="$(curl -fsS "https://releases.hashicorp.com/packer/$latest/packer_${latest}_SHA256SUMS")"
+          zip="$(checked sha256 "$(awk -v f="packer_${latest}_linux_amd64.zip" '$2 == f {print $1}' <<< "$sums")")"
+          # The container is pinned by digest too; a new tag with the old digest would run the old image.
+          image="$(docker buildx imagetools inspect "hashicorp/packer:$latest" --format '{{json .Manifest}}' | jq -r .digest)"
+          image="$(checked sha256 "${image#sha256:}")"
           sed -i "s/^PACKER_VERSION := .*/PACKER_VERSION := $latest/" packer/Makefile
-          sed -i "s|hashicorp/packer:$current|hashicorp/packer:$latest|" .github/workflows/image.yml
+          sed -i "s/^PACKER_SHA256 := .*/PACKER_SHA256 := $zip/" packer/Makefile
+          sed -i "s|hashicorp/packer:$current@sha256:[0-9a-f]*|hashicorp/packer:$latest@sha256:$image|" .github/workflows/image.yml
           propose packer "$current" "$latest" "$(jq -r .timestamp_created <<< "$release")" \
             "[build][packer]: packer $latest" packer/Makefile .github/workflows/image.yml
 

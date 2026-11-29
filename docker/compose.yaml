@@ -12,6 +12,7 @@ services:
       POSTGRES_PASSWORD: ${NAOS_DB_PASSWORD:?set NAOS_DB_PASSWORD in .env}
     volumes:
       - ${NAOS_DB_DATA:-db}:/var/lib/postgresql/data
+    networks: [backend]
     healthcheck:
       test: pg_isready -U ${NAOS_DB_USER:-naos} -d ${NAOS_DB_NAME:-naos}
       interval: 2s
@@ -23,6 +24,7 @@ services:
     image: valkey/valkey:8-alpine
     restart: unless-stopped
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    networks: [backend]
     healthcheck:
       test: valkey-cli ping
       interval: 2s
@@ -44,6 +46,7 @@ services:
       NAOS_ALLOWED_MOUNT_ROOTS: '${NAOS_ALLOWED_MOUNT_ROOTS:-[]}'
     ports:
       - "${NAOS_BIND:-127.0.0.1}:${NAOS_API_PORT:-8080}:8000"
+    networks: [default, backend]
     depends_on:
       db:
         condition: service_healthy
@@ -71,6 +74,11 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+# The database and the password-less nonce cache answer the api alone, never the web container.
+networks:
+  backend:
+    internal: true
 
 # Without NAOS_DB_DATA the cluster lives here, outside the checkout it would lock its user out of.
 volumes:

@@ -37,7 +37,8 @@ setup() {
         return
     fi
     sudo apt install -y build-essential libseccomp-dev libcap-ng-dev uidmap
-    cargo install virtiofsd --version "$version" --locked --root "$root"
+    # --force rebuilds, so nothing an earlier run left in the root reaches /usr/libexec.
+    cargo install virtiofsd --version "$version" --locked --force --root "$root"
     sudo dpkg-divert --local --rename --divert "$binary.distrib" --add "$binary"
     sudo install -D -m 0755 "$root/bin/virtiofsd" "$binary"
 }

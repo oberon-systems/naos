@@ -25,6 +25,10 @@ curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/insta
 
 Without flags it asks where the stack goes, which address and ports to publish,
 which host directories a Run may mount and whether to install the systemd unit.
+A host holds one stack: both layouts are the same compose project, so the
+installer refuses a second one in the other layout. The database and the
+nonce cache sit on an internal network with the api alone; the web container
+reaches only the api.
 Every question has a flag, `--help` lists them, and `--yes` takes the defaults:
 
 ```bash
