@@ -4,7 +4,7 @@ name: naos
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${NAOS_DB_NAME:-naos}
@@ -21,7 +21,7 @@ services:
 
   # Signed operator requests leave their nonce here, so none is taken twice.
   cache:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
     restart: unless-stopped
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
     networks: [backend]

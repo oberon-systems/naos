@@ -51,9 +51,10 @@ jobs:
           gh release download "runner-$runner" -p SHA256SUMS -O runner.sums
           runner_sha256="$(awk -v name="naos-runner-$runner-x86_64-linux-gnu" '$2 == name { print $1 }' runner.sums)"
           test -n "$runner_sha256"
-          db_ref="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker/compose.yaml)"
+          # Released as reviewed: compose.yaml pins both by digest, and Dependabot moves the pin.
+          db_ref="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' docker/compose.yaml)"
           test -n "$db_ref"
-          cache_ref="$(sed -n 's/^ *image: \(valkey\/valkey:[^ ]*\)$/\1/p' docker/compose.yaml)"
+          cache_ref="$(sed -n 's/^ *image: \(valkey\/valkey:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' docker/compose.yaml)"
           test -n "$cache_ref"
           api_ref="ghcr.io/$OWNER/naos-api:$api"
           web_ref="ghcr.io/$OWNER/naos-web:$web"
@@ -64,8 +65,8 @@ jobs:
             echo "IMAGE=$image"
             echo "IMAGE_SHA256=$image_sha256"
             echo "RUNNER_SHA256=$runner_sha256"
-            echo "DB_REF=$db_ref@$(digest "$db_ref")"
-            echo "CACHE_REF=$cache_ref@$(digest "$cache_ref")"
+            echo "DB_REF=$db_ref"
+            echo "CACHE_REF=$cache_ref"
             echo "API_REF=$api_ref@$(digest "$api_ref")"
             echo "WEB_REF=$web_ref@$(digest "$web_ref")"
           } >> "$GITHUB_ENV"

@@ -9,11 +9,11 @@ description = "Operator interface for naos: runs, runners, images, profiles and 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-  "fastapi",
-  "httpx",
-  "httpx-ws",
-  "jinja2",
-  "pydantic-settings",
+  "fastapi>=0.162.0",
+  "httpx>=0.28.1",
+  "httpx-ws>=0.9.0",
+  "jinja2>=3.1.6",
+  "pydantic-settings>=2.16.2",
 ]
 
 [project.urls]
@@ -22,7 +22,7 @@ Repository = "https://github.com/oberon-systems/naos"
 
 [project.optional-dependencies]
 # What serves the app in a container; the library itself needs neither.
-server = ["uvicorn[standard]"]
+server = ["uvicorn[standard]>=0.54.0"]
 
 [tool.setuptools.package-data]
 naos_web = ["py.typed", "templates/*.html", "templates/partials/*.html", "static/*.css", "static/*.js", "static/vendor/*.css", "static/vendor/*.js"]
