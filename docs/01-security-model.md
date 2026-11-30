@@ -47,13 +47,18 @@ open Run holds it. The database holds secrets only encrypted, under a key
 kept outside it ([03](03-api-design.md#encryption)). That protects a copy of
 the database alone, not a host whose `.env` is read as well.
 
-An agent gets a secret only by asking the MCP broker for it, and only one an
-`mcp` policy grants by its exact name ([08](08-mcp-gate.md#secrets)). The
-runner holds granted values in memory for that Run alone. Once the agent has
+An agent gets a secret only when an `mcp` policy grants it by its exact name
+([08](08-mcp-gate.md#secrets)). It asks the MCP broker for it or, when the
+secret has a mount path, reads it as a file
+([05](05-vm-and-qemu.md#mounted-secrets)). The runner, and for a mounted
+secret the helper process of that VM, hold granted values in memory for that
+Run alone. A path grants nothing by itself: a deny rule, or a grant limited
+to a number of calls, keeps the secret from being mounted. Once the agent has
 read a value it is the agent's: it may reach the model provider, the agent's
 files, the upper disk and the console log. naos itself writes no value to the
-VM disk, the console log, the audit or the runner's state directory, and
-every read is audited by name.
+VM disk, the console log, the audit or the runner's state directory. Every
+`secrets__get` is audited by name. Opening a mounted file is audited by name
+too, at most once a minute for each secret and connection of the runner.
 
 A model provider's key never enters the VM. The model gateway
 ([12](12-model-gateway.md)) drops every auth header the agent sends, sets the
@@ -116,7 +121,7 @@ line here when it lands.
 | A larger kernel surface for the runner's user | The vhost ioctls of `/dev/vhost-vsock` become reachable | Small next to `/dev/kvm`, which the runner already needs |
 | A guest fills the runner's disk through its serial ports | QEMU writes `ttyS0` to `console.log` and `ttyS1` to `boot.log` in the VM directory, on the disk every Run's overlay, upper disk and the image cache share | The agent kills a VM whose `console.log` passes 1 GiB or whose `boot.log` passes 1 MiB, checked once a second, and writes `run_failed` naming the log |
 | A Run spends past its token budget | Calls already in flight when the budget runs out still finish, and the budget lives in the runner's memory, so a restarted runner starts it afresh | Bounded by the calls in flight and by the Run's rate limit per provider |
-| A granted secret leaves naos's control | `secrets__get` hands the value to the agent, which may send it to the model provider, write it to its files and so the upper disk, or print it into the console log | Granted by exact name only, never by pattern; a per-rule budget; every read audited by name; issued with the credential TTL and only to the runner holding the Run. Registry and model provider credentials are never in the granted set |
+| A granted secret leaves naos's control | `secrets__get` or a mounted file hands the value to the agent, which may send it to the model provider, write it to its files and so the upper disk, or print it into the console log | Granted by exact name only, never by pattern; a per-rule budget, and no mount under one; every `secrets__get` and the opening of mounted files audited by name, the latter at most once a minute; issued with the credential TTL and only to the runner holding the Run. Registry and model provider credentials are never in the granted set |
 | A test build weakens the gateway | The `smoke-stubs` feature lets the gateway, and the image download for one name, reach loopback and trust the CA in `NAOS_AGENT_SMOKE_CA_FILE` | Off by default and only built by `make smoke`; no release enables it |
 
 ## Security acceptance

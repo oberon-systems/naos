@@ -384,6 +384,18 @@ impl Rules {
         }
     }
 
+    /// Whether this call passes however often it is made. It charges no budget, and a rule with
+    /// one allows nothing here: it could not limit what is read from a mounted file.
+    pub fn always_allows(&self, server: &str, tool: &str, arguments: &Value) -> bool {
+        let matching = || {
+            self.rules
+                .iter()
+                .filter(|rule| rule.matches(server, tool, arguments))
+        };
+        matching().all(|rule| rule.effect == Effect::Allow)
+            && matching().any(|rule| rule.per_minute.is_none() && rule.per_run.is_none())
+    }
+
     /// Whether some call of this tool could pass: what `tools/list` shows.
     pub fn could_allow(&self, server: &str, tool: &str) -> bool {
         let named = || self.rules.iter().filter(|rule| rule.names(server, tool));

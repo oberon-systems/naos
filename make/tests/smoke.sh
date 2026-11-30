@@ -1136,11 +1136,15 @@ for name, texts in wanted.items():
 PY
 }
 
-# A Run of its own through the api: no mounts, and one mcp policy that grants one secret and
-# names the registry server the first Run names too. Prints the id of the Run.
+# Where every side Run has its secret mounted: one path, and a value of its own in each.
+side_file=/home/naos/.side/token
+
+# A Run of its own through the api: no workspace, and one mcp policy that grants one mounted secret
+# and names the registry server the first Run names too. Prints the id of the Run.
 side_run() {
     local policy
-    acurl -fsS "$api/api/v1/secrets" -o /dev/null -d "{\"name\": \"$1\", \"value\": \"$2\"}"
+    acurl -fsS "$api/api/v1/secrets" -o /dev/null \
+        -d "{\"name\": \"$1\", \"value\": \"$2\", \"mount\": \"$side_file\"}"
     policy="$(
         acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
 {"kind": "mcp", "document": {"rules": [
@@ -1168,6 +1172,9 @@ side_booted() {
     status="$(run="$1" run_status)"
     [ "$status" != FAILED ] || fail "run $1 failed to boot"
     dir="$(vm_dir_of "$1")"
+    if [ -n "$dir" ] && grep -s 'naos-probe fail' "$dir/boot.log" >&2; then
+        fail "the probe of run $1 failed"
+    fi
     [ "$status" = STARTED ] && [ -n "$dir" ] && grep -qs naos-ready "$dir/boot.log" &&
         grep -qs 'naos-probe ok' "$dir/boot.log"
 }
@@ -1193,7 +1200,41 @@ side_guest() {
         "{\"jsonrpc\":\"2.0\",\"id\":$((id + 5)),\"method\":\"tools/call\",\"params\":{\"name\":\"alpha__search\",\"arguments\":{}}}" \
         "JSON" \
         "{ cat /tmp/rpc; sleep 20; } | naos-mcp" \
+        "$(read_mount "$id")" \
+        "echo x 2>/dev/null >$side_file; printf 'WRITE-%s-%s\\n' $id \$?" \
         "echo NAOS-SMOKE-SIDE-$id"
+}
+
+# Typed in a guest: prints a hash of its mounted secret. The typed line itself never matches.
+read_mount() {
+    printf '%s' "printf 'MOUNT-%s-%s\\n' $1 \"\$(sha256sum <$side_file | cut -c1-32)\""
+}
+
+# The guest of a Run read exactly this value from its mounted file.
+mounted_value() {
+    local hash
+    hash="$(printf '%s' "$3" | sha256sum | cut -c1-32)"
+    grep -q "MOUNT-$2-$hash" "$TEMP_DIR/side-$1.log" ||
+        fail "run $1 did not read its own mounted secret ($2)"
+}
+
+# What the api stored of one runner event about the mounted secret of one Run.
+mount_events() {
+    acurl -fsS "$api/api/v1/audit?event=$2&run_id=$1&secret=$3" |
+        "$VENV/bin/python" -c 'import json, sys; print(len(json.load(sys.stdin)))'
+}
+
+mount_reported() {
+    [ "$(mount_events "$1" secret_mounted "$2")" -eq 1 ] &&
+        [ "$(mount_events "$1" secret_file_read "$2")" -ge 1 ]
+}
+
+run_failed() {
+    [ "$(run="$1" run_status)" = FAILED ]
+}
+
+mounts_gone() {
+    ! pgrep -f -- "mount-secrets $TEMP_DIR/runs" >/dev/null
 }
 
 # The secret reads the runner decided for one Run, by name and decision.
@@ -1254,6 +1295,12 @@ check_isolation() {
         done
         check_side "$first" side-a-key side-b-key "$first_value" "$second_value" "$rounds"
         check_side "$second" side-b-key side-a-key "$second_value" "$first_value" "$rounds"
+        mounted_value "$first" "$id" "$first_value"
+        mounted_value "$second" "$id" "$second_value"
+        for run_id in "$first" "$second"; do
+            grep -q "WRITE-$id-1" "$TEMP_DIR/side-$run_id.log" ||
+                fail "run $run_id could write to its mounted secret"
+        done
         if [ "$id" = 40 ]; then
             echo "restarting the agent under both runs..."
             attached="$(events mcp_attached)"
@@ -1269,6 +1316,8 @@ check_isolation() {
             fail "a secret value of a side run reached the runner log or its state"
         fi
     done
+    wait_for 60 mount_reported "$first" side-a-key
+    wait_for 60 mount_reported "$second" side-b-key
     echo "stopping one of the two runs, the other keeps going..."
     web_post "$first" stop >/dev/null
     wait_for 120 released "$first"
@@ -1280,13 +1329,19 @@ check_isolation() {
         "$(get_secret 61 side-b-key)" \
         "JSON" \
         "{ cat /tmp/rpc; sleep 5; } | naos-mcp" \
+        "$(read_mount 62)" \
         "echo NAOS-SMOKE-KEPT"
     grep -q NAOS-SMOKE-KEPT "$TEMP_DIR/side-$second.log" ||
         fail "the guest of the kept run did not finish"
     [ "$(secret_reads "$second" side-b-key allow)" -ge 3 ] ||
         fail "the run that kept going lost its secret"
-    web_post "$second" stop >/dev/null
+    mounted_value "$second" 62 "$second_value"
+    echo "killing the secret mount of the other run, which has to end its vm..."
+    pkill -KILL -f -- "mount-secrets $(vm_dir_of "$second")/" ||
+        fail "run $second has no secret mount to kill"
+    wait_for 60 run_failed "$second"
     wait_for 120 released "$second"
+    wait_for 60 mounts_gone
 }
 
 share_gone() {

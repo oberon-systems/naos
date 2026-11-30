@@ -15,6 +15,7 @@ pub const SESSION_FW_CFG: &str = "opt/naos/session";
 pub const MCP_PORT: &str = "naos.mcp";
 pub const CONTROL_PORT: &str = "naos.ctl";
 pub const WORKSPACE_TAG: &str = "naos-workspace";
+pub const SECRETS_TAG: &str = "naos-secrets";
 pub const UPPER_SERIAL: &str = "naos-upper";
 const SANDBOX: &str = "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny";
 
@@ -79,6 +80,19 @@ impl VmPaths {
         self.dir.join("fs.sock")
     }
 
+    pub fn secrets_socket(&self) -> PathBuf {
+        self.dir.join("secrets.sock")
+    }
+
+    /// Where the runner hands the values over; QEMU never opens it.
+    pub fn secrets_control(&self) -> PathBuf {
+        self.dir.join("values.sock")
+    }
+
+    pub fn secrets_log(&self) -> PathBuf {
+        self.dir.join("secrets.log")
+    }
+
     pub fn upper(&self) -> PathBuf {
         self.dir.join("upper.img")
     }
@@ -104,10 +118,12 @@ pub fn argv(
     runtime: &RuntimeSpec,
     workspace: Option<WorkspaceMode>,
     model_cid: Option<u32>,
+    secrets: bool,
 ) -> Vec<OsString> {
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
-    // vhost-user-fs maps guest memory into virtiofsd, so the RAM has to be a shared memfd.
-    let machine = if workspace.is_some() {
+    // vhost-user-fs maps guest memory into its server, so the RAM has to be a shared memfd.
+    let shared = workspace.is_some() || secrets;
+    let machine = if shared {
         "q35,memory-backend=mem"
     } else {
         "q35"
@@ -183,13 +199,25 @@ pub fn argv(
         "-fw_cfg".into(),
         format!("name={SESSION_FW_CFG},file={}", text(paths.session())),
     ];
-    if let Some(mode) = workspace {
+    if shared {
         args.extend([
             "-object".into(),
             format!(
                 "memory-backend-memfd,id=mem,size={}M,share=on",
                 runtime.memory_mib
             ),
+        ]);
+    }
+    if secrets {
+        args.extend([
+            "-chardev".into(),
+            format!("socket,id=secrets,path={}", text(paths.secrets_socket())),
+            "-device".into(),
+            format!("vhost-user-fs-pci,chardev=secrets,tag={SECRETS_TAG}"),
+        ]);
+    }
+    if let Some(mode) = workspace {
+        args.extend([
             "-chardev".into(),
             format!("socket,id=workspace,path={}", text(paths.fs_socket())),
             "-device".into(),

@@ -356,6 +356,26 @@ reach the model provider, the agent's own files and so the upper disk, and
 whatever the agent prints lands in the console log. naos itself writes no
 value anywhere.
 
+### Mounted files
+
+A granted secret that has a mount path is also a file in the VM
+([05](05-vm-and-qemu.md#mounted-secrets)). The runner checks the grant
+itself, when the VM starts and on every reconcile:
+
+- The document grants the secret, no deny rule matches a `get` of it, and an
+  allow rule without a budget does. Reads of a file cannot be counted, so a
+  grant that only has budgets mounts nothing, and `secrets__get` still works
+  within them.
+- The check charges no budget. A policy the runner cannot read mounts
+  nothing, and takes away the values that were there.
+- The runner writes `secret_mounted` for each secret when the VM starts, and
+  `secret_file_read` when its file is opened. The helper reports an open at
+  most once a minute for each secret, and again after the runner reconnects,
+  so a guest cannot flood the audit. Reads from a file that is already open
+  are not reported.
+
+### Secrets naos keeps
+
 Two kinds of secret naos puts in place itself, and neither is ever listed or
 returned: the `credential` of a registry server and the provider keys of the
 model gateway ([12](12-model-gateway.md)). They are not in the granted set,
@@ -386,6 +406,8 @@ The broker writes to the `audit` target ([11](11-observability.md)):
 | `mcp_rejected` | `run_id`, `reason` |
 | `mcp_call` | `run_id`, `server`, `tool`, `resource`, `decision`, `duration_ms`, `category`, `rule` |
 | `secret_read` | `run_id`, `name`, `decision` |
+| `secret_mounted` | `run_id`, `name`; one for each mounted secret when the VM starts |
+| `secret_file_read` | `run_id`, `name`; a mounted file was opened ([Mounted files](#mounted-files)) |
 
 `mcp_credentials_updated` fires when the set of credential names the gate
 holds changes, and `names` lists them comma-separated; values are never

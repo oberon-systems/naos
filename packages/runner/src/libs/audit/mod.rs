@@ -250,6 +250,14 @@ pub fn mcp_credentials_updated(run_id: &str, names: &str) {
     );
 }
 
+pub fn secret_mounted(run_id: &str, name: &str) {
+    audit!(info, "secret_mounted", run_id = run_id, name = name);
+}
+
+pub fn secret_file_read(run_id: &str, name: &str) {
+    audit!(info, "secret_file_read", run_id = run_id, name = name);
+}
+
 // Only the name of a secret is ever logged.
 pub fn secret_read(run_id: &str, name: &str, decision: &str) {
     audit!(

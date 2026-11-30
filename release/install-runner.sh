@@ -426,7 +426,7 @@ remove_runs() {
 # The state can hold files of the Runs' user namespaces, which only root removes.
 # Stopping the unit leaves the VMs running; the brackets keep the pattern from matching itself.
 refuse_running_vms() {
-    vms="([q]emu|[v]irtiofsd).*$runs_dir/vm_"
+    vms="([q]emu|[v]irtiofsd|[m]ount-secrets).*$runs_dir/vm_"
     ! pgrep -f "$vms" >/dev/null 2>&1 ||
         fail "VMs still run from $runs_dir; stop their Runs, then run uninstall again. If the runner no longer works, stop the VMs with: pkill -f '$vms'"
 }

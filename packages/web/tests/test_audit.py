@@ -252,3 +252,34 @@ def test_a_changed_mount_shows_both_paths() -> None:
         "alpha-token \u00b7 not mounted \u2192 /run/secrets/alpha"
     )
     assert not schema.fields["to"](1)
+
+
+def _runner_events() -> set[str]:
+    source = Path(__file__).parents[2] / "api/src/naos_api/audit.py"
+    for node in ast.parse(source.read_text()).body:
+        target = getattr(node, "target", None)
+        if isinstance(node, ast.AnnAssign) and getattr(target, "id", "") == "RUNNER_EVENTS":
+            assert isinstance(node.value, ast.Dict)
+            return {str(ast.literal_eval(key)) for key in node.value.keys if key is not None}
+    raise AssertionError("RUNNER_EVENTS not found")
+
+
+def test_every_runner_event_has_a_web_schema() -> None:
+    assert _runner_events() == set(events.RUNNER)
+
+
+@pytest.mark.parametrize(
+    ("event", "scope"),
+    [
+        ("secret_mount_changed", "changes"),
+        ("secret_rotated", "changes"),
+        ("credentials_issued", "issued"),
+        ("secret_mounted", "issued"),
+        ("secret_read", "reads"),
+        ("secret_file_read", "reads"),
+    ],
+)
+def test_a_secret_event_is_in_one_scope(event: str, scope: str) -> None:
+    scopes = [name for name, _ in events.SECRET_SCOPES if name != "all"]
+
+    assert [s for s in scopes if events._in_secret_scope({"event": event}, s)] == [scope]

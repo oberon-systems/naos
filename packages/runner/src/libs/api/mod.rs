@@ -116,6 +116,9 @@ pub struct DesiredRun {
     /// What the policy grants to the agent, apart from what naos uses itself.
     #[serde(default)]
     pub secrets: BTreeMap<String, RunCredential>,
+    /// The guest path of each granted secret that is also mounted, by its name.
+    #[serde(default)]
+    pub mounts: BTreeMap<String, String>,
     /// What to merge, once the policy or an operator decided it.
     #[serde(default)]
     pub merge: Option<Decision>,

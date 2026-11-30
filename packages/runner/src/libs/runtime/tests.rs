@@ -464,7 +464,7 @@ async fn a_workspace_is_shared_read_only_and_released_when_qemu_fails() {
         .expect("socket");
     let paths = VmPaths::new(Path::new(socket).parent().expect("vm dir").to_path_buf());
     assert!(
-        virtiofsd_pids(&paths).is_empty(),
+        share_pids(&paths).is_empty(),
         "virtiofsd outlived the failed start"
     );
     assert!(vm_dirs(&dir).is_empty());
@@ -1037,4 +1037,154 @@ async fn a_policy_the_runner_cannot_enforce_drops_the_kept_mcp_grants() {
 
     assert_eq!(secret_of(&runtime, "run_a"), None);
     assert!(held.mcp.secret_names().is_empty());
+}
+
+/// A stand-in for this binary's helper: records its arguments and opens the socket QEMU waits for.
+fn fake_mount(dir: &Path) -> PathBuf {
+    let path = dir.join("mount");
+    let record = dir.join("mount.args");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp\nenv >> {0}.env\nmv {0}.tmp {0}\n: > \"$2\"\nsleep 60 &\nwait\n",
+        record.display()
+    );
+    fs::write(&path, script).expect("script");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+fn with_secrets(run: &mut DesiredRun, mounts: &[(&str, &str)], granted: &[&str]) {
+    let rules: Vec<Value> = granted
+        .iter()
+        .map(|name| {
+            json!({
+                "server": "secrets", "tool": "get", "effect": "allow",
+                "arguments": {"name": {"equals": name}},
+            })
+        })
+        .collect();
+    let document = json!({"servers": [], "secrets": granted, "rules": rules});
+    run.policies.insert("mcp".into(), Some(document));
+    for (name, path) in mounts {
+        run.mounts.insert((*name).into(), (*path).into());
+        let value = format!("canary-{name}");
+        let expires_at = u64::MAX;
+        run.secrets
+            .insert((*name).into(), RunCredential { value, expires_at });
+    }
+}
+
+#[tokio::test]
+async fn only_granted_secrets_are_mounted_and_a_failed_start_ends_the_helper() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = tempfile::tempdir().expect("tempdir");
+    let config = config(&dir, "/bin/false", fake_qemu_img(&dir));
+    let mut runtime = QemuRuntime::new(&config).expect("runtime");
+    runtime.own_binary = fake_mount(bin.path());
+    let mut run = run_of(IMAGE);
+    let mounts = [
+        ("alpha", "/run/secrets/alpha"),
+        ("beta", "/home/naos/.beta/b.json"),
+        ("other", "/run/secrets/other"),
+    ];
+    with_secrets(&mut run, &mounts, &["alpha", "beta"]);
+
+    let outcome = runtime.ensure(&run, &FakeSource::new(IMAGE)).await;
+
+    assert!(
+        matches!(&outcome, Err(AgentError::Runtime(message)) if message.contains("qemu exited")),
+        "{outcome:?}"
+    );
+    let recorded = fs::read_to_string(bin.path().join("mount.args")).expect("args");
+    let args: Vec<&str> = recorded.lines().collect();
+    assert_eq!(args[0], secrets::COMMAND);
+    assert!(args[1].ends_with("/secrets.sock") && args[2].ends_with("/values.sock"));
+    assert_eq!(args[3..], ["alpha", "beta"]);
+    let env = fs::read_to_string(bin.path().join("mount.args.env")).expect("env");
+    assert!(!recorded.contains("canary") && !env.contains("canary") && !env.contains("NAOS_"));
+    // Not through share_pids, which is what has to find it.
+    let socket = args[1].as_bytes().to_vec();
+    let left = own_processes()
+        .into_iter()
+        .filter(|(_, args)| args.contains(&socket));
+    assert_eq!(left.count(), 0, "the helper outlived the start");
+    assert!(vm_dirs(&dir).is_empty());
+    assert!(runtime.mount_links.lock().expect("links").is_empty());
+}
+
+#[tokio::test]
+async fn a_run_whose_mounts_collide_fails_before_the_image_is_fetched() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config = config(&dir, "/bin/false", fake_qemu_img(&dir));
+    let runtime = QemuRuntime::new(&config).expect("runtime");
+    let source = FakeSource::new(IMAGE);
+    for other in ["/run/secrets/a", "/run/secrets/a/b", "/etc/passwd"] {
+        let mut run = run_of(IMAGE);
+        let mounts = [("alpha", "/run/secrets/a"), ("beta", other)];
+        with_secrets(&mut run, &mounts, &["alpha", "beta"]);
+        assert!(runtime.ensure(&run, &source).await.is_err(), "{other}");
+    }
+    assert_eq!(source.calls(), 0);
+    assert!(vm_dirs(&dir).is_empty());
+}
+
+#[tokio::test]
+async fn the_mount_follows_the_run_and_ends_with_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config = config(&dir, "/bin/false", fake_qemu_img(&dir));
+    let runtime = QemuRuntime::new(&config).expect("runtime");
+    let (values, held) = watch::channel(link::Values::new());
+    let names = || held.borrow().keys().cloned().collect::<Vec<_>>();
+    let mut run = run_of(IMAGE);
+    let mounts = [
+        ("alpha", "/run/secrets/alpha"),
+        ("beta", "/run/secrets/beta"),
+    ];
+    with_secrets(&mut run, &mounts, &["alpha", "beta"]);
+    let task = tokio::spawn(std::future::pending::<()>());
+    let link = MountLink {
+        mounts: run.mounts.clone(),
+        values,
+        task: task.abort_handle(),
+    };
+    runtime
+        .mount_links
+        .lock()
+        .expect("links")
+        .insert(run.id.clone(), link);
+
+    runtime.register(&run).expect("register");
+    assert_eq!(names(), ["alpha", "beta"]);
+    assert_eq!(held.borrow()["alpha"].value, "canary-alpha");
+
+    let mut moved = run.clone();
+    moved
+        .mounts
+        .insert("alpha".into(), "/run/secrets/moved".into());
+    runtime.register(&moved).expect("moved");
+    assert_eq!(names(), ["beta"]);
+
+    let mut unmounted = run.clone();
+    unmounted.mounts.clear();
+    runtime.register(&unmounted).expect("unmounted");
+    assert!(names().is_empty());
+
+    let mut narrowed = run.clone();
+    with_secrets(&mut narrowed, &[], &["beta"]);
+    runtime.register(&narrowed).expect("narrowed");
+    assert_eq!(names(), ["beta"]);
+
+    runtime.register(&run).expect("again");
+    assert_eq!(names(), ["alpha", "beta"]);
+    let mut broken = run.clone();
+    broken
+        .policies
+        .insert("mcp".into(), Some(json!({"rules": 1})));
+    assert!(runtime.register(&broken).is_err());
+    assert!(names().is_empty(), "a refused policy kept its values");
+
+    runtime.revoke();
+    assert!(runtime.mount_links.lock().expect("links").is_empty());
+    let ended = tokio::time::timeout(Duration::from_secs(5), task).await;
+    let ended = ended.expect("the connection outlived the Run");
+    assert!(ended.expect_err("aborted").is_cancelled());
 }

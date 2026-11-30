@@ -348,6 +348,10 @@ RUNNER: dict[str, Schema] = {
     "shell_allowed": Schema(SHELL, _data(_shell)),
     "shell_denied": Schema(SHELL | {"reason": _text}, _data(_shell), lambda d: True),
     "mcp_attached": Schema({}, _none),
+    "secret_mounted": Schema({"name": _text}, _data(lambda d: str(d["name"]))),
+    "secret_file_read": Schema(
+        {"name": _text}, _data(lambda d: f"{d['name']} \u00b7 mounted file opened")
+    ),
     "secret_read": Schema(
         {"name": _text, "decision": _one_of("allow", "deny")},
         _data(lambda d: f"{d['name']} \u00b7 {d['decision']}"),
@@ -619,14 +623,18 @@ SECRET_SCOPES: tuple[tuple[SecretScope, str], ...] = (
 )
 
 
+SECRET_ISSUED = frozenset({"credentials_issued", "secret_mounted"})
+SECRET_READS = frozenset({"secret_read", "secret_file_read"})
+
+
 def _in_secret_scope(row: Row, scope: SecretScope) -> bool:
     event = str(row["event"])
     if scope == "issued":
-        return event == "credentials_issued"
+        return event in SECRET_ISSUED
     if scope == "reads":
-        return event == "secret_read"
+        return event in SECRET_READS
     if scope == "changes":
-        return event.startswith("secret_") and event != "secret_read"
+        return event.startswith("secret_") and event not in SECRET_ISSUED | SECRET_READS
     return True
 
 

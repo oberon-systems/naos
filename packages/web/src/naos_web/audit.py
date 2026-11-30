@@ -59,6 +59,8 @@ KINDS: dict[str, Kind] = {
     "shell_denied": DECISION,
     "mcp_call": DECISION,
     "secret_read": DECISION,
+    "secret_file_read": CREDENTIALS,
+    "secret_mounted": CREDENTIALS,
     "model_call": DECISION,
     "network_policy_configured": GATE,
     "shell_policy_configured": GATE,

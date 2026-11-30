@@ -69,6 +69,12 @@ A Run whose mount policy has a workspace adds:
 | `-chardev socket,path=fs.sock` + `-device vhost-user-fs-pci,tag=naos-workspace` | the workspace, shared read-only by virtiofsd |
 | `-blockdev` raw `upper.img` + `-device virtio-blk-pci,serial=naos-upper` | `rw` only: the disk the guest's workspace writes land on |
 
+A Run with mounted secrets adds these, with the same memory backend as above:
+
+| Option | Purpose |
+|---|---|
+| `-chardev socket,path=secrets.sock` + `-device vhost-user-fs-pci,tag=naos-secrets` | the mounted secrets, served from memory by the runner's helper |
+
 There is no `-virtfs`, `-fsdev`, `-drive`, `-hda`, `-netdev`, `-kernel`,
 `-cdrom` or `-usb`, and a unit test fails when one appears. Home entries of a
 mount policy get no device: the shell gate serves them read-only
@@ -92,6 +98,36 @@ and puts an overlay at `/naos/<name>` with `redirect_dir`, `metacopy`, `index`
 and `xino` off, so every change lands on the upper disk as whole files and
 whiteouts the runner can read ([09](09-overlay-and-merge.md#collection)).
 In `ro` mode the share is bound read-only at `/naos/<name>`. The agent's tmux session starts there.
+
+## Mounted secrets
+
+A secret with a mount path that the Run's `mcp` policy grants
+([08](08-mcp-gate.md#mounted-files)) is a file in the VM. Every Run has a
+helper and a mount of its own, so several Runs can use one secret, or different
+ones at the same path.
+
+- The helper keeps the values in memory and never on the host's disk. Other
+  processes of the runner's user cannot read its memory, and it makes no core
+  dump. It answers every read itself and nothing is cached in the guest, so a
+  new value is there as soon as the runner hands it over.
+- The file belongs to `naos` with mode 0400. The helper refuses every change
+  with `EROFS`, whatever the guest mounts.
+- A read fails, from an open file too, once the value expires, the grant or
+  the path changes, the Run is stopped, the lease is fenced or no runner is
+  connected. A value the agent already read cannot be taken back.
+- Which secrets are mounted, and where, is fixed when the VM starts. A secret
+  granted later, or moved to another path, needs a new Run.
+- A Run fails to start when two of its mounted secrets have the same path, or
+  one path is inside the other.
+
+`naos-secrets` mounts the share for root alone and then shows each file at its
+path, before the agent starts. It follows no symlink and never mounts over
+something that exists, so a secret cannot replace a file of the image. A
+secret it refuses is named on the guest's console and has no file; the agent
+still starts. `naos-probe` fails when a secret is missing, is somewhere the
+runner did not list or can be written, and when there is a share of secrets
+that the runner did not list. An image older than `naos-secrets` mounts
+nothing, and its probe fails over the share it does not know.
 
 ## Console and session
 
@@ -118,7 +154,8 @@ The guest reads `/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw` for
 its per-Run parameters: `run_id`, `vm_id`, `agent`, which selects `goose`,
 `claude` or `gemini`, `model_api` and `model` with the dialect the gateway serves (`openai` for a
 gemini provider) and the first model of the Run's model policy, `workspace` with `workspace_mode` when there is one, and
-`model_port` when the Run has a model policy. fw_cfg is read-only for the guest and needs no disk or host path.
+`model_port` when the Run has a model policy. `secret_mounts` lists each
+mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
 
 ## Guest user and instructions
 
@@ -135,7 +172,8 @@ gates.
 
 ## Credentials and gates
 
-No credential is baked into an image or passed in `session.json`. The keys
+No credential is baked into an image or passed in `session.json`. The only
+secrets in the VM are those its policy grants to the agent. The keys
 in the guest environment are placeholders that the model gateway throws away.
 
 - The model gateway ([12](12-model-gateway.md)) carries the agent's model

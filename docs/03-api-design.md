@@ -186,6 +186,7 @@ POST /api/v1/secrets
 GET /api/v1/secrets
 GET /api/v1/secrets/{name}
 POST /api/v1/secrets/{name}/rotate
+PUT /api/v1/secrets/{name}/mount
 PATCH /api/v1/secrets/{name}
 DELETE /api/v1/secrets/{name}
 POST /api/v1/mcp-servers
@@ -619,7 +620,7 @@ credential, or an `mcp` policy grants to the agent
 returns its value: no response, error or audit event carries it.
 
 - `POST /api/v1/secrets` takes `name`, `value` and an optional `expires_at`
-  and answers 201 with the secret as `GET` reads it. A name that already
+  and `mount`, and answers 201 with the secret as `GET` reads it. A name that already
   exists gets 409.
 - `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. `value` is 1 to 8192
   characters of visible ASCII, spaces, tabs and line breaks, so a JSON key
@@ -630,14 +631,24 @@ returns its value: no response, error or audit event carries it.
 - `POST /api/v1/secrets/{name}/rotate` takes a new `value` and sets
   `rotated_at`. The name and the id stay, and the next issue to a runner
   carries the new value; a Run holding the old one keeps it until its TTL.
+- `PUT /api/v1/secrets/{name}/mount` takes `mount`, a guest path or null for
+  not mounted, and records `secret_mount_changed`.
 - `PATCH /api/v1/secrets/{name}` takes `expires_at` only, a timestamp or
   null for never.
 - `DELETE /api/v1/secrets/{name}` answers 204. While anything in `named_by`
   or `held_by` exists it answers 409, names them in `detail` and records
   `secret_delete_refused`.
 
+`mount` is the path of a file in the guest, at most 255 characters, below
+`/run/secrets` or `/home/naos`. Its parts hold letters, digits, `.`, `_` and
+`-`, and none is `.` or `..`. Below `/home/naos` the first part cannot be one
+that holds settings of the agents or the login shell, such as `.claude`,
+`.config` or `.bashrc`. Anything else gets 422. A path grants nothing: the
+Run's `mcp` policy has to grant the secret
+([08](08-mcp-gate.md#mounted-files)).
+
 Each secret carries these fields beside `id`, `name`, `expires_at`,
-`created_at` and `rotated_at`:
+`created_at`, `rotated_at` and `mount`:
 
 | Field | Meaning |
 | --- | --- |
@@ -806,6 +817,10 @@ WS   /api/v1/runners/{runner_id}/content                     runner token
   event names both. A missing or expired secret is left out,
   and `expires_at` is at most `NAOS_RUN_CREDENTIAL_TTL_SECONDS` away, so a
   runner that loses its lease loses its credentials with it.
+- `mounts` maps each secret the `mcp` policy grants, and naos does not use
+  itself, to its guest path if it has one. An expired secret stays in it
+  without a value. It is a field of its own because a released runner refuses
+  unknown fields beside a value.
 
 ### Runner placement
 

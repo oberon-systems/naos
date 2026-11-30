@@ -187,7 +187,7 @@ reaches the API.
 
 ```text
 $NAOS_AGENT_VM_DIR/vm_<32 hex>/
-  vm.json        vm_id, run_id, image id and digest, mode 0600
+  vm.json        vm_id, run_id, image id and digest, names and paths of mounted secrets, mode 0600
   session.json   run_id, vm_id, agent, workspace; handed to the guest through fw_cfg
   overlay.qcow2  the guest's writable disk
   qmp.sock       QEMU monitor
@@ -201,6 +201,9 @@ $NAOS_AGENT_VM_DIR/vm_<32 hex>/
   diff.json      the collected workspace diff, mode 0600
   merge/         journal, result.json, backup/ and export/ of the merge
   virtiofsd.log  virtiofsd stderr, mode 0600
+  secrets.sock   socket of the mounted secrets, for QEMU
+  values.sock    where the runner hands their values to the helper
+  secrets.log    the helper's stderr, mode 0600; never a value
 $NAOS_AGENT_VM_DIR/archive/vm_<32 hex>/
   upper.img, diff.json, merge/, vm.json of a destroyed VM, kept until removed
 ```
@@ -208,7 +211,8 @@ $NAOS_AGENT_VM_DIR/archive/vm_<32 hex>/
 The gates live as long as the VM and are dropped when it is destroyed. They
 are the host-side egress ([06](06-network-gate.md)) and the host-side read-only
 filesystem capabilities ([07](07-shell-gate.md)); the VM itself has no network
-device, and its only host filesystem is the read-only workspace share.
+device, and its only host filesystem is the read-only workspace share. A
+mounted secret is no host file: a helper serves it from memory.
 
 Once QEMU answers, and again on every reconcile of a running VM, the runtime
 connects to `mcp.sock` and serves the Run's gates as MCP tools
@@ -216,10 +220,21 @@ connects to `mcp.sock` and serves the Run's gates as MCP tools
 session that ended is replaced on the next pass, which is also how a restarted
 runner reattaches; destroying the VM aborts it.
 
+A VM with mounted secrets has a helper process of its own, the runner's
+binary started as `mount-secrets`, which like virtiofsd outlives a restart of
+the runner. The runtime connects to its `values.sock` and hands it the values
+on every reconcile, each time in place of all the earlier ones. When that
+connection ends, the helper forgets them, so a read in the guest fails until a
+runner connects again. When the helper is gone, a read hangs and nothing in
+the guest can end it, so the runtime kills the VM and the Run fails. It does
+the same when it cannot reach the helper of a VM it finds running. The helper
+exits when QEMU does, and on any error of its own.
+
 The runtime writes audit events `image_cached`, `image_rejected`,
 `vm_created`, `vm_stopped`, `vm_destroyed`, `network_policy_configured`,
 `shell_policy_configured`, `mcp_policy_configured`,
-`mcp_credentials_updated`, `mcp_attached`, `mcp_rejected`, `mcp_call` and
+`mcp_credentials_updated`, `mcp_attached`, `mcp_rejected`, `mcp_call`,
+`secret_mounted` and `secret_file_read` (each with `name`),
 `workspace_shared` (with `mode`), `workspace_collected` (with `entries` and
 `rejected`), `merge_conflict` (with `conflicts`), `merge_applied` (with
 `applied`, `backed_up` and `exported`) and `changes_archived`,

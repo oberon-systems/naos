@@ -12,6 +12,10 @@ fn args_with(workspace: Option<WorkspaceMode>) -> Vec<String> {
 }
 
 fn args_for(workspace: Option<WorkspaceMode>, model_cid: Option<u32>) -> Vec<String> {
+    args_of(workspace, model_cid, false)
+}
+
+fn args_of(workspace: Option<WorkspaceMode>, model_cid: Option<u32>, secrets: bool) -> Vec<String> {
     let runtime = RuntimeSpec {
         cpu: 2,
         memory_mib: 1024,
@@ -24,6 +28,7 @@ fn args_for(workspace: Option<WorkspaceMode>, model_cid: Option<u32>) -> Vec<Str
         &runtime,
         workspace,
         model_cid,
+        secrets,
     )
     .into_iter()
     .map(|arg| arg.into_string().expect("utf-8"))
@@ -197,4 +202,24 @@ fn only_a_run_with_a_model_policy_gets_a_vsock_device() {
         vec!["vhost-vsock-pci,guest-cid=4242"]
     );
     assert_no_implicit_host_path(&args_for(Some(WorkspaceMode::ReadWrite), Some(4242)));
+}
+
+#[test]
+fn mounted_secrets_are_one_more_share_over_the_same_memory() {
+    for workspace in [
+        None,
+        Some(WorkspaceMode::ReadOnly),
+        Some(WorkspaceMode::ReadWrite),
+    ] {
+        let args = args_of(workspace, None, true);
+        let all = args.join(" ");
+
+        assert_eq!(value_of(&args, "-machine"), vec!["q35,memory-backend=mem"]);
+        assert_eq!(all.matches("memory-backend-memfd,id=mem").count(), 1);
+        assert_eq!(all.matches("tag=naos-secrets").count(), 1);
+        let socket = format!("socket,id=secrets,path={VM_DIR}/secrets.sock");
+        assert!(value_of(&args, "-chardev").contains(&socket.as_str()));
+        assert!(!all.contains("values.sock"), "only the runner talks to it");
+    }
+    assert!(!args().join(" ").contains("secrets"));
 }

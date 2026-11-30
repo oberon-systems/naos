@@ -18,7 +18,8 @@ use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::net::UnixStream;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
+use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 
@@ -34,6 +35,7 @@ use crate::libs::network::NetworkGate;
 use crate::libs::overlay::merge::{Decision, Outcome};
 use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
+use crate::libs::secrets::{self, link};
 use crate::libs::shell::ShellGate;
 
 const MAX_CPU: u32 = 64;
@@ -46,6 +48,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const GIB: u64 = 1024 * 1024 * 1024;
 const ARCHIVE_DIR: &str = "archive";
 const PRIVATE_MODE: u32 = 0o600;
+// How long a VM that is ending may take to follow its secret mount, before it is killed.
+const MOUNT_GRACE: Duration = Duration::from_secs(1);
 const DEFAULT_AGENT: &str = "goose";
 const IMAGE_DIR: &str = "images";
 const VIRTIOFSD_MIN: (u64, u64) = (1, 13);
@@ -117,6 +121,23 @@ struct VmMeta {
     /// The host workspace a writable Run was laid over, where its diff reads the host's side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workspace: Option<PathBuf>,
+    /// The secrets mounted at boot and their guest paths, which a running VM cannot change.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    mounts: BTreeMap<String, String>,
+}
+
+/// What one VM is started with besides its image.
+struct Devices<'a> {
+    workspace: Option<&'a Workspace>,
+    model_cid: Option<u32>,
+    mounts: &'a BTreeMap<String, String>,
+}
+
+/// The connection to the secret mount of one VM; its values last as long as the task.
+struct MountLink {
+    mounts: BTreeMap<String, String>,
+    values: watch::Sender<link::Values>,
+    task: AbortHandle,
 }
 
 #[derive(Debug, Deserialize)]
@@ -156,6 +177,9 @@ pub struct QemuRuntime {
     qemu_img: PathBuf,
     git_binary: PathBuf,
     virtiofsd_binary: PathBuf,
+    /// This program, which also serves the secret mounts.
+    own_binary: PathBuf,
+    mount_links: Mutex<HashMap<String, MountLink>>,
     gates: Mutex<HashMap<String, Arc<RunGates>>>,
     sessions: Mutex<HashMap<String, AbortHandle>>,
     model_sessions: Mutex<HashMap<String, AbortHandle>>,
@@ -176,6 +200,8 @@ impl QemuRuntime {
             qemu_img: config.qemu_img.clone(),
             git_binary: config.git_binary.clone(),
             virtiofsd_binary: config.virtiofsd_binary.clone(),
+            own_binary: std::env::current_exe()?,
+            mount_links: Mutex::new(HashMap::new()),
             gates: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             model_sessions: Mutex::new(HashMap::new()),
@@ -228,6 +254,7 @@ impl QemuRuntime {
                 if let Some(kept) = &held {
                     kept.mcp.refresh(&BTreeMap::new(), &BTreeMap::new());
                 }
+                self.share_values(run);
                 return Err(err);
             }
         };
@@ -243,7 +270,27 @@ impl QemuRuntime {
         kept.mcp.replace(policy("mcp"));
         kept.mcp.refresh(&run.credentials, &run.secrets);
         kept.model.refresh(&run.credentials);
+        self.share_values(run);
         Ok(())
+    }
+
+    /// Hands the secret mount what the Run may read now. A secret whose path changed since the VM
+    /// started is not at the place its operator means, so it has no value.
+    fn share_values(&self, run: &DesiredRun) {
+        let links = self.mount_links.lock().expect("mount links");
+        let Some(link) = links.get(&run.id) else {
+            return;
+        };
+        let names = link
+            .mounts
+            .iter()
+            .filter(|(name, path)| run.mounts.get(*name) == Some(*path))
+            .map(|(name, _)| name);
+        let values = self
+            .gates(&run.id)
+            .map(|gates| gates.mcp.mounted(names))
+            .unwrap_or_default();
+        link.values.send_replace(values);
     }
 
     /// The gates of a running Run, which its MCP session borrows.
@@ -255,6 +302,9 @@ impl QemuRuntime {
     /// the guest sessions that borrowed them and the sessions it opened on external servers.
     fn release(&self, run_id: &str) {
         let gates = self.gates.lock().expect("gates").remove(run_id);
+        if let Some(link) = self.mount_links.lock().expect("mount links").remove(run_id) {
+            link.task.abort();
+        }
         if let Some(session) = self.sessions.lock().expect("sessions").remove(run_id) {
             session.abort();
         }
@@ -269,13 +319,62 @@ impl QemuRuntime {
 
     /// Serves the guest's gate ports unless live sessions already do; a session that ended is
     /// replaced, which is also how a restarted runner reattaches to a running VM.
-    fn attach(&self, vm: &LocalVm, paths: &VmPaths) {
+    fn attach(&self, run: &DesiredRun, vm: &LocalVm, paths: &VmPaths) {
         let Some(gates) = self.gates(&vm.run_id) else {
             tracing::warn!(run_id = %vm.run_id, "no gates registered, the ports stay closed");
             return;
         };
         self.attach_mcp(vm, paths, Arc::clone(&gates));
         self.attach_model(vm, paths, gates);
+        self.attach_secrets(vm, paths);
+        self.share_values(run);
+    }
+
+    /// Connects to the secret mount of a VM that has one. A read in the guest hangs for good once
+    /// the mount is gone, so a VM that outlives it, or that a restarted runner finds without it,
+    /// is killed.
+    fn attach_secrets(&self, vm: &LocalVm, paths: &VmPaths) {
+        let mounts = read_meta(&paths.dir).map_or_else(BTreeMap::new, |meta| meta.mounts);
+        let mut links = self.mount_links.lock().expect("mount links");
+        if mounts.is_empty()
+            || links
+                .get(&vm.run_id)
+                .is_some_and(|link| !link.task.is_finished())
+        {
+            return;
+        }
+        let (values, held) = watch::channel(link::Values::new());
+        let run_id = vm.run_id.clone();
+        let vm_id = vm.vm_id.clone();
+        let control = paths.secrets_control();
+        let known = mounts.clone();
+        let task = tokio::spawn(async move {
+            let opened = |name: &str| {
+                if known.contains_key(name) {
+                    audit::secret_file_read(&run_id, name);
+                }
+            };
+            let Err(err) = link::hold(&control, held, opened).await else {
+                return;
+            };
+            if wait_gone(&vm_id, MOUNT_GRACE).await {
+                return;
+            }
+            tracing::error!(run_id = %run_id, error = %err, "the secret mount is gone");
+            audit::run_failed(&run_id, "the secret mount is gone");
+            if let Err(err) = kill_vm(&vm_id).await {
+                tracing::error!(run_id = %run_id, error = %err, "cannot stop the VM");
+            }
+        });
+        let task = task.abort_handle();
+        links.insert(
+            vm.run_id.clone(),
+            MountLink {
+                mounts,
+                values,
+                task,
+            },
+        );
     }
 
     fn attach_mcp(&self, vm: &LocalVm, paths: &VmPaths, gates: Arc<RunGates>) {
@@ -483,24 +582,45 @@ impl QemuRuntime {
             .stderr(Stdio::from(log))
             .process_group(0)
             .spawn()?;
-        let deadline = Instant::now() + READY_TIMEOUT;
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Err(AgentError::Runtime(format!(
-                    "virtiofsd exited with {status}, see {}",
-                    paths.virtiofsd_log().display()
-                )));
-            }
-            if paths.fs_socket().exists() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(AgentError::Runtime(
-                    "virtiofsd did not open its socket in time".into(),
-                ));
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
+        listening(
+            "virtiofsd",
+            &mut child,
+            &paths.fs_socket(),
+            &paths.virtiofsd_log(),
+        )
+        .await
+    }
+
+    /// Starts the helper that serves the mounted secrets. It is told their names only.
+    async fn mount_secrets<'a>(
+        &self,
+        names: impl Iterator<Item = &'a String>,
+        paths: &VmPaths,
+    ) -> Result<(), AgentError> {
+        let log = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(PRIVATE_MODE)
+            .open(paths.secrets_log())?;
+        let mut child = Command::new(&self.own_binary)
+            .arg(secrets::COMMAND)
+            .arg(paths.secrets_socket())
+            .arg(paths.secrets_control())
+            .args(names)
+            .env_clear()
+            .current_dir(&paths.dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(log))
+            .process_group(0)
+            .spawn()?;
+        listening(
+            "the secret mount",
+            &mut child,
+            &paths.secrets_socket(),
+            &paths.secrets_log(),
+        )
+        .await
     }
 
     async fn launch(
@@ -509,9 +629,13 @@ impl QemuRuntime {
         vm_id: &str,
         paths: &VmPaths,
         base: &Path,
-        workspace: Option<&Workspace>,
-        model_cid: Option<u32>,
+        devices: &Devices<'_>,
     ) -> Result<(), AgentError> {
+        let &Devices {
+            workspace,
+            model_cid,
+            mounts,
+        } = devices;
         let meta = VmMeta {
             vm_id: vm_id.to_owned(),
             run_id: run.id.clone(),
@@ -521,6 +645,7 @@ impl QemuRuntime {
             workspace: workspace
                 .filter(|workspace| workspace.mode == WorkspaceMode::ReadWrite)
                 .map(|workspace| workspace.host.clone()),
+            mounts: mounts.clone(),
         };
         write_private(
             &paths.meta(),
@@ -536,6 +661,7 @@ impl QemuRuntime {
             "workspace": workspace.map(|workspace| workspace.guest.as_str()),
             "workspace_mode": workspace.map(|workspace| mode_name(workspace.mode)),
             "model_port": model_cid,
+            "secret_mounts": secrets::listed(mounts),
         });
         write_private(&paths.session(), session.to_string().as_bytes())?;
 
@@ -575,6 +701,9 @@ impl QemuRuntime {
             }
             self.share(workspace, paths).await?;
         }
+        if !mounts.is_empty() {
+            self.mount_secrets(mounts.keys(), paths).await?;
+        }
 
         let log = OpenOptions::new()
             .write(true)
@@ -589,6 +718,7 @@ impl QemuRuntime {
                 &run.spec.runtime,
                 workspace.map(|workspace| workspace.mode),
                 model_cid,
+                !mounts.is_empty(),
             ))
             .current_dir(&paths.dir)
             .stdin(Stdio::null())
@@ -639,7 +769,7 @@ impl Runtime for QemuRuntime {
 
     async fn sync(&self, run: &DesiredRun, vm: &LocalVm) -> Result<(), AgentError> {
         self.register(run)?;
-        self.attach(vm, &self.paths(&vm.vm_id)?);
+        self.attach(run, vm, &self.paths(&vm.vm_id)?);
         Ok(())
     }
 
@@ -743,7 +873,7 @@ impl QemuRuntime {
             .into_iter()
             .find(|vm| vm.run_id == run.id && vm.running)
         {
-            self.attach(&existing, &self.paths(&existing.vm_id)?);
+            self.attach(run, &existing, &self.paths(&existing.vm_id)?);
             return Ok(existing);
         }
 
@@ -757,6 +887,8 @@ impl QemuRuntime {
         } else {
             None
         };
+        // Before the image download, like every other part of the Run that can be refused.
+        let mounts = self.mounts_of(run)?;
         let digest = run.spec.image.digest.clone();
         self.images.fetch(images, &run.image_url, &digest).await?;
         let cache = self.images.clone();
@@ -783,8 +915,11 @@ impl QemuRuntime {
                 &vm.vm_id,
                 &paths,
                 &base_path,
-                workspace.as_ref(),
-                model_cid,
+                &Devices {
+                    workspace: workspace.as_ref(),
+                    model_cid,
+                    mounts: &mounts,
+                },
             )
             .await;
         drop(base);
@@ -807,7 +942,10 @@ impl QemuRuntime {
                     audit::workspace_shared(&vm.run_id, mode_name(workspace.mode));
                 }
                 audit::vm_created(&vm.vm_id, &vm.run_id);
-                self.attach(&vm, &paths);
+                for name in mounts.keys() {
+                    audit::secret_mounted(&vm.run_id, name);
+                }
+                self.attach(run, &vm, &paths);
                 Ok(vm)
             }
             Err(err) => {
@@ -817,6 +955,17 @@ impl QemuRuntime {
                 Err(err)
             }
         }
+    }
+
+    /// The secrets to mount: those the API gives a path and the Run's own policy lets it read.
+    fn mounts_of(&self, run: &DesiredRun) -> Result<BTreeMap<String, String>, AgentError> {
+        let Some(gates) = self.gates(&run.id) else {
+            return Ok(BTreeMap::new());
+        };
+        let mut mounts = run.mounts.clone();
+        mounts.retain(|name, _| gates.mcp.mountable(name));
+        secrets::check(&mounts)?;
+        Ok(mounts)
     }
 
     /// Stops everything the VM holds; `keep_changes` archives an upper disk instead of deleting it.
@@ -921,32 +1070,63 @@ fn qemu_processes() -> HashMap<String, i32> {
     found
 }
 
-// The namespace sandbox forks, so one share can be more than one process with the same argv.
-fn virtiofsd_pids(paths: &VmPaths) -> Vec<i32> {
-    let mut wanted = b"--socket-path=".to_vec();
-    wanted.extend_from_slice(paths.fs_socket().as_os_str().as_bytes());
+/// Waits until the server of a share has opened the socket QEMU connects to.
+async fn listening(
+    what: &str,
+    child: &mut Child,
+    socket: &Path,
+    log: &Path,
+) -> Result<(), AgentError> {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Err(AgentError::Runtime(format!(
+                "{what} exited with {status}, see {}",
+                log.display()
+            )));
+        }
+        if socket.exists() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(AgentError::Runtime(format!(
+                "{what} did not open its socket in time"
+            )));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+// The servers of both shares. The namespace sandbox of virtiofsd forks, so one share can be more
+// than one process with the same argv.
+fn share_pids(paths: &VmPaths) -> Vec<i32> {
+    let mut workspace = b"--socket-path=".to_vec();
+    workspace.extend_from_slice(paths.fs_socket().as_os_str().as_bytes());
+    let secrets = paths.secrets_socket().into_os_string().into_encoded_bytes();
     own_processes()
         .into_iter()
-        .filter(|(_, args)| args.contains(&wanted))
+        .filter(|(_, args)| args.contains(&workspace) || args.contains(&secrets))
         .map(|(pid, _)| pid)
         .collect()
 }
 
 async fn release_share(paths: &VmPaths) -> Result<(), AgentError> {
-    for pid in virtiofsd_pids(paths) {
+    for pid in share_pids(paths) {
         match kill(Pid::from_raw(pid), Signal::SIGKILL) {
             Ok(()) | Err(Errno::ESRCH) => {}
             Err(err) => {
                 return Err(AgentError::Runtime(format!(
-                    "cannot kill virtiofsd {pid}: {err}"
+                    "cannot kill the share server {pid}: {err}"
                 )))
             }
         }
     }
     let deadline = Instant::now() + KILL_TIMEOUT;
-    while !virtiofsd_pids(paths).is_empty() {
+    while !share_pids(paths).is_empty() {
         if Instant::now() >= deadline {
-            return Err(AgentError::Runtime("virtiofsd survived SIGKILL".into()));
+            return Err(AgentError::Runtime(
+                "a share server survived SIGKILL".into(),
+            ));
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }

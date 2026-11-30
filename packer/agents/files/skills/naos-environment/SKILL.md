@@ -25,8 +25,9 @@ description: How this Naos VM is isolated, how outside access works through MCP 
 
 ## Credentials
 
-- Credentials never live in the VM. A gate adds them on the host side when a request passes its policy.
-- Do not read, print or store secrets, and do not ask the person at the console for them. If a tool demands a login, report that the Run lacks the grant.
+- A gate adds most credentials on the host side when a request passes its policy, so they never enter the VM.
+- The exception is a secret the Run grants to you, through the `secrets__get` tool or as a read-only file, for example under `/run/secrets`. Use it only for what the task needs it for. Never print it, copy it to another file or put it in a prompt. The file can stop being readable at any time; report that instead of keeping a copy.
+- Do not look for any other secrets, and do not ask the person at the console for them. If a tool demands a login, report that the Run lacks the grant.
 
 ## When something is missing
 

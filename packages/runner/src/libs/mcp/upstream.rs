@@ -397,6 +397,27 @@ impl McpGate {
         Some(secret.value.clone())
     }
 
+    /// Whether the policy lets the agent read this secret at any time, so it may be mounted too.
+    pub fn mountable(&self, name: &str) -> bool {
+        let policy = self.policy();
+        policy.granted.iter().any(|granted| granted == name)
+            && policy
+                .rules
+                .always_allows("secrets", "get", &json!({ "name": name }))
+    }
+
+    /// The issued values of these secrets that may be mounted under the policy of this moment.
+    pub fn mounted<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> BTreeMap<String, RunCredential> {
+        let names = names.into_iter().filter(|name| self.mountable(name));
+        let secrets = self.secrets.lock().expect("secrets");
+        names
+            .filter_map(|name| Some((name.clone(), secrets.get(name)?.clone())))
+            .collect()
+    }
+
     pub async fn list_tools(
         &self,
         policy: &Policy,

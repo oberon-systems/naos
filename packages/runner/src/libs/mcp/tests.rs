@@ -1711,3 +1711,55 @@ fn only_a_tool_name_of_mcp_shape_is_logged() {
         assert!(!tool_shaped(tool), "{tool:?}");
     }
 }
+
+#[test]
+fn a_secret_is_mounted_only_while_granted_allowed_and_issued() {
+    let allow = |name: &str| {
+        json!({
+            "server": "secrets", "tool": "get", "effect": "allow",
+            "arguments": {"name": {"equals": name}},
+        })
+    };
+    let document =
+        |granted: Value, rules: Value| json!({"servers": [], "secrets": granted, "rules": rules});
+    let open = document(
+        json!(["agent-key", "late-key"]),
+        json!([allow("agent-key"), allow("late-key"), allow("loose-key")]),
+    );
+    let gate = McpGate::from_snapshot("run_alpha", Some(&open)).expect("gate");
+    let names: Vec<String> = ["agent-key", "late-key", "loose-key", "alpha-token"]
+        .map(str::to_owned)
+        .to_vec();
+    let issued: BTreeMap<String, RunCredential> = ["agent-key", "loose-key", "alpha-token"]
+        .map(|name| {
+            let value = format!("value-{name}");
+            (
+                name.to_owned(),
+                RunCredential {
+                    value,
+                    expires_at: u64::MAX,
+                },
+            )
+        })
+        .into();
+    let mounted = || gate.mounted(&names).into_keys().collect::<Vec<_>>();
+
+    assert!(mounted().is_empty());
+    gate.refresh(&issued, &issued);
+    assert_eq!(mounted(), ["agent-key"]);
+    assert!(gate.mounted(&[]).is_empty());
+
+    let deny = json!({"server": "secrets", "tool": "get", "effect": "deny"});
+    gate.replace(Some(&document(
+        json!(["agent-key"]),
+        json!([allow("agent-key"), deny]),
+    )));
+    assert!(mounted().is_empty());
+    gate.replace(Some(&open));
+    assert_eq!(mounted(), ["agent-key"]);
+    gate.replace(Some(&document(json!([]), json!([allow("agent-key")]))));
+    assert!(mounted().is_empty());
+    gate.replace(Some(&open));
+    gate.refresh(&issued, &BTreeMap::new());
+    assert!(mounted().is_empty());
+}

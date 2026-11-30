@@ -9,10 +9,11 @@ description="Report guest isolation probes to the runner"
 
 session_config=/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw
 lower=/run/naos/lower
+secrets_share=/run/naos-private/secrets
 
 depend() {
     need localmount
-    after modules naos-workspace
+    after modules naos-workspace naos-secrets
 }
 
 session_value() {
@@ -55,6 +56,22 @@ workspace_probe() {
     fi
 }
 
+# The secrets may be at the paths the runner listed and nowhere else, and only to be read.
+secrets_probe() {
+    expected=0
+    for path in "$secrets_share" $(echo "$1" | tr ' ' '\n' | sed 's/^[^=]*=//'); do
+        grep -qF "naos-secrets $path virtiofs ro," /proc/mounts || echo " secret-missing"
+        expected=$((expected + 1))
+    done
+    [ "$(grep -c '^naos-secrets ' /proc/mounts)" -eq "$expected" ] || echo " secret-mounts"
+    # As with the workspace, the write goes past the guest's own read-only mount.
+    mount -o remount,rw,nosuid,nodev,noexec "$secrets_share" 2> /dev/null
+    if touch "$secrets_share/.naos-probe" 2> /dev/null; then
+        echo " secrets-writable"
+    fi
+    mount -o remount,ro,nosuid,nodev,noexec "$secrets_share" 2> /dev/null
+}
+
 # The runner answers on this port, so a ping proves the channel end to end.
 mcp_ping() {
     exec 3<> "$1" || return 1
@@ -82,13 +99,18 @@ start() {
     done
     [ "$disks" -eq "$expected_disks" ] || failures="$failures disks=$disks"
 
-    # The only host filesystem allowed is the workspace share, and only where it was mounted.
+    # Only the workspace share and, when the runner listed them, the mounted secrets are allowed,
+    # and only where they were mounted.
+    secrets=$(session_value secret_mounts)
+    allowed='^naos-workspace '
+    [ -z "$secrets" ] || allowed='^naos-(workspace|secrets) '
     grep -q ' 9p ' /proc/mounts && failures="$failures host-mounts"
-    grep ' virtiofs ' /proc/mounts | grep -qv '^naos-workspace ' && failures="$failures host-mounts"
+    grep ' virtiofs ' /proc/mounts | grep -qvE "$allowed" && failures="$failures host-mounts"
+    [ -z "$secrets" ] || failures="$failures$(secrets_probe "$secrets" | tr -d '\n')"
     if [ -n "$workspace" ]; then
         grep -q "^naos-workspace $lower virtiofs ro," /proc/mounts || failures="$failures host-mounts"
         failures="$failures$(workspace_probe "$workspace" "$mode")"
-    elif grep -q ' virtiofs ' /proc/mounts; then
+    elif grep -q '^naos-workspace ' /proc/mounts; then
         failures="$failures host-mounts"
     fi
 
@@ -97,8 +119,8 @@ start() {
         [ "$name" = lo ] || failures="$failures interface=$name"
     done
 
-    # Disks (2) and serial ports (3), plus the workspace share (0x1a) and the model
-    # gateway's vsock (0x13) when the Run has them.
+    # Disks (2) and serial ports (3), plus a share (0x1a) each for the workspace and the mounted
+    # secrets and the model gateway's vsock (0x13) when the Run has them.
     model_port=$(sed -n 's/.*"model_port": *\([0-9][0-9]*\).*/\1/p' "$session_config" 2> /dev/null)
     # Each class is counted, so a second host-backed device of an allowed kind still fails.
     serials=0 shares=0 vsock=0
@@ -115,6 +137,7 @@ start() {
     [ "$serials" -eq 1 ] || failures="$failures serials=$serials"
     expected_shares=0
     [ -z "$workspace" ] || expected_shares=1
+    [ -z "$secrets" ] || expected_shares=$((expected_shares + 1))
     [ "$shares" -eq "$expected_shares" ] || failures="$failures shares=$shares"
     expected_vsock=0
     [ -z "$model_port" ] || expected_vsock=1

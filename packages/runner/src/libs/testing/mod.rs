@@ -100,6 +100,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         policies: BTreeMap::new(),
         credentials: BTreeMap::new(),
         secrets: BTreeMap::new(),
+        mounts: BTreeMap::new(),
         merge: None,
     }
 }

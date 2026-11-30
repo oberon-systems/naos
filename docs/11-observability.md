@@ -97,7 +97,8 @@ target, and appends it to its spool. The events are those of the runtime
 `lease_fenced`, `runner_registered`, `runner_credentials_dropped`,
 `console_attached`, and every gate decision, `network_allowed`,
 `network_denied`, `shell_allowed`, `shell_denied`, `mcp_call` and
-`model_call`.
+`model_call`. `secret_mounted` and `secret_file_read` name the mounted
+secrets of a Run ([08](08-mcp-gate.md#mounted-files)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails

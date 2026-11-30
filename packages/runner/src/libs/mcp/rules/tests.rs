@@ -275,3 +275,53 @@ fn a_dot_segment_after_an_allowed_prefix_never_matches() {
         Ok(("docs://alpha/", 0))
     );
 }
+
+#[test]
+fn a_standing_grant_needs_an_allow_without_a_budget_and_no_deny() {
+    let get = |effect: &str, extra: Value| {
+        let mut rule = json!({
+            "server": "secrets", "tool": "get", "effect": effect,
+            "arguments": {"name": {"equals": "agent-key"}},
+        });
+        for (key, value) in extra.as_object().expect("object") {
+            rule[key] = value.clone();
+        }
+        rule
+    };
+    let allow = get("allow", json!({}));
+    let any = json!({"server": "secrets", "tool": "*", "effect": "deny"});
+    let cases = [
+        (json!([allow]), true),
+        (json!([]), false),
+        (json!([get("deny", json!({}))]), false),
+        (json!([allow, get("deny", json!({}))]), false),
+        (json!([any, allow]), false),
+        (json!([get("allow", json!({"max_calls": 1}))]), false),
+        (
+            json!([get("allow", json!({"max_calls_per_minute": 9}))]),
+            false,
+        ),
+        (json!([get("allow", json!({"max_calls": 1})), allow]), true),
+    ];
+
+    for (document, expected) in cases {
+        let rules = rules(document.clone());
+        let always = |name: &str| rules.always_allows("secrets", "get", &json!({"name": name}));
+        assert_eq!(always("agent-key"), expected, "{document}");
+        assert!(!always("other-key"), "{document}");
+        assert!(!rules.always_allows("alpha", "get", &json!({"name": "agent-key"})));
+    }
+}
+
+#[test]
+fn a_standing_grant_is_checked_without_charging_a_budget() {
+    let rules = rules(json!([{
+        "server": "alpha", "tool": "search", "effect": "allow", "max_calls": 1,
+    }]));
+
+    for _ in 0..3 {
+        assert!(!rules.always_allows("alpha", "search", &json!({})));
+    }
+    assert!(allowed(&rules, json!({})));
+    assert!(!allowed(&rules, json!({})));
+}

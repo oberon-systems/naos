@@ -16,6 +16,7 @@ use libs::credentials::CredentialStore;
 use libs::error::AgentError;
 use libs::image::HttpImages;
 use libs::runtime::QemuRuntime;
+use libs::secrets;
 
 const USAGE: &str = "usage: naos-runner [console <run_id>]";
 
@@ -55,6 +56,13 @@ fn run() -> Result<(), AgentError> {
                 let spool = Spool::new(&config.state_dir);
                 audit::install(spool.clone());
                 console::attach(&config.runtime.vm_dir, &run_id, &spool)
+            }
+            _ => Err(AgentError::Config(USAGE.into())),
+        },
+        // The runner starts this itself, one per VM with mounted secrets.
+        Some(secrets::COMMAND) => match (args.next(), args.next()) {
+            (Some(socket), Some(control)) => {
+                secrets::server::serve(socket.as_ref(), control.as_ref(), args.collect())
             }
             _ => Err(AgentError::Config(USAGE.into())),
         },
