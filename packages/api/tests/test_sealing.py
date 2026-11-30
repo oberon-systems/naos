@@ -22,6 +22,7 @@ Configure = Callable[..., Settings]
 FIRST, SECOND = "1" * 64, "2" * 64
 VALUE = "secret-alpha-value"
 BEFORE_SEALING = "0003"
+SEALING = "0004"
 
 
 def _use(configure: Configure, kid: str | None, keys: Any = ...) -> None:
@@ -215,6 +216,14 @@ def _rows(db: Database) -> dict[str, str]:
     return {row.name: row.value for row in rows}
 
 
+def _back_to_sealing(db: Database) -> None:
+    """Undoes what came after the sealing, which must leave every value as it is."""
+    sealed = _rows(db)
+    while schema.downgrade(db.engine) != SEALING:
+        pass
+    assert _rows(db) == sealed
+
+
 def test_the_migration_seals_every_stored_value_and_the_downgrade_opens_it(plain: Database) -> None:
     assert main(["migrate"]) == 0
     sealed = _rows(plain)
@@ -224,6 +233,7 @@ def test_the_migration_seals_every_stored_value_and_the_downgrade_opens_it(plain
         issued = issue_credentials(session, {"alpha", "beta"}, 100, 60)
     assert {n: c.value for n, c in issued.items()} == {"alpha": "value-alpha", "beta": "value-beta"}
 
+    _back_to_sealing(plain)
     assert main(["downgrade"]) == 0
     assert _rows(plain) == {"alpha": "value-alpha", "beta": "value-beta"}
 
@@ -244,11 +254,14 @@ def test_a_downgrade_that_cannot_open_every_value_changes_nothing(
     plain: Database, configure: Configure
 ) -> None:
     assert main(["migrate"]) == 0
+    _back_to_sealing(plain)
     sealed = _rows(plain)
     _use(configure, "k1", {"k1": SECOND})
 
     assert main(["downgrade"]) == 1
     assert _rows(plain) == sealed
+    with plain.engine.connect() as connection:
+        assert schema.current(connection) == SEALING
 
 
 def test_a_failure_after_the_first_value_rolls_it_back(

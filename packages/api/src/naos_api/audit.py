@@ -59,6 +59,7 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "secret_created": frozenset({"name"}),
     "secret_rotated": frozenset({"name"}),
     "secret_expiry_changed": frozenset({"name", "from", "to"}),
+    "secret_mount_changed": frozenset({"name", "from", "to"}),
     "secret_deleted": frozenset({"name"}),
     "secret_delete_refused": frozenset({"name", "named_by", "held_by"}),
     "mcp_server_registered": frozenset({"name"}),

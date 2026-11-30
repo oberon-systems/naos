@@ -1,12 +1,14 @@
 import json
 import logging
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlmodel import Session, col, func, select
 
 from naos_api import audit
@@ -14,6 +16,7 @@ from naos_api.errors import NotFoundError, SecretBusyError, SecretConflictError
 from naos_api.lifecycle import CREDENTIAL_BOUND, RunStatus
 from naos_api.mcp import granted_secrets
 from naos_api.models import AuditEvent, McpServer, Policy, Run, Secret, SecretMeta
+from naos_api.mounts import GUEST_HOME
 from naos_api.sealing import UnsealError, keyring
 from naos_api.spec import PolicyKind
 
@@ -23,6 +26,45 @@ SecretName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
 SecretValue = Annotated[
     str, Field(max_length=8192, pattern=r"^[\x21-\x7e \t\r\n]*[\x21-\x7e][\x21-\x7e \t\r\n]*$")
 ]
+
+MOUNT_ROOT = PurePosixPath("/run/secrets")
+_SEGMENT = re.compile(r"[A-Za-z0-9._-]{1,255}")
+# What the agents and the login shell of the image read their settings from.
+_SETTINGS = frozenset(
+    {
+        ".ash_history",
+        ".bash_login",
+        ".bash_logout",
+        ".bash_profile",
+        ".bashrc",
+        ".claude",
+        ".claude.json",
+        ".config",
+        ".gemini",
+        ".local",
+        ".profile",
+        ".tmux.conf",
+    }
+)
+
+
+def _mount_path(raw: str) -> str:
+    root, *parts = raw.split("/")
+    if root or not all(_SEGMENT.fullmatch(part) and part not in (".", "..") for part in parts):
+        raise ValueError("the path must be absolute and normalized, of letters, digits, . _ and -")
+    path = PurePosixPath(raw)
+    if MOUNT_ROOT in path.parents:
+        return raw
+    if GUEST_HOME not in path.parents:
+        raise ValueError(f"the path must be under {MOUNT_ROOT} or {GUEST_HOME}")
+    first = path.relative_to(GUEST_HOME).parts[0]
+    if first in _SETTINGS:
+        raise ValueError(f"{GUEST_HOME / first} holds settings and cannot be mounted over")
+    return raw
+
+
+# Short enough for every path the guest builds from it.
+MountPath = Annotated[str, Field(max_length=255), AfterValidator(_mount_path)]
 
 EXPIRING = 7 * 86_400
 
@@ -75,12 +117,14 @@ def _find(session: Session, name: str) -> Secret | None:
     return session.exec(select(Secret).where(col(Secret.name) == name)).first()
 
 
-def create_secret(session: Session, name: str, value: str, expires_at: int | None) -> Secret:
+def create_secret(
+    session: Session, name: str, value: str, expires_at: int | None, mount: str | None = None
+) -> Secret:
     if _find(session, name) is not None:
         raise SecretConflictError(f"secret {name} already exists")
     owner = f"sec_{uuid4().hex}"
     sealed = keyring().seal(owner, value)
-    secret = Secret(id=owner, name=name, value=sealed, expires_at=expires_at)
+    secret = Secret(id=owner, name=name, value=sealed, expires_at=expires_at, mount=mount)
     session.add(secret)
     audit.record(session, "secret_created", actor="operator", name=name)
     try:
@@ -247,6 +291,17 @@ def set_expiry(session: Session, name: str, expires_at: int | None) -> Secret:
     return secret
 
 
+def set_mount(session: Session, name: str, mount: str | None) -> Secret:
+    secret = get_secret(session, name)
+    moved: dict[str, Any] = {"from": secret.mount, "to": mount}
+    secret.mount = mount
+    session.add(secret)
+    audit.record(session, "secret_mount_changed", actor="operator", name=name, **moved)
+    session.commit()
+    session.refresh(secret)
+    return secret
+
+
 # A policy is named by its name; a registry entry and an unnamed policy by their id.
 def _busy_detail(view: SecretView, names: dict[str, str | None]) -> str:
     role = {"reg": "server", "model": "provider"}
@@ -284,6 +339,16 @@ def delete_secret(session: Session, name: str, now: int) -> None:
     session.delete(secret)
     audit.record(session, "secret_deleted", actor="operator", name=name)
     session.commit()
+
+
+# An expired secret keeps its path, so the file comes back once the secret is valid again.
+def mounts_of(session: Session, names: Collection[str]) -> dict[str, str]:
+    if not names:
+        return {}
+    statement = select(Secret.name, Secret.mount).where(
+        col(Secret.name).in_(names), col(Secret.mount).is_not(None)
+    )
+    return {name: mount for name, mount in session.exec(statement).all() if mount is not None}
 
 
 def issue_credentials(

@@ -7,7 +7,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlmodel import SQLModel, inspect
+from sqlmodel import SQLModel, inspect, text
 
 from naos_api import schema
 from naos_api.app import create_app
@@ -141,3 +141,21 @@ def test_an_unversioned_database_that_differs_is_not_stamped(
 
 def test_downgrade_needs_a_revision(settings: Settings) -> None:
     assert main(["downgrade"]) == 1
+
+
+def test_stored_secrets_are_not_mounted_after_the_upgrade(engine: Engine) -> None:
+    row = "INSERT INTO secrets (id, name, created_at, value) VALUES ('sec_1', 'alpha', 1, 'v1.x.y')"
+    upgrade_to(engine, "0004")
+    with engine.begin() as connection:
+        connection.execute(text(row))
+
+    upgrade_to(engine, "0005")
+
+    with engine.connect() as connection:
+        stored = connection.execute(text("SELECT id, value, mount FROM secrets")).all()
+    assert [tuple(found) for found in stored] == [("sec_1", "v1.x.y", None)]
+    assert schema.downgrade(engine) == "0004"
+    with engine.connect() as connection:
+        kept = connection.execute(text("SELECT id, value FROM secrets")).all()
+    assert [tuple(found) for found in kept] == [("sec_1", "v1.x.y")]
+    assert "mount" not in {column["name"] for column in inspect(engine).get_columns("secrets")}

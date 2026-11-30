@@ -155,6 +155,7 @@ class SecretMeta(SQLModel):
     expires_at: int | None = None
     created_at: int = Field(default_factory=now_ts)
     rotated_at: int | None = None
+    mount: str | None = None
 
 
 class Secret(SecretMeta, table=True):

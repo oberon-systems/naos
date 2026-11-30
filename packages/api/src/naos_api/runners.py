@@ -13,7 +13,7 @@ from naos_api.images.service import check_image
 from naos_api.lifecycle import CREDENTIAL_BOUND, TERMINAL, RunStatus
 from naos_api.models import Lease, Merge, Policy, Run, Runner
 from naos_api.policies import held_document
-from naos_api.secrets import IssuedCredential, issue_credentials
+from naos_api.secrets import IssuedCredential, issue_credentials, mounts_of
 from naos_api.spec import PolicyKind, RunSpec
 
 S = RunStatus
@@ -94,6 +94,7 @@ class DesiredRun:
     policies: dict[PolicyKind, dict[str, Any] | None]
     credentials: dict[str, IssuedCredential]
     secrets: dict[str, IssuedCredential]
+    mounts: dict[str, str]
     merge: dict[str, Any] | None
 
 
@@ -531,9 +532,9 @@ def _credentials(
     policies: dict[PolicyKind, dict[str, Any] | None],
     now: int,
     ttl: int,
-) -> tuple[dict[str, IssuedCredential], dict[str, IssuedCredential]]:
+) -> tuple[dict[str, IssuedCredential], dict[str, IssuedCredential], dict[str, str]]:
     if run.status not in CREDENTIAL_BOUND:
-        return {}, {}
+        return {}, {}, {}
     names = runs.credential_names(policies[PolicyKind.MCP], policies[PolicyKind.MODEL])
     granted = set((policies[PolicyKind.MCP] or {}).get("secrets", [])) - names
     issued = issue_credentials(session, names | granted, now, ttl)
@@ -548,7 +549,8 @@ def _credentials(
             ttl=ttl,
         )
     own = {name: value for name, value in issued.items() if name in names}
-    return own, {name: value for name, value in issued.items() if name in granted}
+    secrets = {name: value for name, value in issued.items() if name in granted}
+    return own, secrets, mounts_of(session, granted)
 
 
 def _decision(session: Session, run: Run) -> dict[str, Any] | None:
@@ -574,7 +576,9 @@ def desired_state(
     desired: list[DesiredRun] = []
     for run in assigned:
         policies = _policies(session, run)
-        credentials, secrets = _credentials(session, runner_id, run, policies, now, credential_ttl)
+        credentials, secrets, mounts = _credentials(
+            session, runner_id, run, policies, now, credential_ttl
+        )
         desired.append(
             DesiredRun(
                 run=run,
@@ -582,6 +586,7 @@ def desired_state(
                 policies=policies,
                 credentials=credentials,
                 secrets=secrets,
+                mounts=mounts,
                 merge=_decision(session, run),
             )
         )

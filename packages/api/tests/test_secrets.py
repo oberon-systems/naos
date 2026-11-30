@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlmodel import Session, select
 
 from naos_api.models import AuditEvent
@@ -340,3 +341,125 @@ def test_a_refused_value_is_never_echoed(client: TestClient, value: str) -> None
         assert answer.status_code == 422
         assert "canary" not in answer.text
         assert answer.json()["detail"][0]["loc"][-1] == "value"
+
+
+GUEST_FILE = "/home/naos/.alpha/token.json"
+
+
+def _mount(client: TestClient, name: str, mount: Any) -> Response:
+    answer: Response = client.put(f"/api/v1/secrets/{name}/mount", json={"mount": mount})
+    return answer
+
+
+def test_a_secret_is_not_mounted_unless_it_has_a_path(client: TestClient) -> None:
+    plain = _secret(client, "alpha-key")
+    mounted = _secret(client, "beta-key", mount="/run/secrets/beta")
+
+    assert plain["mount"] is None
+    assert mounted["mount"] == "/run/secrets/beta"
+    assert client.get("/api/v1/secrets/beta-key").json()["mount"] == "/run/secrets/beta"
+    assert [row["mount"] for row in client.get("/api/v1/secrets").json()] == [
+        None,
+        "/run/secrets/beta",
+    ]
+
+
+def test_a_mount_is_set_changed_and_removed(client: TestClient) -> None:
+    _secret(client, "alpha-key")
+
+    assert _mount(client, "alpha-key", GUEST_FILE).json()["mount"] == GUEST_FILE
+    client.post("/api/v1/secrets/alpha-key/rotate", json={"value": ROTATED})
+    assert client.get("/api/v1/secrets/alpha-key").json()["mount"] == GUEST_FILE
+    assert _mount(client, "alpha-key", None).json()["mount"] is None
+    assert _mount(client, "missing", None).status_code == 404
+    assert client.put("/api/v1/secrets/alpha-key/mount", json={}).status_code == 422
+    trail = client.get("/api/v1/audit", params={"event": "secret_mount_changed"}).json()
+    assert [row["data"] for row in trail] == [
+        {"name": "alpha-key", "from": None, "to": GUEST_FILE},
+        {"name": "alpha-key", "from": GUEST_FILE, "to": None},
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "",
+        "token",
+        "/",
+        "/etc/passwd",
+        "/run/naos/agent.env",
+        "/run/secrets",
+        "/run/secrets/",
+        "/run/secretsalpha/token",
+        "/run/secrets/../naos/agent.env",
+        "/run/secrets/./token",
+        "/run/secrets//token",
+        "/run/secrets/token/",
+        "/run/secrets/to ken",
+        "/run/secrets/token\n",
+        "/run/secrets/" + "a" * 256,
+        "/run/secrets/" + "/".join(["alpha"] * 50),
+        "/home/naos",
+        "/home/beta/token",
+        "/home/naos/.profile",
+        "/home/naos/.bashrc",
+        "/home/naos/.claude.json",
+        "/home/naos/.claude/settings.json",
+        "/home/naos/.gemini/settings.json",
+        "/home/naos/.config/goose/config.yaml",
+    ],
+)
+def test_a_mount_path_outside_the_allowed_set_is_refused(client: TestClient, path: str) -> None:
+    body = {"name": "alpha-key", "value": VALUE, "mount": path}
+    _secret(client, "beta-key")
+
+    assert client.post("/api/v1/secrets", json=body).status_code == 422
+    assert _mount(client, "beta-key", path).status_code == 422
+    assert _names(client) == ["beta-key"]
+    assert client.get("/api/v1/secrets/beta-key").json()["mount"] is None
+
+
+def test_a_run_is_told_the_mounts_of_its_granted_secrets_only(
+    client: TestClient,
+    register: Register,
+    spec_body: dict[str, Any],
+    mcp_body: dict[str, Any],
+    clock: Callable[[], int],
+) -> None:
+    _secret(client, "alpha-token", mount="/run/secrets/naos-own")
+    _secret(client, "agent-key", "secret-agent-value", mount=GUEST_FILE)
+    _secret(client, "gone-key", expires_at=clock(), mount="/run/secrets/gone")
+    _secret(client, "other-key", mount="/run/secrets/other")
+    spec_body["mcp"] = {"policy": _mcp_policy(client, GRANT)}
+    client.post("/api/v1/runs", json=spec_body, headers={"Idempotency-Key": "key-1"})
+    runner = register()
+    bearer = {"Authorization": f"Bearer {runner['token']}"}
+    path = f"/api/v1/runners/{runner['runner_id']}"
+    client.post(f"{path}/heartbeat", json={"capacity": 1}, headers=bearer)
+
+    [desired] = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+
+    assert desired["mounts"] == {"agent-key": GUEST_FILE, "gone-key": "/run/secrets/gone"}
+    # A released runner refuses the whole answer over a field it does not know here.
+    for issued in (*desired["secrets"].values(), *desired["credentials"].values()):
+        assert set(issued) == {"value", "expires_at"}
+    _mount(client, "agent-key", None)
+    [desired] = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+    assert desired["mounts"] == {"gone-key": "/run/secrets/gone"}
+    assert set(desired["secrets"]) == {"agent-key"}
+
+
+def test_a_path_alone_grants_nothing(
+    client: TestClient, register: Register, spec_body: dict[str, Any]
+) -> None:
+    _secret(client, "agent-key", mount=GUEST_FILE)
+    client.post("/api/v1/runs", json=spec_body, headers={"Idempotency-Key": "key-1"})
+    runner = register()
+    bearer = {"Authorization": f"Bearer {runner['token']}"}
+    path = f"/api/v1/runners/{runner['runner_id']}"
+    client.post(f"{path}/heartbeat", json={"capacity": 1}, headers=bearer)
+
+    [desired] = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+
+    assert desired["mounts"] == {}
+    assert desired["secrets"] == {}

@@ -187,6 +187,7 @@ class DesiredRunOut(BaseModel):
     policies: dict[PolicyKind, dict[str, Any] | None]
     credentials: dict[str, CredentialOut]
     secrets: dict[str, CredentialOut]
+    mounts: dict[str, str]
     merge: dict[str, Any] | None
 
 
@@ -264,6 +265,7 @@ def desired_runs(
                 policies=item.policies,
                 credentials=_issued(item.credentials),
                 secrets=_issued(item.secrets),
+                mounts=item.mounts,
                 merge=item.merge,
             )
             for item in desired

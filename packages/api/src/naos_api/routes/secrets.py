@@ -7,7 +7,14 @@ from naos_api import secrets
 from naos_api.clock import NowDep
 from naos_api.models import MAX_INT, Secret
 from naos_api.routes.deps import SessionDep
-from naos_api.secrets import SecretDetail, SecretName, SecretState, SecretValue, SecretView
+from naos_api.secrets import (
+    MountPath,
+    SecretDetail,
+    SecretName,
+    SecretState,
+    SecretValue,
+    SecretView,
+)
 from naos_api.spec import StrictModel
 
 Expiry = Annotated[StrictInt, Field(ge=0, le=MAX_INT)] | None
@@ -17,6 +24,7 @@ class SecretCreate(StrictModel):
     name: SecretName
     value: SecretValue
     expires_at: Expiry = None
+    mount: MountPath | None = None
 
 
 class SecretRotate(StrictModel):
@@ -25,6 +33,10 @@ class SecretRotate(StrictModel):
 
 class SecretExpiry(StrictModel):
     expires_at: Expiry
+
+
+class SecretMount(StrictModel):
+    mount: MountPath | None
 
 
 def _view(session: SessionDep, secret: Secret, now: int) -> SecretView:
@@ -36,7 +48,7 @@ router = APIRouter()
 
 @router.post("/secrets", status_code=201)
 def create_secret(body: SecretCreate, session: SessionDep, now: NowDep) -> SecretView:
-    secret = secrets.create_secret(session, body.name, body.value, body.expires_at)
+    secret = secrets.create_secret(session, body.name, body.value, body.expires_at, body.mount)
     return _view(session, secret, now)
 
 
@@ -64,6 +76,11 @@ def rotate_secret(name: str, body: SecretRotate, session: SessionDep, now: NowDe
 @router.patch("/secrets/{name}")
 def set_expiry(name: str, body: SecretExpiry, session: SessionDep, now: NowDep) -> SecretView:
     return _view(session, secrets.set_expiry(session, name, body.expires_at), now)
+
+
+@router.put("/secrets/{name}/mount")
+def set_mount(name: str, body: SecretMount, session: SessionDep, now: NowDep) -> SecretView:
+    return _view(session, secrets.set_mount(session, name, body.mount), now)
 
 
 @router.delete("/secrets/{name}", status_code=204)
