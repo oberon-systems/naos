@@ -53,6 +53,36 @@
     root.querySelector("[data-secret-confirm]").hidden = true;
   }
 
+  // a path that is hidden is disabled too, so it is neither required nor posted
+  function mount(select) {
+    const field = select.closest("[data-secret-mount-field]");
+    const hint = field.querySelector("[data-secret-mount-hint]");
+    const path = field.querySelector("[data-secret-mount-path]");
+    const on = select.value === "yes";
+    path.hidden = !on;
+    path.querySelector("input").disabled = !on;
+    field.querySelector("[data-secret-mount-note]").hidden = on;
+    hint.textContent = on ? hint.dataset.on : hint.dataset.off;
+    accept(field);
+  }
+
+  // what the api refused was the path as it was posted, not the one being typed now
+  function accept(field) {
+    const error = field.querySelector("[data-secret-mount-error]");
+    if (error) {
+      error.remove();
+      field.querySelector("[data-secret-mount-path]").classList.remove("secret__path--refused");
+      field.querySelector("[name='path']").removeAttribute("aria-invalid");
+    }
+  }
+
+  document.addEventListener("input", (event) => {
+    const path = event.target.closest("[data-secret-mount-path]");
+    if (path) {
+      accept(path.closest("[data-secret-mount-field]"));
+    }
+  });
+
   document.addEventListener("click", (event) => {
     const eye = event.target.closest("[data-secret-eye]");
     const reply = event.target.closest("[data-secret-confirm-answer]");
@@ -64,6 +94,11 @@
   });
 
   document.addEventListener("change", (event) => {
+    const mounted = event.target.closest("[data-secret-mount]");
+    if (mounted) {
+      mount(mounted);
+      return;
+    }
     const select = event.target.closest("[data-secret-term]");
     if (!select) {
       return;

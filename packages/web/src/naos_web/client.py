@@ -28,9 +28,12 @@ async def _send(ws: AsyncWebSocketSession, outbox: "asyncio.Queue[bytes | str]")
 class ApiError(Exception):
     """The api refused or never answered, so the page says so instead of inventing data."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(
+        self, message: str, status: int | None = None, fields: dict[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.fields = fields or {}
 
 
 SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
@@ -63,6 +66,20 @@ def detail_of(response: httpx.Response) -> str:
         ]
         return f": {'; '.join(found)}" if found else ""
     return f": {detail}" if isinstance(detail, str) else ""
+
+
+def invalid_fields(response: httpx.Response) -> dict[str, str]:
+    """Why each field of a body was refused, never the input: an answer may echo a secret."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return {}
+    found: dict[str, str] = {}
+    for item in detail if isinstance(detail, list) else ():
+        loc = item.get("loc") if isinstance(item, dict) else None
+        if isinstance(loc, list) and len(loc) > 1 and loc[0] == "body":
+            found.setdefault(str(loc[1]), str(item.get("msg", "")).removeprefix("Value error, "))
+    return found
 
 
 @dataclass(frozen=True)
@@ -235,7 +252,11 @@ class ApiClient:
             response.raise_for_status()
         except httpx.HTTPStatusError as err:
             status = err.response.status_code
-            raise ApiError(f"the api answered {status}{detail_of(err.response)}", status) from err
+            raise ApiError(
+                f"the api answered {status}{detail_of(err.response)}",
+                status,
+                invalid_fields(err.response),
+            ) from err
         except httpx.HTTPError as err:
             raise ApiError("the api did not answer") from err
         return response
@@ -520,8 +541,10 @@ class ApiClient:
         return rows
 
     # A value goes up in these two bodies and nowhere else; no answer carries it back.
-    async def create_secret(self, name: str, value: str, expires_at: int | None) -> Row:
-        body = {"name": name, "value": value, "expires_at": expires_at}
+    async def create_secret(
+        self, name: str, value: str, expires_at: int | None, mount: str | None
+    ) -> Row:
+        body = {"name": name, "value": value, "expires_at": expires_at, "mount": mount}
         row: Row = await self._call("POST", "/secrets", json=body)
         return row
 
@@ -531,6 +554,10 @@ class ApiClient:
 
     async def set_secret_expiry(self, name: str, expires_at: int | None) -> Row:
         row: Row = await self._call("PATCH", f"/secrets/{name}", json={"expires_at": expires_at})
+        return row
+
+    async def set_secret_mount(self, name: str, mount: str | None) -> Row:
+        row: Row = await self._call("PUT", f"/secrets/{name}/mount", json={"mount": mount})
         return row
 
     async def delete_secret(self, name: str) -> None:

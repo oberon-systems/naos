@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import stub_api
 from fastapi.testclient import TestClient
 from stub_api import MCPSRV, MODELPOL, NOW, WRITES, policy_row
 
@@ -76,7 +77,7 @@ def test_the_overview_reads_metadata_and_who_names_and_holds_it(client: TestClie
     assert f'hx-get="/policies/{MCPSRV}"' not in body
     assert "mcp registry \u00b7 credential of server alpha" in body
     assert "HELD BY \u00b7 1 RUN" in body and 'hx-get="/runs/run_9f21c4"' in body
-    for act in ("rotate", "expiry", "delete"):
+    for act in ("rotate", "expiry", "mount", "delete"):
         assert f'hx-get="/secrets/alpha-token/{act}"' in body
 
 
@@ -143,7 +144,12 @@ def test_a_new_secret_is_posted_once_and_opens_by_name(
         (
             "POST",
             "/secrets",
-            {"name": "delta-token", "value": VALUE, "expires_at": NOW + 7 * DAY},
+            {
+                "name": "delta-token",
+                "value": VALUE,
+                "expires_at": NOW + 7 * DAY,
+                "mount": None,
+            },
             None,
         )
     ]
@@ -280,3 +286,127 @@ def test_a_named_policy_is_shown_by_its_name(
 
     assert re.search(rf'href="/policies/{MODELPOL}"[^>]*>model_alpha</a>', overview)
     assert f'title="{MODELPOL}">model_alpha</div>' in used
+
+
+SETTINGS = "/home/naos/.claude/settings.json"
+REASON = "/home/naos/.claude holds settings and cannot be mounted over"
+ON = r'<option value="yes"[^>]*selected'
+OFF = r'<option value="no"[^>]*selected'
+PATH_OFF = r"data-secret-mount-path hidden> <input[^>]*disabled"
+
+
+def test_a_new_secret_is_not_mounted_unless_asked(client: TestClient) -> None:
+    body = flat(client.get("/secrets/_new", headers=HX).text)
+
+    assert re.search(OFF, body) and not re.search(ON, body)
+    assert re.search(PATH_OFF, body)
+    assert ">not mounted</span>" in body
+    assert "Below /run/secrets or /home/naos" in body and "A path grants nothing" in body
+    assert body.index('id="secret-term"') < body.index('id="secret-mount"')
+
+
+def test_a_new_secret_carries_its_path_only_when_mounted(
+    client: TestClient, writes: list[Any]
+) -> None:
+    form = {"name": "delta-token", "value": VALUE, "term": "7d", "path": " /run/secrets/delta "}
+    client.post("/secrets/_new", data=form | {"mount": "yes"}, headers=HX)
+    client.post("/secrets/_new", data=form | {"mount": "no"}, headers=HX)
+    client.post("/secrets/_new", data=form, headers=HX)
+
+    assert [write[2]["mount"] for write in writes] == ["/run/secrets/delta", None, None]
+
+
+def test_a_refused_path_is_explained_under_its_field(client: TestClient) -> None:
+    mount = {"mount": "yes", "path": SETTINGS}
+    form = {"name": "delta-token", "value": VALUE, "term": "3h"} | mount
+    created = flat(client.post("/secrets/_new", data=form, headers=HX).text)
+    moved = flat(client.post("/secrets/alpha-token/mount", data=mount, headers=HX).text)
+
+    for body in (created, moved):
+        assert f"data-secret-mount-error>{REASON}</span>" in body
+        assert f'value="{SETTINGS}"' in body and 'aria-invalid="true"' in body
+        assert re.search(ON, body) and not re.search(PATH_OFF, body)
+        assert "canary-input" not in body and VALUE not in body
+        assert "Value error" not in body and "dialog__error" not in body
+    assert 'value="delta-token"' in created and "data-secret-value></textarea>" in created
+    assert re.search(r'<option value="3h"[^>]*selected', created)
+
+
+def test_a_mount_without_a_path_never_reaches_the_api(
+    client: TestClient, writes: list[Any]
+) -> None:
+    mount = {"mount": "yes", "path": "  "}
+    form = {"name": "delta-token", "value": VALUE, "term": "7d"} | mount
+
+    for url, data in (("/secrets/_new", form), ("/secrets/alpha-token/mount", mount)):
+        body = flat(client.post(url, data=data, headers=HX).text)
+        assert "data-secret-mount-error>a mounted secret needs a path</span>" in body
+        assert VALUE not in body
+    assert writes == []
+
+
+def test_a_bad_value_beside_a_bad_path_is_not_hidden(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = [
+        {"loc": ["body", "value"], "msg": "bad", "input": VALUE},
+        {"loc": ["body", "mount"], "msg": f"Value error, {REASON}", "input": SETTINGS},
+    ]
+    monkeypatch.setattr(stub_api, "_refused_mount", lambda mount: both)
+    form = {"name": "delta-token", "value": VALUE, "term": "7d", "mount": "yes", "path": SETTINGS}
+    body = flat(client.post("/secrets/_new", data=form, headers=HX).text)
+
+    assert f"data-secret-mount-error>{REASON}</span>" in body
+    assert "the api refused the name or the value" in body and VALUE not in body
+
+
+def test_the_mount_dialog_starts_with_what_is_set(client: TestClient) -> None:
+    off = flat(client.get("/secrets/alpha-token/mount", headers=HX).text)
+    on = flat(client.get("/secrets/gamma-key/mount", headers=HX).text)
+
+    assert "Mount of alpha-token" in off and 'name="value"' not in off and 'name="term"' not in off
+    assert re.search(OFF, off) and re.search(PATH_OFF, off)
+    assert "Now not mounted." in off and "Save mount" in off
+    assert re.search(ON, on) and 'value="/run/secrets/gamma"' in on
+    assert "Now /run/secrets/gamma." in on and "can no longer be read" in on
+
+
+def test_the_mount_is_set_moved_and_removed(client: TestClient, writes: list[Any]) -> None:
+    url = "/secrets/gamma-key/mount"
+    moved = client.post(url, data={"mount": "yes", "path": "/run/secrets/new"}, headers=HX)
+    removed = client.post(url, data={"mount": "no"}, headers=HX)
+
+    assert moved.headers["HX-Redirect"] == "/secrets/gamma-key"
+    assert removed.headers["HX-Redirect"] == "/secrets/gamma-key"
+    assert writes == [
+        ("PUT", url, {"mount": "/run/secrets/new"}, None),
+        ("PUT", url, {"mount": None}, None),
+    ]
+
+
+def test_the_mount_of_an_unknown_secret_is_a_notice(client: TestClient, writes: list[Any]) -> None:
+    body = client.get("/secrets/missing/mount", headers=HX).text
+    posted = client.post("/secrets/missing/mount", data={"mount": "no"}, headers=HX).text
+
+    for page in (body, posted):
+        assert "the api knows no secret missing" in page and "Save mount" not in page
+    assert client.post("/secrets/_alpha/mount", data={"mount": "no"}).status_code == 422
+    assert writes == [("PUT", "/secrets/missing/mount", {"mount": None}, None)]
+
+
+def test_the_overview_shows_the_path(client: TestClient) -> None:
+    mounted = flat(client.get("/secrets/gamma-key", headers=HX).text)
+    other = flat(client.get("/secrets/alpha-token", headers=HX).text)
+
+    assert "<dt>Mount</dt> <dd> /run/secrets/gamma </dd>" in mounted
+    assert "<dt>Mount</dt> <dd> not mounted </dd>" in other
+    assert mounted.index("<dt>Expires</dt>") < mounted.index("<dt>Mount</dt>")
+    assert mounted.index(">Expiry</a>") < mounted.index(">Mount</a>") < mounted.index(">Delete</a>")
+
+
+def test_a_path_is_escaped_on_every_page(client: TestClient) -> None:
+    hostile = '"><script>alert(1)</script>'
+    mount = {"mount": "yes", "path": SETTINGS + hostile}
+    body = client.post("/secrets/alpha-token/mount", data=mount, headers=HX).text
+
+    assert "<script>alert(1)" not in body and "&lt;script&gt;alert(1)" in body

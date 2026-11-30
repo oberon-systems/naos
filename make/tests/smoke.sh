@@ -1094,15 +1094,38 @@ secret_post() {
         --data-urlencode "value@-" "${@:3}"
 }
 
-# A secret is created, rotated and deleted through the web; one in use is refused, none is shown.
+# Posts the mount dialog of a secret, and prints where the web goes next.
+mount_post() {
+    curl -fsS -o "${3:-/dev/null}" -w '%{redirect_url}' -X POST "$web/secrets/beta-token/mount" \
+        --data-urlencode "mount=$1" --data-urlencode "path=$2"
+}
+
+mount_is() {
+    acurl -fsS "$api/api/v1/secrets/beta-token" |
+        "$VENV/bin/python" -c 'import json, sys; sys.exit(json.load(sys.stdin)["mount"] != (sys.argv[1] or None))' "$1"
+}
+
+# A secret is created, rotated, mounted and deleted through the web; one in use is refused, none
+# is shown, and a path the api refuses is explained and changes nothing.
 check_secrets_page() {
     local first second
     first="$(token)"
     second="$(token)"
-    [ "$(secret_post _new "$first" --data-urlencode "name=beta-token" --data-urlencode "term=1h")" = \
+    [ "$(secret_post _new "$first" --data-urlencode "name=beta-token" --data-urlencode "term=1h" \
+        --data-urlencode "mount=yes" --data-urlencode "path=/run/secrets/beta")" = \
         "$web/secrets/beta-token" ] || fail "the web did not create the secret"
+    mount_is /run/secrets/beta || fail "the web did not create the secret with its path"
     [ "$(secret_post beta-token/rotate "$second")" = "$web/secrets/beta-token" ] ||
         fail "the web did not rotate the secret"
+    [ "$(mount_post yes /home/naos/.beta/token.json)" = "$web/secrets/beta-token" ] ||
+        fail "the web did not change the path"
+    [ -z "$(mount_post yes /home/naos/.claude/settings.json "$TEMP_DIR/secrets-mount.html")" ] ||
+        fail "the web took a path the api refuses"
+    mount_is /home/naos/.beta/token.json || fail "a refused path changed the mount"
+    curl -fsS "$web/secrets/beta-token" >"$TEMP_DIR/secrets-card.html"
+    [ "$(mount_post no /run/secrets/ignored)" = "$web/secrets/beta-token" ] ||
+        fail "the web did not remove the mount"
+    mount_is "" || fail "the mount was not removed"
     acurl -fsS "$api/api/v1/secrets/beta-token" | "$VENV/bin/python" -c '
 import json, sys
 row = json.load(sys.stdin)
@@ -1121,10 +1144,12 @@ import sys
 temp, run, *secrets = sys.argv[1:]
 wanted = {
     "list": ["beta-token", "alpha-token", "tile__number"],
-    "events": ["secret_created", "secret_rotated"],
+    "events": ["secret_created", "secret_rotated", "secret_mount_changed"],
+    "mount": ["/home/naos/.claude holds settings and cannot be mounted over", "Save mount"],
+    "card": ["/home/naos/.beta/token.json", "/secrets/beta-token/mount"],
     "used": ["mcp registry", "server alpha", run],
     "refused": ["alpha-token cannot be deleted", "the api answered 409"],
-    "audit": ["secret_created", "secret_rotated"],
+    "audit": ["secret_created", "secret_rotated", "secret_mount_changed"],
 }
 for name, texts in wanted.items():
     body = open(f"{temp}/secrets-{name}.html").read()

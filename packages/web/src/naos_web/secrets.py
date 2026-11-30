@@ -26,6 +26,12 @@ TERMS: dict[str, int | None] = {
 }
 DEFAULT_TERM = "7d"
 CONFIRMED = "confirmed"
+NOT_MOUNTED = "not mounted"
+MOUNT_RULES = (
+    "Below /run/secrets or /home/naos, never over a file that is already there. The agent can "
+    "only read it. A path grants nothing: an mcp policy has to grant the secret, with no call "
+    "limit."
+)
 REFUSED_NOTE = (
     "the api refused the name or the value: a name is lowercase letters, digits, . _ and -; "
     "a value is 1 to 8192 visible ASCII characters, spaces and line breaks"
@@ -286,6 +292,7 @@ def secret_detail(
             Fact("Id", secret["id"]),
             Fact("State", f"{secret['state']} \u00b7 {_expiry(secret, now)}"),
             Fact("Expires", expires),
+            Fact("Mount", secret["mount"] or NOT_MOUNTED),
             Fact("Rotated", _rotated(secret, events, now)),
         ],
         named=[_named(usage, known) for usage in secret["named_by"]],
@@ -355,3 +362,49 @@ def value_of(fields: dict[str, str]) -> str:
     if not value.strip():
         raise FormError("a secret needs a value")
     return value
+
+
+class MountError(FormError):
+    """Shown under the path, where the api's own refusal of it goes."""
+
+
+# The api holds the rules of a path; the form only asks that one was typed.
+def mount_of(fields: dict[str, str]) -> str | None:
+    if fields.get("mount") != "yes":
+        return None
+    path = fields.get("path", "").strip()
+    if not path:
+        raise MountError("a mounted secret needs a path")
+    return path
+
+
+@dataclass(frozen=True)
+class MountField:
+    on: bool
+    path: str
+    error: str
+    hint_on: str
+    hint_off: str
+
+
+def new_mount(fields: dict[str, str], error: str = "") -> MountField:
+    on = fields.get("mount") == "yes"
+    return MountField(on, fields.get("path", "").strip(), error, MOUNT_RULES, MOUNT_RULES)
+
+
+# Without a posted form the dialog starts with what is set.
+def kept_mount(fields: dict[str, str], current: str | None, error: str = "") -> MountField:
+    shown = fields if "mount" in fields else {"mount": "yes" if current else "no"}
+    path = shown.get("path", current or "").strip()
+    now = f"Now {current or NOT_MOUNTED}."
+    lost = "In a running VM the file can no longer be read after Save"
+    moved = f" {lost} if the path changes." if current else ""
+    return MountField(
+        on=shown["mount"] == "yes",
+        path=path,
+        error=error,
+        hint_on=f"{MOUNT_RULES} {now} Only VMs started after Save get the new path.{moved}",
+        hint_off=f"{now} {lost}; secrets__get still works where a policy allows it."
+        if current
+        else f"{now} secrets__get works where a policy allows it.",
+    )

@@ -334,6 +334,7 @@ ROTATE_NOTE = (
     "the old one keeps it until its credential TTL ends."
 )
 EXPIRY_NOTE = "Changes expires_at only. The value is not touched and nothing is sent to a runner."
+MOUNT_NOTE = "Changes the path only. The value is not touched and no access is granted."
 NEVER_NOTE = (
     "The secret stays valid until someone rotates it, sets a term or deletes it. A Run still "
     "gets it only for the credential TTL. No keeps the previous choice."

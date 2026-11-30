@@ -870,6 +870,7 @@ def secret(name: str, sid: str, state: str, expires: int | None, **fields: Any) 
         "expires_at": expires,
         "created_at": NOW - 12 * DAY,
         "rotated_at": None,
+        "mount": None,
         "state": state,
         "named_by": [],
         "held_by": [],
@@ -908,7 +909,9 @@ SECRETS: dict[str, Row] = {
         NOW - 2 * DAY,
         named_by=[{"kind": "reg", "id": MCPSRV, "server": "beta"}],
     ),
-    "gamma-key": secret("gamma-key", "sec_0f3a55" + "0" * 26, "valid", None),
+    "gamma-key": secret(
+        "gamma-key", "sec_0f3a55" + "0" * 26, "valid", None, mount="/run/secrets/gamma"
+    ),
 }
 
 
@@ -1243,16 +1246,31 @@ def list_secrets(
     ]
 
 
+SETTINGS = "/home/naos/.claude"
+
+
+def _refused_mount(mount: str | None) -> list[Row]:
+    if not mount or not mount.startswith(SETTINGS):
+        return []
+    message = f"Value error, {SETTINGS} holds settings and cannot be mounted over"
+    return [
+        {"type": "value_error", "loc": ["body", "mount"], "msg": message, "input": "canary-input"}
+    ]
+
+
 # A refused value comes back in the answer, as pydantic echoes it; the web must not show it.
 @stub.post("/api/v1/secrets", response_model=None)
 def create_secret(body: Row) -> JSONResponse:
     WRITES.append(("POST", "/secrets", body, None))
+    refused = _refused_mount(body["mount"])
+    if refused:
+        return JSONResponse({"detail": refused}, 422)
     if body["name"] in SECRETS:
         return _refused(f"secret {body['name']} already exists", 409)
     if not body["value"].isascii():
         detail = {"type": "string_pattern_mismatch", "loc": ["body", "value"]}
         return JSONResponse({"detail": [detail | {"input": body["value"]}]}, 422)
-    created = secret(body["name"], "sec_new001", "valid", body["expires_at"])
+    created = secret(body["name"], "sec_new001", "valid", body["expires_at"], mount=body["mount"])
     return JSONResponse({key: value for key, value in created.items() if key != "runs"}, 201)
 
 
@@ -1267,6 +1285,16 @@ def rotate_secret(name: str, body: Row) -> Row | JSONResponse:
     WRITES.append(("POST", f"/secrets/{name}/rotate", body, None))
     found = SECRETS.get(name)
     return found | {"rotated_at": NOW} if found else _missing(f"secret {name}")
+
+
+@stub.put("/api/v1/secrets/{name}/mount", response_model=None)
+def set_mount(name: str, body: Row) -> Row | JSONResponse:
+    WRITES.append(("PUT", f"/secrets/{name}/mount", body, None))
+    refused = _refused_mount(body["mount"])
+    if refused:
+        return JSONResponse({"detail": refused}, 422)
+    found = SECRETS.get(name)
+    return found | {"mount": body["mount"]} if found else _missing(f"secret {name}")
 
 
 @stub.patch("/api/v1/secrets/{name}", response_model=None)

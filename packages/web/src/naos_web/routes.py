@@ -55,6 +55,7 @@ from naos_web.pages import (
     ISSUED_NOTE,
     LEASE_NOTE,
     LIFECYCLE,
+    MOUNT_NOTE,
     NAMED_NOTE,
     NAMING_NOTE,
     NAV,
@@ -1934,7 +1935,10 @@ def _secret_overlay(
     )
 
 
-# Only the name and the term go back into a form; nothing here reads the value.
+Refused = ApiError | new_run.FormError
+
+
+# Only the name, the term and the mount go back into a form; nothing here reads the value.
 def _term_context(fields: dict[str, str], now: int) -> dict[str, object]:
     return {
         "terms": vault.terms(now, vault.shown_term(fields)),
@@ -1943,13 +1947,13 @@ def _term_context(fields: dict[str, str], now: int) -> dict[str, object]:
 
 
 async def _new_secret(
-    request: Request, now: int, fields: dict[str, str], notice: str = ""
+    request: Request, now: int, fields: dict[str, str], err: Refused | None = None
 ) -> HTMLResponse:
     api: ApiClient = request.app.state.api
     try:
         every = await api.secrets()
-    except ApiError as err:
-        return failed_overlay(request, PAGES["secrets"], err)
+    except ApiError as failure:
+        return failed_overlay(request, PAGES["secrets"], failure)
     return _secret_overlay(
         request,
         every,
@@ -1957,14 +1961,30 @@ async def _new_secret(
         "secret_form.html",
         name=fields.get("name", "").strip(),
         **_term_context(fields, now),
+        mount=vault.new_mount(fields, _mount_refusal(err)),
         form_note=SENT_ONCE_NOTE,
-        notice=notice,
+        notice=_notice(err),
     )
 
 
-def _refusal(err: ApiError | new_run.FormError) -> str:
+def _refusal(err: Refused) -> str:
     unprocessable = isinstance(err, ApiError) and err.status == HTTPStatus.UNPROCESSABLE_ENTITY
     return vault.REFUSED_NOTE if unprocessable else str(err)
+
+
+def _mount_refusal(err: Refused | None) -> str:
+    if isinstance(err, vault.MountError):
+        return str(err)
+    return err.fields.get("mount", "") if isinstance(err, ApiError) else ""
+
+
+# A refused path is explained under its field; the notice is for anything else that was refused.
+def _notice(err: Refused | None) -> str:
+    if err is None or isinstance(err, vault.MountError):
+        return ""
+    if isinstance(err, ApiError) and set(err.fields) == {"mount"}:
+        return ""
+    return _refusal(err)
 
 
 @router.get(VAULT_NEW, response_class=HTMLResponse)
@@ -1980,10 +2000,13 @@ async def create_secret(request: Request, now: NowDep) -> Response:
     name = fields.get("name", "").strip()
     try:
         created = await api.create_secret(
-            name, vault.value_of(fields), vault.expires_at(fields, now)
+            name,
+            vault.value_of(fields),
+            vault.expires_at(fields, now),
+            vault.mount_of(fields),
         )
     except (ApiError, new_run.FormError) as err:
-        return await _new_secret(request, now, fields, _refusal(err))
+        return await _new_secret(request, now, fields, err)
     return _moved(request, f"/secrets/{created['name']}")
 
 
@@ -2108,6 +2131,46 @@ async def set_secret_expiry(request: Request, name: SecretName, now: NowDep) -> 
     except (ApiError, new_run.FormError) as err:
         context = _expiry_context(fields, now, _refusal(err))
         return await _secret_dialog(request, name, now, "secret_expiry.html", **context)
+    return _moved(request, f"/secrets/{name}")
+
+
+async def _mount_dialog(
+    request: Request,
+    name: str,
+    now: int,
+    fields: dict[str, str],
+    err: Refused | None = None,
+) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        found = await api.secret(name)
+    except ApiError as failure:
+        return failed_overlay(request, PAGES["secrets"], failure)
+    current = found["mount"] if found else None
+    return await _secret_dialog(
+        request,
+        name,
+        now,
+        "secret_mount.html",
+        mount=vault.kept_mount(fields, current, _mount_refusal(err)),
+        form_note=MOUNT_NOTE,
+        notice=_notice(err),
+    )
+
+
+@router.get("/secrets/{name}/mount", response_class=HTMLResponse)
+async def mount_dialog(request: Request, name: SecretName, now: NowDep) -> HTMLResponse:
+    return await _mount_dialog(request, name, now, {})
+
+
+@router.post("/secrets/{name}/mount", response_class=HTMLResponse)
+async def set_secret_mount(request: Request, name: SecretName, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    fields = await _form(request)
+    try:
+        await api.set_secret_mount(name, vault.mount_of(fields))
+    except (ApiError, new_run.FormError) as err:
+        return await _mount_dialog(request, name, now, fields, err)
     return _moved(request, f"/secrets/{name}")
 
 

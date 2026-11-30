@@ -1250,7 +1250,9 @@ form {
 }
 
 .run__facts dd {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
   color: var(--ink);
   text-align: right;
@@ -3243,6 +3245,24 @@ form {
 .secret__term-note {
   font-size: 11px;
   color: var(--text);
+}
+
+.secret__path {
+  flex: 1;
+  min-width: 0;
+}
+
+.secret__path[hidden] {
+  display: none;
+}
+
+.secret__path--refused {
+  border-color: var(--red-dot);
+}
+
+.secret__refused {
+  font-size: 11px;
+  color: var(--red-text);
 }
 
 .secret__fixed {
