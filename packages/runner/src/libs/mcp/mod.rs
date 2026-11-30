@@ -204,6 +204,15 @@ impl<'a> Session<'a> {
                 "invalid request id",
             )));
         }
+        match message.get("method").and_then(Value::as_str) {
+            // The port outlives an agent, and each new one counts its ids from the start.
+            Some("initialize") => self.seen.clear(),
+            // Sent before a session to find a newer protocol; its id is not one of the session.
+            Some("server/discover") => {
+                return Ok(Some(error(id, METHOD_NOT_FOUND, "method not found")))
+            }
+            _ => {}
+        }
         if self.seen.len() >= MAX_IDS {
             audit::mcp_rejected(self.run_id, "too many requests");
             return Err(AgentError::Runtime("mcp: too many requests".into()));

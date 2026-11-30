@@ -278,6 +278,52 @@ async fn a_reused_request_id_is_refused() {
     assert!(replies[2].get("result").is_some());
 }
 
+/// The messages an agent sends when it starts; every agent process counts its ids from zero.
+fn opening() -> String {
+    concat!(
+        r#"{"jsonrpc":"2.0","id":0,"method":"server/discover"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        "\n",
+    )
+    .into()
+}
+
+#[tokio::test]
+async fn a_restarted_agent_can_use_its_ids_again() {
+    let repeated = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
+    let input = format!("{}{}{repeated}", opening(), opening());
+
+    let (outcome, replies) = exchange(&no_gates(), input.as_bytes()).await;
+
+    assert!(outcome.is_ok());
+    assert_eq!(replies.len(), 7);
+    for start in replies[..6].chunks(3) {
+        assert_eq!(error_code(&start[0]), METHOD_NOT_FOUND);
+        assert_eq!(start[1]["result"]["serverInfo"]["name"], "naos");
+        assert_eq!(start[2]["result"]["tools"], json!([]));
+    }
+    assert_eq!(error_code(&replies[6]), INVALID_REQUEST);
+}
+
+#[tokio::test]
+async fn a_probe_takes_no_id_of_the_session() {
+    let probe = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"server/discover\"}\n";
+    let ping = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n";
+    let input = format!("{probe}{ping}{probe}{ping}");
+
+    let (_, replies) = exchange(&no_gates(), input.as_bytes()).await;
+
+    assert_eq!(error_code(&replies[0]), METHOD_NOT_FOUND);
+    assert_eq!(replies[1]["result"], json!({}));
+    assert_eq!(error_code(&replies[2]), METHOD_NOT_FOUND);
+    assert_eq!(error_code(&replies[3]), INVALID_REQUEST);
+}
+
 #[tokio::test]
 async fn only_granted_tools_are_listed() {
     let dir = TempDir::new().expect("tempdir");

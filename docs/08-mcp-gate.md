@@ -43,7 +43,7 @@ Messages are newline-delimited JSON-RPC 2.0, the MCP stdio framing:
 
 | Message | Answer |
 |---|---|
-| `initialize` | the requested protocol version when supported, else the latest; `tools` capability, and `resources` when the MCP policy allows any, both with `listChanged`; server `naos` |
+| `initialize` | a new session with no `id` used yet, since each agent started in the VM counts its ids anew on the one port; the requested protocol version when supported, else the latest; `tools` capability, and `resources` when the MCP policy allows any, both with `listChanged`; server `naos` |
 | `tools/list` | the tools the gates grant and some rule could allow |
 | `tools/call` | a tool result, see [Calls](#calls) |
 | `resources/list`, `resources/read` | see [Resources](#resources); `-32601` without resources in the policy |
@@ -444,7 +444,8 @@ The broker tests in `packages/runner/src/libs/mcp/tests.rs` verify that:
 - unknown tools and malformed arguments are `-32602`;
 - a denied host, a `Host` or `Proxy-*` header, `Transfer-Encoding` and
   `CONNECT` never reach the destination;
-- a reused request id is refused;
+- a request id reused in one session is refused, and an agent started again
+  can use its ids again;
 - a slow destination times out and an unreachable one is a tool error;
 - an allowed upstream tool is listed and answers over JSON and event streams,
   with the Bearer credential and the session header;
