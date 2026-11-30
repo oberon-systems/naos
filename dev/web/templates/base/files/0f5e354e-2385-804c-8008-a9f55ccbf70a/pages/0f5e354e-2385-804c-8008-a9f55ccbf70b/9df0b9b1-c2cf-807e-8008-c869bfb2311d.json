@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 6866,
-  "y": 379.5,
+  "y": 407.5,
   "width": 138,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 6866,
-    "y": 379.5,
+    "y": 407.5,
     "width": 138,
     "height": 17,
     "x1": 6866,
-    "y1": 379.5,
+    "y1": 407.5,
     "x2": 7004,
-    "y2": 396.5
+    "y2": 424.5
   },
   "points": [
     {
       "x": 6866,
-      "y": 379.5
+      "y": 407.5
     },
     {
       "x": 7004,
-      "y": 379.5
+      "y": 407.5
     },
     {
       "x": 7004,
-      "y": 396.5
+      "y": 424.5
     },
     {
       "x": 6866,
-      "y": 396.5
+      "y": 424.5
     }
   ],
   "transform": {
@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 395.49999982118607,
+      "x": 6866,
+      "y": 423.49999982118607,
+      "width": 137.65000915527344,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 137.65000915527344,
+      "y2": 15.999999821186066,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "500",
-      "y1": 0.800000011920929,
-      "width": 137.65000915527344,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 6866,
-      "x1": 0,
-      "y2": 15.999999821186066,
       "fills": [
         {
           "fillColor": "#101828",
           "fillOpacity": 1
         }
       ],
-      "x2": 137.65000915527344,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 15.199999809265137,
       "text": "1 of 2 \u00b7 retry on infra failure"
     }
   ]

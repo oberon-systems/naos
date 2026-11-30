@@ -3,36 +3,36 @@
   "name": "note",
   "type": "text",
   "x": 7620,
-  "y": 1102.0000000000002,
+  "y": 1130.0000000000002,
   "width": 1040,
   "height": 16,
   "rotation": 0,
   "selrect": {
     "x": 7620,
-    "y": 1102.0000000000002,
+    "y": 1130.0000000000002,
     "width": 1040,
     "height": 16,
     "x1": 7620,
-    "y1": 1102.0000000000002,
+    "y1": 1130.0000000000002,
     "x2": 8660,
-    "y2": 1118.0000000000002
+    "y2": 1146.0000000000002
   },
   "points": [
     {
       "x": 7620,
-      "y": 1102.0000000000002
+      "y": 1130.0000000000002
     },
     {
       "x": 8660,
-      "y": 1102.0000000000002
+      "y": 1130.0000000000002
     },
     {
       "x": 8660,
-      "y": 1118.0000000000002
+      "y": 1146.0000000000002
     },
     {
       "x": 7620,
-      "y": 1118.0000000000002
+      "y": 1146.0000000000002
     }
   ],
   "transform": {
@@ -120,28 +120,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 1115.600000202656,
+      "x": 7620,
+      "y": 1143.600000202656,
+      "width": 984.1625366210938,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 984.1625366210938,
+      "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
-      "y1": 0.800000011920929,
-      "width": 984.1625366210938,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 7620,
-      "x1": 0,
-      "y2": 13.600000202655792,
       "fills": [
         {
           "fillColor": "#98a2b3",
           "fillOpacity": 1
         }
       ],
-      "x2": 984.1625366210938,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 12.800000190734863,
       "text": "A change is swapped in between two calls: a call in flight ends under the policy it started with, and the agent is told to list its tools again. A server taken away loses its credential on the runner with the same pass."
     }
   ]

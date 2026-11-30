@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 15900,
-  "y": 1003,
+  "y": 1029,
   "width": 47,
   "height": 16,
   "rotation": 0,
   "selrect": {
     "x": 15900,
-    "y": 1003,
+    "y": 1029,
     "width": 47,
     "height": 16,
     "x1": 15900,
-    "y1": 1003,
+    "y1": 1029,
     "x2": 15947,
-    "y2": 1019
+    "y2": 1045
   },
   "points": [
     {
       "x": 15900,
-      "y": 1003
+      "y": 1029
     },
     {
       "x": 15947,
-      "y": 1003
+      "y": 1029
     },
     {
       "x": 15947,
-      "y": 1019
+      "y": 1045
     },
     {
       "x": 15900,
-      "y": 1019
+      "y": 1045
     }
   ],
   "transform": {
@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 1018.1999999880791,
+      "x": 15900,
+      "y": 1044.199999988079,
+      "width": 46.86249923706055,
+      "height": 16,
+      "x1": 0,
+      "y1": -0.800000011920929,
+      "x2": 46.86249923706055,
+      "y2": 15.199999988079071,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "13px",
       "fontWeight": "400",
-      "y1": -0.800000011920929,
-      "width": 46.86249923706055,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 15900,
-      "x1": 0,
-      "y2": 15.199999988079071,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 46.86249923706055,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 16,
       "text": "Memory"
     }
   ]

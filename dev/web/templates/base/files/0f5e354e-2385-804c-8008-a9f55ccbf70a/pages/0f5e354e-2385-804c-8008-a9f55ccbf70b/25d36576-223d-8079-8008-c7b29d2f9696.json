@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 18440,
-  "y": 643.5,
+  "y": 671.5,
   "width": 72,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 18440,
-    "y": 643.5,
+    "y": 671.5,
     "width": 72,
     "height": 17,
     "x1": 18440,
-    "y1": 643.5,
+    "y1": 671.5,
     "x2": 18512,
-    "y2": 660.5
+    "y2": 688.5
   },
   "points": [
     {
       "x": 18440,
-      "y": 643.5
+      "y": 671.5
     },
     {
       "x": 18512,
-      "y": 643.5
+      "y": 671.5
     },
     {
       "x": 18512,
-      "y": 660.5
+      "y": 688.5
     },
     {
       "x": 18440,
-      "y": 660.5
+      "y": 688.5
     }
   ],
   "transform": {
@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 659.4999998211861,
+      "x": 18440,
+      "y": 687.4999998211861,
+      "width": 71.76250457763672,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 71.76250457763672,
+      "y2": 15.999999821186066,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
-      "y1": 0.800000011920929,
-      "width": 71.76250457763672,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 18440,
-      "x1": 0,
-      "y2": 15.999999821186066,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 71.76250457763672,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 15.199999809265137,
       "text": "Lease fencing"
     }
   ]

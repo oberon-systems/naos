@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 5332,
-  "y": 1225.9999999999995,
+  "y": 1252.0000000000005,
   "width": 395,
   "height": 15,
   "rotation": 0,
   "selrect": {
     "x": 5332,
-    "y": 1225.9999999999995,
+    "y": 1252.0000000000005,
     "width": 395,
     "height": 15,
     "x1": 5332,
-    "y1": 1225.9999999999995,
+    "y1": 1252.0000000000005,
     "x2": 5727,
-    "y2": 1240.9999999999995
+    "y2": 1267.0000000000005
   },
   "points": [
     {
       "x": 5332,
-      "y": 1225.9999999999995
+      "y": 1252.0000000000005
     },
     {
       "x": 5727,
-      "y": 1225.9999999999995
+      "y": 1252.0000000000005
     },
     {
       "x": 5727,
-      "y": 1240.9999999999995
+      "y": 1267.0000000000005
     },
     {
       "x": 5332,
-      "y": 1240.9999999999995
+      "y": 1267.0000000000005
     }
   ],
   "transform": {
@@ -165,78 +165,78 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 1239.8181822299953,
+      "x": 5332,
+      "y": 1266.400000751019,
+      "width": 130.1374969482422,
+      "height": 15.200000762939453,
+      "x1": 0,
+      "y1": -0.800000011920929,
+      "x2": 130.1374969482422,
+      "y2": 14.400000751018524,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
-      "y1": -0.7272727489471436,
-      "width": 130.13636779785156,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 5332,
-      "x1": 0,
-      "y2": 13.818182229995728,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 130.13636779785156,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 14.545454978942871,
       "text": "Update build-small is off: "
     },
     {
-      "y": 1239.8181822299953,
+      "x": 5462.137496948242,
+      "y": 1266.400000751019,
+      "width": 24.775009155273438,
+      "height": 15.200000762939453,
+      "x1": 130.1374969482422,
+      "y1": -0.800000011920929,
+      "x2": 154.91250610351562,
+      "y2": 14.400000751018524,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
-      "y1": -0.7272727489471436,
-      "width": 24.784088134765625,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 5462.136367797852,
-      "x1": 130.13636779785156,
-      "y2": 13.818182229995728,
-      "fills": [
-        {
-          "fillColor": "#175cd3",
-          "fillOpacity": 1
-        }
-      ],
-      "x2": 154.9204559326172,
-      "direction": "ltr",
-      "fontFamily": "\"Inter Tight\"",
-      "height": 14.545454978942871,
-      "text": "#128"
-    },
-    {
-      "y": 1239.8181822299953,
-      "fontStyle": "normal",
-      "textTransform": "none",
-      "fontSize": "12px",
-      "fontWeight": "400",
-      "y1": -0.7272727489471436,
-      "width": 240.0568389892578,
-      "textDecoration": "none",
-      "letterSpacing": "normal",
-      "x": 5486.920455932617,
-      "x1": 154.9204559326172,
-      "y2": 13.818182229995728,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 394.977294921875,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 14.545454978942871,
+      "text": "#128"
+    },
+    {
+      "x": 5486.912506103516,
+      "y": 1266.400000751019,
+      "width": 240.04998779296875,
+      "height": 15.200000762939453,
+      "x1": 154.91250610351562,
+      "y1": -0.800000011920929,
+      "x2": 394.9624938964844,
+      "y2": 14.400000751018524,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#667085",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
       "text": " is STARTED on it. It frees once no run is active."
     }
   ]

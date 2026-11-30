@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 8148,
-  "y": 531.5,
+  "y": 559.5,
   "width": 96,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 8148,
-    "y": 531.5,
+    "y": 559.5,
     "width": 96,
     "height": 17,
     "x1": 8148,
-    "y1": 531.5,
+    "y1": 559.5,
     "x2": 8244,
-    "y2": 548.5
+    "y2": 576.5
   },
   "points": [
     {
       "x": 8148,
-      "y": 531.5
+      "y": 559.5
     },
     {
       "x": 8244,
-      "y": 531.5
+      "y": 559.5
     },
     {
       "x": 8244,
-      "y": 548.5
+      "y": 576.5
     },
     {
       "x": 8148,
-      "y": 548.5
+      "y": 576.5
     }
   ],
   "transform": {
@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 547.4999998211861,
+      "x": 8148,
+      "y": 575.4999998211861,
+      "width": 95.75,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 95.75,
+      "y2": 15.999999821186066,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "500",
-      "y1": 0.800000011920929,
-      "width": 95.75,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 8148,
-      "x1": 0,
-      "y2": 15.999999821186066,
       "fills": [
         {
           "fillColor": "#101828",
           "fillOpacity": 1
         }
       ],
-      "x2": 95.75,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 15.199999809265137,
       "text": "run 45m \u00b7 idle 10m"
     }
   ]

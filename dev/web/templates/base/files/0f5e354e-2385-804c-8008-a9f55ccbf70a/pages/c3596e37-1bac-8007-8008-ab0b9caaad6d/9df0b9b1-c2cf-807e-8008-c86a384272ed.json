@@ -3,36 +3,36 @@
   "name": "label",
   "type": "text",
   "x": 6724,
-  "y": 144,
+  "y": 122,
   "width": 31,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 6724,
-    "y": 144,
+    "y": 122,
     "width": 31,
     "height": 17,
     "x1": 6724,
-    "y1": 144,
+    "y1": 122,
     "x2": 6755,
-    "y2": 161
+    "y2": 139
   },
   "points": [
     {
       "x": 6724,
-      "y": 144
+      "y": 122
     },
     {
       "x": 6755,
-      "y": 144
+      "y": 122
     },
     {
       "x": 6755,
-      "y": 161
+      "y": 139
     },
     {
       "x": 6724,
-      "y": 161
+      "y": 139
     }
   ],
   "transform": {
@@ -122,28 +122,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 159.99999982118607,
+      "x": 6724,
+      "y": 137.99999982118607,
+      "width": 30.975000381469727,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 30.975000381469727,
+      "y2": 15.999999821186066,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
-      "y1": 0.800000011920929,
-      "width": 30.975000381469727,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 6724,
-      "x1": 0,
-      "y2": 15.999999821186066,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 30.975000381469727,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 15.199999809265137,
       "text": "Name"
     }
   ],
