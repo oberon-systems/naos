@@ -170,6 +170,11 @@ def _re_dated(data: Row) -> str:
     return _joined(data["name"], f"{_until(data['from'])} \u2192 {_until(data['to'])}")
 
 
+def _moved(data: Row) -> str:
+    shown = [data[end] or "not mounted" for end in ("from", "to")]
+    return _joined(data["name"], " \u2192 ".join(shown))
+
+
 def _delete_refused(data: Row) -> str:
     held = f"held by {_plural(len(data['held_by']), 'run')}"
     return _joined(data["name"], f"named by {data['named_by']}", held)
@@ -219,6 +224,9 @@ API: dict[str, Schema] = {
     "secret_rotated": Schema(SECRET, _data(lambda d: f"{d['name']} \u00b7 value replaced")),
     "secret_expiry_changed": Schema(
         SECRET | {"from": _maybe_count, "to": _maybe_count}, _data(_re_dated)
+    ),
+    "secret_mount_changed": Schema(
+        SECRET | {"from": _maybe_text, "to": _maybe_text}, _data(_moved)
     ),
     "secret_deleted": Schema(SECRET, _data(lambda d: str(d["name"]))),
     "secret_delete_refused": Schema(

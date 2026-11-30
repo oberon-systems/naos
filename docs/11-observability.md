@@ -74,6 +74,7 @@ describe, so a change and its event land or fail together.
 | `secret_created` | operator | `name` only |
 | `secret_rotated` | operator | `name` only |
 | `secret_expiry_changed` | operator | `name`, `from` and `to` expiry, null for never |
+| `secret_mount_changed` | operator | `name`, `from` and `to` guest path, null for not mounted |
 | `secret_deleted` | operator | `name` only |
 | `secret_delete_refused` | operator | `name`, `named_by` count, `held_by` Run ids |
 | `mcp_server_registered` | operator | `name` only |

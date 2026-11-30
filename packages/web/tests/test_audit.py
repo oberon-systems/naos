@@ -241,3 +241,14 @@ def test_every_api_event_has_a_web_schema_with_its_fields() -> None:
     assert set(api) == set(events.API)
     for name, fields in api.items():
         assert set(events.API[name].fields) == fields, name
+
+
+def test_a_changed_mount_shows_both_paths() -> None:
+    schema = events.API["secret_mount_changed"]
+    data = {"name": "alpha-token", "from": None, "to": "/run/secrets/alpha"}
+
+    assert all(check(data[name]) for name, check in schema.fields.items())
+    assert schema.detail({"data": data}) == (
+        "alpha-token \u00b7 not mounted \u2192 /run/secrets/alpha"
+    )
+    assert not schema.fields["to"](1)

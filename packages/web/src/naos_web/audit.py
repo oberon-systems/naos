@@ -96,6 +96,7 @@ KINDS: dict[str, Kind] = {
     "secret_created": CATALOG,
     "secret_rotated": CATALOG,
     "secret_expiry_changed": CATALOG,
+    "secret_mount_changed": CATALOG,
     "secret_deleted": CATALOG,
     "secret_delete_refused": CATALOG,
     "profile_created": CATALOG,
