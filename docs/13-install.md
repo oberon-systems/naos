@@ -105,8 +105,13 @@ images, stops the api and the web UI, saves the database to `backups/` next to
 `.env`, migrates it, restarts the unit and registers the new VM image. If the
 backup or the migration fails, the previous version is started again. The
 installer does not remove old backups, and it refuses to upgrade a stack whose
-database is elsewhere (`NAOS_DB_HOST`). The runner installs the new binary next to the old ones, moves the
-`runner` link and restarts its unit; pointing the link back is the rollback.
+database is elsewhere (`NAOS_DB_HOST`).
+
+The runner installs the new binary next to the old ones, moves the `runner`
+link and restarts its unit; pointing the link back is the rollback. Its unit
+sets `KillMode=process`, so a restart leaves running VMs alone and the new
+runner takes them back. A unit from an older release does not have the setting
+until the installer writes it again, and a restart before that can end the VMs.
 
 ```bash
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh
@@ -143,7 +148,10 @@ The Run data is `vm_*`, `images/` and `archive/` in `NAOS_AGENT_VM_DIR`, by
 default `~/.local/state/naos/runs` in both layouts; other files there stay.
 `archive/` holds the agent's changes and the merge backups of host files, so
 copy what you need first. `uninstall` warns about changes that may not be
-merged, with `--force` too, and stops while a VM still runs.
+merged, with `--force` too, and stops while a VM still runs. It checks before
+it stops the runner, so you can end the Runs the usual way and run it again. If
+the runner no longer works, it prints the command that stops its VMs; what
+the agent changed in them is not collected then.
 
 The api keeps the record of a removed runner. Linger stays on. An installer
 that turned it on says so; before `loginctl disable-linger`, check that none of

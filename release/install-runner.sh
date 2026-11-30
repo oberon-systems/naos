@@ -353,6 +353,8 @@ Wants=network-online.target
 $user_line
 Environment=NAOS_AGENT_ENV_FILE=$env_file
 ExecStart=$link
+# The VMs and their helpers outlive a restart of the runner, which takes them back.
+KillMode=process
 Restart=on-failure
 RestartSec=5
 
@@ -422,11 +424,20 @@ remove_runs() {
 }
 
 # The state can hold files of the Runs' user namespaces, which only root removes.
+# Stopping the unit leaves the VMs running; the brackets keep the pattern from matching itself.
+refuse_running_vms() {
+    vms="([q]emu|[v]irtiofsd).*$runs_dir/vm_"
+    ! pgrep -f "$vms" >/dev/null 2>&1 ||
+        fail "VMs still run from $runs_dir; stop their Runs, then run uninstall again. If the runner no longer works, stop the VMs with: pkill -f '$vms'"
+}
+
 uninstall() {
     detect_layout
     [ -n "$layout" ] || { say "no runner is installed" && return 0; }
     paths
     runs_path
+    # While the runner still works, so it can stop the Runs and collect their changes.
+    refuse_running_vms
     pending="$(unmerged)"
     [ "$pending" = 0 ] ||
         echo "WARNING: $pending VM(s) in $runs_dir may hold changes that were not merged; they are removed too" >&2
@@ -437,10 +448,8 @@ the agent's changes and the merge backups of host files."
     if [ -f "$unit_dir/$unit_name" ]; then
         systemctl_unit disable --now "$unit_name" >/dev/null 2>&1 || true
     fi
-    # Without systemd the VMs outlive the runner.
-    if pgrep -f "(qemu|virtiofsd).*$runs_dir/vm_" >/dev/null 2>&1; then
-        fail "VMs still run from $runs_dir; stop the runner and its VMs, then run uninstall again"
-    fi
+    # A Run may have started before the runner stopped.
+    refuse_running_vms
     if [ -f "$unit_dir/$unit_name" ]; then
         put rm -f "$unit_dir/$unit_name"
         systemctl_unit daemon-reload

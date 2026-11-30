@@ -82,9 +82,10 @@ image, VM and state directories are created with mode 0700, and the agent
 refuses to start when any of them is a symlink or writable by group or others.
 Without `HOME` and without explicit directories, it refuses to start as well.
 
-A systemd unit needs `KillMode=process`: QEMU runs in its own process group
-but in the unit's cgroup, and stopping the agent must leave VMs running for the
-next start to reconcile.
+A systemd unit needs `KillMode=process`, which the installer's unit sets: QEMU
+runs in its own process group but in the unit's cgroup, and stopping the agent
+must leave VMs running for the next start to reconcile. So stopping the unit
+does not stop the VMs.
 
 Credential and enrollment files readable by group or others, or reached
 through a symlink, are refused. The HTTP client follows no redirects, and reads
