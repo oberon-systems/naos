@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from naos_web import format
 from naos_web.events import clock
+from naos_web.harness import harness_name, harness_of
 from naos_web.pages import (
     FINISHED,
     LIFECYCLE,
@@ -620,6 +621,7 @@ def run_detail(
             Fact("Spec", f"{run['workspace'] or format.DASH} \u00b7 {spec['image']['id']}"),
             Fact("Image", _image(spec["image"], images), mono=True),
             Fact("Profile", f"{profile['name']} \u00b7 {size}" if profile else size),
+            Fact("Agent", harness_name(harness_of(spec))),
             Fact(
                 "Started",
                 f"{started} \u00b7 {elapsed} elapsed" if run["started_at"] else format.DASH,

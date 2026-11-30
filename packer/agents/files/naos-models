@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Writes the models of this Run, in the order of its policy, for OpenCode and Pi, which
+// only offer models named in their settings: naos-models SESSION DIR.
+const fs = require("fs");
+
+const GATEWAY = "http://127.0.0.1:4000";
+const KEY = "naos-placeholder";
+const OPENCODE = { openai: "@ai-sdk/openai-compatible", anthropic: "@ai-sdk/anthropic" };
+const PI = {
+  openai: { api: "openai-completions", baseUrl: `${GATEWAY}/v1` },
+  anthropic: { api: "anthropic-messages", baseUrl: GATEWAY },
+};
+
+const [source, dir] = process.argv.slice(2);
+const session = JSON.parse(fs.readFileSync(source, "utf8"));
+const models = session.models || [];
+
+const opencode = {};
+const pi = { providers: {} };
+if (models.length > 0) {
+  // OpenCode also calls a small model on its own, for titles.
+  opencode.model = `naos/${models[0].name}`;
+  opencode.small_model = opencode.model;
+  opencode.provider = {
+    naos: {
+      npm: OPENCODE.openai,
+      name: "naos",
+      options: { baseURL: `${GATEWAY}/v1`, apiKey: KEY },
+      models: Object.fromEntries(
+        models.map(({ api, name }) => [name, { name, provider: { npm: OPENCODE[api] } }]),
+      ),
+    },
+  };
+  pi.providers.naos = {
+    ...PI.openai,
+    apiKey: KEY,
+    models: models.map(({ api, name }) => ({ id: name, ...PI[api] })),
+  };
+}
+
+fs.writeFileSync(`${dir}/opencode.json`, `${JSON.stringify(opencode, null, 2)}\n`);
+fs.writeFileSync(`${dir}/pi-models.json`, `${JSON.stringify(pi, null, 2)}\n`);

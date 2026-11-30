@@ -4,7 +4,14 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictInt,
+    model_serializer,
+)
 
 
 class StrictModel(BaseModel):
@@ -45,7 +52,13 @@ class MergeSpec(StrictModel):
     policy: Literal["always", "ask", "never"] = "ask"
 
 
+# The agent of a Run. The image must have it: naos-session starts nothing it does not know.
+Harness = Literal["goose", "claude", "gemini", "opencode", "pi"]
+DEFAULT_HARNESS: Harness = "goose"
+
+
 class ProfileSpec(StrictModel):
+    harness: Harness = DEFAULT_HARNESS
     runtime: RuntimeSpec
     mounts: PolicyRef = PolicyRef()
     network: PolicyRef = PolicyRef()
@@ -54,6 +67,14 @@ class ProfileSpec(StrictModel):
     model: PolicyRef = PolicyRef()
     merge: MergeSpec = MergeSpec()
     timeout: Annotated[StrictInt, Field(ge=60, le=86400)]
+
+    # The default is left out, so specs stored before the choice keep their digests.
+    @model_serializer(mode="wrap")
+    def _chosen(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        document: dict[str, Any] = handler(self)
+        if self.harness == DEFAULT_HARNESS:
+            del document["harness"]
+        return document
 
     def policy_refs(self) -> dict[PolicyKind, str | None]:
         return {

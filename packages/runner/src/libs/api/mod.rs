@@ -80,8 +80,15 @@ pub struct RuntimeSpec {
     pub disk_gib: u32,
 }
 
+fn default_harness() -> String {
+    "goose".into()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunSpec {
+    /// The agent the guest starts. The API leaves the default out.
+    #[serde(default = "default_harness")]
+    pub harness: String,
     pub image: ImageRef,
     pub runtime: RuntimeSpec,
 }

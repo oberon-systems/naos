@@ -1,0 +1,13 @@
+{
+  "autoupdate": false,
+  "share": "disabled",
+  "enabled_providers": ["naos"],
+  "instructions": ["/etc/naos/AGENTS.md"],
+  "mcp": {
+    "naos": {
+      "type": "local",
+      "command": ["/usr/local/bin/naos-mcp"],
+      "enabled": true
+    }
+  }
+}

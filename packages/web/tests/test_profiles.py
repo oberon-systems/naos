@@ -205,3 +205,23 @@ def test_the_overview_names_each_policy(
 
     assert '<span class="profile__policy-id">network_alpha</span>' in body
     assert NETPOL not in re.sub(r'"[^"]*"', "", body)
+
+
+def test_the_form_and_the_card_show_the_agent(
+    client: TestClient, writes: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile = next(row for row in PROFILES if row["id"] == IDLE)
+    unset = client.get(f"/profiles/{IDLE}", headers=HX).text
+    monkeypatch.setitem(profile, "spec", profile["spec"] | {"harness": "opencode"})
+    chosen = client.get(f"/profiles/{IDLE}", headers=HX).text
+    edit = client.get(f"/profiles/{IDLE}/edit", headers=HX).text
+    new = client.get("/profiles/new", headers=HX).text
+    client.post("/profiles/new", data=FORM | {"harness": "claude"}, headers=HX)
+
+    agent = r"<dt>Agent</dt>\s*<dd>\s*([^<]+?)\s*</dd>\s*<dt>CPU</dt>"
+    assert re.findall(agent, unset) == ["Goose"]
+    assert re.findall(agent, chosen) == ["OpenCode"]
+    assert re.search(r'<option value="opencode"\s*selected>OpenCode<', edit)
+    assert re.search(r'<option value="goose"\s*selected>Goose<', new)
+    assert new.index('name="name"') < new.index('name="harness"') < new.index('name="cpu"')
+    assert writes[0][2]["spec"]["harness"] == "claude"

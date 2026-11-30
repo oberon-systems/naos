@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from naos_web.client import Choices
+from naos_web.harness import DEFAULT, HARNESSES, harness_of
 
 Row = dict[str, Any]
 Mode = Literal["update", "new"]
@@ -22,6 +23,7 @@ MERGE_NOTES = {
     "always": "always: changes merge into the workspace once collected",
 }
 NEW_PROFILE: dict[str, str] = {
+    "harness": DEFAULT,
     "cpu": "2",
     "memory_mib": "4096",
     "disk_gib": "20",
@@ -36,6 +38,7 @@ NEW_PROFILE: dict[str, str] = {
 FIELDS = tuple(NEW_PROFILE)
 NUMBERS = {"cpu": "vCPU", "memory_mib": "MiB", "disk_gib": "GiB", "timeout": "s"}
 LABELS = {
+    "harness": "Agent",
     "cpu": "CPU",
     "memory_mib": "Memory",
     "disk_gib": "Disk",
@@ -57,6 +60,7 @@ class FormError(ValueError):
 def values_of(spec: Row) -> dict[str, str]:
     runtime = spec["runtime"]
     values = {
+        "harness": harness_of(spec),
         "cpu": str(runtime["cpu"]),
         "memory_mib": str(runtime["memory_mib"]),
         "disk_gib": str(runtime["disk_gib"]),
@@ -77,6 +81,7 @@ def _number(values: Mapping[str, str], name: str) -> int:
 
 def spec_of(values: Mapping[str, str]) -> Row:
     return {
+        "harness": values["harness"],
         "runtime": {
             "cpu": _number(values, "cpu"),
             "memory_mib": _number(values, "memory_mib"),
@@ -226,6 +231,10 @@ class Field:
     error: str = ""
 
 
+def harness_options(chosen: str) -> list[Option]:
+    return [Option(name, label, name == chosen) for name, label in HARNESSES.items()]
+
+
 def _profile_hint(name: str, base: Mapping[str, str] | None, labels: Mapping[str, str]) -> str:
     if base is None:
         return ""
@@ -259,6 +268,14 @@ def configure_fields(draft: Draft, profile: Row | None, choices: Choices) -> dic
             edited=name in edited,
             hint=_profile_hint(name, base, labels) if name in edited else "",
         )
+    fields["harness"] = Field(
+        name="harness",
+        label=LABELS["harness"],
+        value=draft.values["harness"],
+        edited="harness" in edited,
+        hint=_profile_hint("harness", base, HARNESSES) if "harness" in edited else "",
+        options=harness_options(draft.values["harness"]),
+    )
     fields["timeout"] = replace(fields["timeout"], hint=fields["timeout"].hint or "60 \u2013 86400")
     for name, kind in POLICY_KINDS:
         chosen = draft.values[name]
@@ -325,7 +342,7 @@ def changes(draft: Draft, profile: Row | None, policies: list[Row]) -> list[Chan
     if profile is None:
         return []
     base = values_of(profile["spec"])
-    labels = {policy["id"]: policy_label(policy) for policy in policies}
+    labels = HARNESSES | {policy["id"]: policy_label(policy) for policy in policies}
     rows = []
     for name in draft.edited(profile):
         before = labels.get(base[name], base[name]) or "none"

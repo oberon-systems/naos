@@ -525,8 +525,17 @@ longer issued.
 ## Profiles
 
 A profile is a named, reusable Run spec without `image` and `runner`: the
-`runtime`, the five policy references, `merge` and `timeout`. A Run copies the
-profile and never references it, so a later update reaches no started Run.
+`harness`, the `runtime`, the five policy references, `merge` and `timeout`. A
+Run copies the profile and never references it, so a later update reaches no
+started Run.
+
+`harness` is the agent the Run starts: `goose`, `claude`, `gemini`, `opencode`
+or `pi`, and `goose` when it is not set. The default is left out of the stored
+spec and of every answer, so a spec stored before the choice keeps its digest,
+and naming `goose` is the same as naming nothing. Any other name is 422. The
+image has to carry the agent ([05](05-vm-and-qemu.md#agent)). A runner or an
+image older than the choice ignores it and starts goose, so upgrade the API,
+the runner and the image together.
 
 - `POST /profiles` takes `name` and `spec`; `name` matches
   `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` and is unique. The policies it names

@@ -65,6 +65,7 @@
                         {% endif %}
                     </span>
                 </label>
+                {{ select("harness", "Agent", harnesses) }}
                 <div class="dialog__row">
                     {{ number('cpu', 'CPU', 'cpu', 1, 64) }}
                     {{ number('memory_mib', 'Memory', 'MiB', 256, 262144) }}

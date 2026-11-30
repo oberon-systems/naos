@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "naos": {
+      "command": "/usr/local/bin/naos-mcp",
+      "exposure": "direct",
+      "timeout": 300
+    }
+  }
+}

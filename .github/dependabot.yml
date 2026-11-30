@@ -97,6 +97,8 @@ updates:
       npm:
         update-types: [minor, patch]
 
+  # Claude Code, Gemini CLI, OpenCode and Pi. OpenCode 2 reads other settings than
+  # opencode/opencode.json of the image has, so its majors move by hand.
   - package-ecosystem: npm
     directory: /packer/agents/files/npm
     schedule:
@@ -108,6 +110,9 @@ updates:
     groups:
       agents:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: opencode-ai
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /

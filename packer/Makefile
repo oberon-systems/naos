@@ -38,9 +38,12 @@ build:
 	(cd agents && packer init . && packer build -force .)
 
 # Boots a throwaway agents VM the way the runner does: no network, console here, probes in a log.
+# AGENT picks what naos-session starts.
+run: AGENT ?= goose
 run:
 	qemu-system-x86_64 -enable-kvm -cpu host -m 2048 -smp 2 \
 		-drive file=$(BUILD)/agents/naos-agents-$$(sed -n 's/^  version: //p' .cz.yaml).qcow2,if=virtio,snapshot=on \
+		-fw_cfg name=opt/naos/session,string='{"agent":"$(AGENT)"}' \
 		-nic none -nographic -serial mon:stdio -serial file:$(BUILD)/agents-boot.log
 
 clean:

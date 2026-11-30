@@ -10,3 +10,5 @@ passwd -l naos
 printf 'auto lo\niface lo inet loopback\n' >/etc/network/interfaces
 
 rm -rf /root/.ash_history /home/naos/.ash_history /var/cache/apk/* /tmp/*
+
+fstrim /

@@ -198,6 +198,18 @@ def test_deleting_goes_through_the_api_and_back_to_the_list(
     assert response.headers["HX-Redirect"] == "/runs"
 
 
+def test_the_run_card_names_the_agent(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = next(row for row in RUNS if row["id"] == STARTED)
+    unset = list(_facts(client.get(f"/runs/{STARTED}", headers=HX).text).items())
+    monkeypatch.setitem(run, "spec", run["spec"] | {"harness": "claude"})
+    chosen = _facts(client.get(f"/runs/{STARTED}", headers=HX).text)
+
+    labels = [label for label, _ in unset]
+    assert labels.index("Agent") == labels.index("Profile") + 1
+    assert dict(unset)["Agent"] == "Goose"
+    assert chosen["Agent"] == "Claude Code"
+
+
 def test_an_unfinished_run_says_why_it_stays(client: TestClient) -> None:
     body = client.post(f"/runs/{STARTED}/delete", headers=HX).text
 

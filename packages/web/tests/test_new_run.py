@@ -1,10 +1,14 @@
+import ast
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from stub_api import MODELPOL, POLICIES, WRITES
+from stub_api import MODELPOL, POLICIES, PROFILES, WRITES
+
+from naos_web.harness import HARNESSES
 
 HX = {"HX-Request": "true"}
 BUILD_SMALL = "prof_7a1c30"
@@ -122,6 +126,69 @@ def test_configure_marks_edited_fields_with_the_profile_value(client: TestClient
     assert body.count('class="field field--edited"') == 2
     assert "profile: 2 vCPU" in body
     assert "profile: 4096 MiB" in body
+
+
+def test_configure_offers_every_agent_and_marks_a_change(client: TestClient) -> None:
+    body = client.post("/runs/new/configure", data=draft(DOCS), headers=HX).text
+    form = draft(DOCS, harness="claude")
+    edited = client.post("/runs/new/configure", data=form, headers=HX).text
+
+    select = body[body.index('name="harness"') :].split("</select>")[0]
+    assert re.findall(r'<option value="([^"]*)"\s*(selected)?>([^<]+)<', select) == [
+        ("goose", "selected", "Goose"),
+        ("claude", "", "Claude Code"),
+        ("gemini", "", "Gemini CLI"),
+        ("opencode", "", "OpenCode"),
+        ("pi", "", "Pi"),
+    ]
+    assert "field--edited" not in body
+    assert edited.count('class="field field--edited"') == 1
+    assert "profile: Goose" in edited
+    assert re.search(r'<option value="claude"\s*selected>', edited)
+
+
+def test_configure_starts_from_the_agent_of_the_profile(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile = next(row for row in PROFILES if row["id"] == DOCS)
+    monkeypatch.setitem(profile, "spec", profile["spec"] | {"harness": "pi"})
+    form = {"key": KEY, "profile": DOCS}
+    body = client.post("/runs/new/configure", data=form, headers=HX).text
+    review = client.post("/runs/new/review", data=draft(DOCS), headers=HX).text
+
+    assert re.search(r'<option value="pi"\s*selected>', body)
+    assert "field--edited" not in body
+    assert "Pi \u2192 Goose" in review
+
+
+def test_review_names_the_agent_and_its_change(client: TestClient) -> None:
+    form = draft(DOCS, harness="claude", cpu="4")
+    body = client.post("/runs/new/review", data=form, headers=HX).text
+
+    found = re.findall(r"<dt>([^<]+)</dt>\s*<dd>([^<]+)", body)
+    facts = [(label, " ".join(value.split())) for label, value in found]
+    assert facts[:4] == [
+        ("Agent", "Goose \u2192 Claude Code"),
+        ("CPU", "1 \u2192 4 vCPU"),
+        ("Profile", "docs"),
+        ("Agent", "Claude Code"),
+    ]
+    assert '<input type="hidden" name="harness" value="claude">' in body
+
+
+@pytest.mark.parametrize(
+    ("mode", "name", "path"),
+    [("update", "", f"/profiles/{DOCS}"), ("new", "docs-pi", "/profiles")],
+)
+def test_a_changed_agent_is_saved_as_a_profile(
+    client: TestClient, writes: list[Any], mode: str, name: str, path: str
+) -> None:
+    form = draft(DOCS, harness="pi", mode=mode, name=name)
+    client.post("/runs/new", data=form, headers=HX)
+
+    assert writes[0][1] == path
+    assert writes[0][2]["spec"]["harness"] == "pi"
+    assert writes[1][1].endswith("/runs")
 
 
 def test_review_locks_update_while_a_run_is_active(client: TestClient) -> None:
@@ -267,3 +334,16 @@ def test_only_a_new_profile_marks_its_name_required(client: TestClient) -> None:
 
     assert re.search(r"\srequired\b", fresh)
     assert not re.search(r"\srequired\b", kept)
+
+
+def test_the_web_names_every_agent_of_the_api() -> None:
+    source = Path(__file__).parents[2] / "api/src/naos_api/spec.py"
+    values = {
+        node.targets[0].id: node.value
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    }
+    harness = values["Harness"]
+
+    assert isinstance(harness, ast.Subscript)
+    assert ast.literal_eval(harness.slice) == tuple(HARNESSES)

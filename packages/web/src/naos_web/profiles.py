@@ -3,6 +3,7 @@ from typing import Literal
 
 from naos_web import format
 from naos_web.client import Row
+from naos_web.harness import harness_name, harness_of
 from naos_web.new_run import (
     NEW_PROFILE,
     POLICY_KINDS,
@@ -295,6 +296,7 @@ def profile_detail(
         pill_tone=pill_tone,
         meta=[part for part in meta if part],
         facts=[
+            Fact("Agent", harness_name(harness_of(spec))),
             Fact("CPU", f"{runtime['cpu']} cpu"),
             Fact("Memory", f"{runtime['memory_mib']} MiB"),
             Fact("Disk", f"{runtime['disk_gib']} GiB"),

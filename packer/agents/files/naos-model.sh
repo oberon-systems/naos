@@ -11,5 +11,10 @@ export ANTHROPIC_API_KEY=naos-placeholder
 # GOOSE_PROVIDER__* its docs name; naos-session sets the provider and the model.
 export ANTHROPIC_HOST=http://127.0.0.1:4000
 export GOOSE_DISABLE_KEYRING=1
+
+# naos-models writes this file; PI_OFFLINE stops Pi's requests to its own hosts.
+export OPENCODE_CONFIG=/run/naos/opencode.json
+export PI_OFFLINE=1
+
 # shellcheck disable=SC1091  # written at boot by naos-session
 [ -r /run/naos/agent.env ] && . /run/naos/agent.env

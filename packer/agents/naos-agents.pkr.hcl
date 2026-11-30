@@ -1,4 +1,4 @@
-// The image a Run boots: the base image plus Claude Code and Gemini CLI, the
+// The image a Run boots: the base image plus the agents a Run can choose, the
 // agent session on the console, the default instructions, and the seal that
 // removes every way in except the runner's console.
 
@@ -66,6 +66,8 @@ source "qemu" "agents" {
   output_directory = local.output_directory
   format           = "qcow2"
   disk_compression = true
+  # With the fstrim of seal.sh, deleted files take no room in the image.
+  disk_discard = "unmap"
 
   disk_size      = var.disk_size
   disk_interface = "virtio"

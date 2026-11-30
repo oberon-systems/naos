@@ -31,6 +31,7 @@ from naos_web import servers as mcp_servers
 from naos_web.client import ApiClient, ApiError, Choices, Dashboard, ImageDetail, Row, RunDetail
 from naos_web.clock import NowDep
 from naos_web.format import ago
+from naos_web.harness import harness_name
 from naos_web.pages import (
     BUDGET_NOTE,
     CALLS_NOTE,
@@ -378,6 +379,7 @@ def _review_step(
         image_auto=image is not None and draft.image == new_run.AUTO,
         runner_label=runner["name"] if runner else new_run.AUTO,
         profile_label=_profile_label(draft, profile),
+        agent_label=harness_name(draft.values["harness"]),
         notice=notice,
     )
 
@@ -1480,6 +1482,7 @@ async def _profile_form(
         form=form,
         gates=profiles.gate_fields(form, policies),
         merges=profiles.merge_options(form),
+        harnesses=new_run.harness_options(form.values["harness"]),
         form_note=FORM_NOTE,
         gates_note=GATES_NOTE,
         notice=notice,

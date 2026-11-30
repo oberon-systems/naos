@@ -2,12 +2,22 @@
 
 import json
 import os
+import re
 import shutil
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OUTPUT_TOKENS = 5
+# A tool of the runner's gates under the name an agent gives it once its naos MCP server
+# answered; Claude Code first sends only the name.
+GATE_TOOL = re.compile(r"naos_+secrets__list")
+
+
+def said(who: str, request: dict[str, object]) -> str:
+    """The answer smoke looks for in what an agent prints."""
+    gates = GATE_TOOL.search(json.dumps(request))
+    return f"{who}-said-hi" + ("-with-gates" if gates else "")
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -55,43 +65,53 @@ class Provider(BaseHTTPRequestHandler):
     def _openai(self, request: dict[str, object], echo: str) -> None:
         usage = {"prompt_tokens": 3, "completion_tokens": OUTPUT_TOKENS}
         if not request.get("stream"):
+            message = {"role": "assistant", "content": said("openai", request)}
             answer = {
                 "id": echo,
                 "object": "chat.completion",
                 "model": request["model"],
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "alpha"}}],
+                "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
                 "usage": usage,
             }
             self._send(200, json.dumps(answer).encode())
             return
         options = request.get("stream_options")
         with_usage = isinstance(options, dict) and options.get("include_usage")
+        base = {"id": echo, "object": "chat.completion.chunk", "model": request["model"]}
+        delta = {"role": "assistant", "content": said("openai", request)}
         chunks: list[dict[str, object]] = [
-            {"id": echo, "choices": [{"index": 0, "delta": {"content": "alpha"}}]}
+            base | {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            base | {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
         ]
         if with_usage:
-            chunks.append({"id": echo, "choices": [], "usage": usage})
+            chunks.append(base | {"choices": [], "usage": usage})
         events = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
         self._send(200, events.encode(), "text/event-stream")
 
     def _anthropic(self, request: dict[str, object], echo: str) -> None:
         usage = {"input_tokens": 3, "output_tokens": OUTPUT_TOKENS}
+        message = {"id": echo, "type": "message", "role": "assistant", "model": request["model"]}
+        end = {"stop_reason": "end_turn", "stop_sequence": None}
         if not request.get("stream"):
-            answer = {
-                "id": echo,
-                "type": "message",
-                "model": request["model"],
-                "content": [{"type": "text", "text": "beta"}],
-                "usage": usage,
-            }
+            content = [{"type": "text", "text": said("anthropic", request)}]
+            answer = message | end | {"content": content, "usage": usage}
             self._send(200, json.dumps(answer).encode())
             return
-        start = {"id": echo, "usage": {"input_tokens": 3, "output_tokens": 1}}
-        delta = {"type": "text_delta", "text": "beta"}
+        start = message | {"content": [], "usage": {"input_tokens": 3, "output_tokens": 1}}
+        block = {"type": "text", "text": ""}
+        delta = {"type": "text_delta", "text": said("anthropic", request)}
         events = [
             ("message_start", {"type": "message_start", "message": start}),
+            (
+                "content_block_start",
+                {"type": "content_block_start", "index": 0, "content_block": block},
+            ),
             ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": delta}),
-            ("message_delta", {"type": "message_delta", "usage": {"output_tokens": OUTPUT_TOKENS}}),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {"type": "message_delta", "delta": end, "usage": {"output_tokens": OUTPUT_TOKENS}},
+            ),
             ("message_stop", {"type": "message_stop"}),
         ]
         body = "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events)

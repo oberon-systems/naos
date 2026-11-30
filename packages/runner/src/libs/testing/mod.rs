@@ -79,6 +79,7 @@ pub fn digest_of(bytes: &[u8]) -> String {
 
 pub fn spec() -> RunSpec {
     RunSpec {
+        harness: "goose".into(),
         image: ImageRef {
             id: "image_alpha".into(),
             digest: format!("sha256:{}", "a".repeat(64)),

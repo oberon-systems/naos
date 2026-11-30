@@ -50,7 +50,8 @@ const ARCHIVE_DIR: &str = "archive";
 const PRIVATE_MODE: u32 = 0o600;
 // How long a VM that is ending may take to follow its secret mount, before it is killed.
 const MOUNT_GRACE: Duration = Duration::from_secs(1);
-const DEFAULT_AGENT: &str = "goose";
+// What naos-session can start; the name ends up in its boot script.
+const HARNESSES: &[&str] = &["goose", "claude", "gemini", "opencode", "pi"];
 const IMAGE_DIR: &str = "images";
 const VIRTIOFSD_MIN: (u64, u64) = (1, 13);
 // The uid and gid of `naos`, the first user setup-alpine creates in the image.
@@ -651,13 +652,18 @@ impl QemuRuntime {
             &paths.meta(),
             &serde_json::to_vec(&meta).map_err(runtime_error)?,
         )?;
-        let model = first_model(run);
+        let models = models_of(run);
+        let listed: Vec<_> = models
+            .iter()
+            .map(|(api, name)| json!({"api": api, "name": name}))
+            .collect();
         let session = json!({
             "run_id": run.id,
             "vm_id": vm_id,
-            "agent": DEFAULT_AGENT,
-            "model_api": model.as_ref().map(|(api, _)| api),
-            "model": model.as_ref().map(|(_, name)| name),
+            "agent": run.spec.harness,
+            "model_api": models.first().map(|(api, _)| api),
+            "model": models.first().map(|(_, name)| name),
+            "models": listed,
             "workspace": workspace.map(|workspace| workspace.guest.as_str()),
             "workspace_mode": workspace.map(|workspace| mode_name(workspace.mode)),
             "model_port": model_cid,
@@ -877,6 +883,12 @@ impl QemuRuntime {
             return Ok(existing);
         }
 
+        if !HARNESSES.contains(&run.spec.harness.as_str()) {
+            return Err(AgentError::Runtime(format!(
+                "run {} names a harness this runner does not know",
+                run.id
+            )));
+        }
         let workspace = workspace_of(run)?;
         if workspace.is_some() {
             self.check_virtiofsd().await?;
@@ -1209,22 +1221,27 @@ fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
 }
 
 /// The dialect and the model the agent starts on: the first of the Run's model policy.
-fn first_model(run: &DesiredRun) -> Option<(String, String)> {
-    let provider = run
-        .policies
-        .get("model")?
-        .as_ref()?
-        .get("providers")?
-        .get(0)?;
-    // The gateway serves a gemini provider in the OpenAI format, so the agent is told openai.
-    let api = match provider.get("api")?.as_str()? {
-        "gemini" => "openai",
-        other => other,
-    };
-    Some((
-        api.to_owned(),
-        provider.get("models")?.get(0)?.as_str()?.to_owned(),
-    ))
+/// The models of the Run and the API each speaks to the guest, in the order of the policy.
+fn models_of(run: &DesiredRun) -> Vec<(String, String)> {
+    let policy = run.policies.get("model").and_then(Option::as_ref);
+    let providers = policy
+        .and_then(|policy| policy.get("providers")?.as_array())
+        .into_iter()
+        .flatten();
+    let mut models = Vec::new();
+    for provider in providers {
+        // The gateway serves a gemini provider in the OpenAI format, so the agent is told openai.
+        let api = match provider.get("api").and_then(Value::as_str) {
+            Some("gemini") => "openai",
+            Some(api) => api,
+            None => continue,
+        };
+        let names = provider.get("models").and_then(Value::as_array);
+        for name in names.into_iter().flatten().filter_map(Value::as_str) {
+            models.push((api.to_owned(), name.to_owned()));
+        }
+    }
+    models
 }
 
 fn mode_name(mode: WorkspaceMode) -> &'static str {

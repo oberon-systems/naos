@@ -148,7 +148,7 @@ fail() {
     echo "$1" >&2
     echo "--- last lines of the guest console ---" >&2
     # The console carries terminal escapes that would repaint the reason printed above.
-    tail -40 "$TEMP_DIR/console.log" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | tr -d '\r\033' >&2
+    tail -40 "${console_log:-$TEMP_DIR/console.log}" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | tr -d '\r\033' >&2
     echo "smoke failed: $1" >&2
     exit 1
 }
@@ -202,13 +202,13 @@ guest() {
         printf '\002c'
         sleep 3
         # The agent holds the gate port through its own naos-mcp; a second reader would lose answers.
-        printf '%s\r' "pkill -x goose; sleep 1"
+        printf '%s\r' "${guest_first:-pkill -x goose; sleep 1}"
         sleep 2
         for line in "$@"; do
             printf '%s\r' "$line"
             sleep 1
         done
-        sleep 25
+        sleep "${guest_wait:-25}"
     } | NAOS_AGENT_API_URL="$api" \
         NAOS_AGENT_NAME=alpha \
         NAOS_AGENT_STATE_DIR="$TEMP_DIR/state" \
@@ -1369,6 +1369,217 @@ check_isolation() {
     wait_for 60 mounts_gone
 }
 
+# A Run with that agent and no workspace. The api sorts providers by name, so anthropic is first.
+agent_run() {
+    acurl -fsS -H "Idempotency-Key: agent-$1" "$api/api/v1/runs" -d @- <<EOF | field id
+{"harness": "$1", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$agents_policy"},
+ "mcp": {"policy": "$agents_gates"}, "merge": {"policy": "never"}}
+EOF
+}
+
+# The id of the one profile on stdin, which has that agent.
+profile_with() {
+    "$VENV/bin/python" -c '
+import json, sys
+(row,) = json.load(sys.stdin)
+if row["spec"].get("harness") != sys.argv[1]:
+    sys.exit(f"the profile should have the agent {sys.argv[1]}: {row}")
+print(row["id"])
+' "$1"
+}
+
+# The same from a profile with another agent: the dialog changes it and updates the profile.
+agent_run_web() {
+    local saved draft
+    local spec=(
+        --data-urlencode "cpu=2" --data-urlencode "memory_mib=2048"
+        --data-urlencode "disk_gib=8" --data-urlencode "timeout=3600"
+        --data-urlencode "merge=never" --data-urlencode "model=$agents_policy"
+        --data-urlencode "mcp=$agents_gates"
+    )
+    curl -fsS -o /dev/null "$web/profiles/new" "${spec[@]}" \
+        --data-urlencode "mode=new" --data-urlencode "name=agents" \
+        --data-urlencode "harness=opencode"
+    saved="$(acurl -fsS "$api/api/v1/profiles?q=agents" | profile_with opencode)"
+    draft=(
+        "${spec[@]}" --data-urlencode "key=$(token)" --data-urlencode "profile=$saved"
+        --data-urlencode "mode=update" --data-urlencode "harness=$1"
+        --data-urlencode "image=auto" --data-urlencode "runner=auto"
+    )
+    curl -fsS "$web/runs/new/review" "${draft[@]}" >"$TEMP_DIR/agent-review.html"
+    grep -q 'OpenCode .* Pi' "$TEMP_DIR/agent-review.html" ||
+        fail "the dialog does not list the changed agent"
+    curl -fsS -o /dev/null "$web/runs/new" "${draft[@]}"
+    [ "$(acurl -fsS "$api/api/v1/profiles?q=agents" | profile_with "$1")" = "$saved" ] ||
+        fail "the dialog did not save the changed agent into its profile"
+    acurl -fsS "$api/api/v1/runs" | "$VENV/bin/python" -c '
+import json, sys
+runs = [row for row in json.load(sys.stdin) if row["profile_id"] == sys.argv[1]]
+if [row["spec"].get("harness") for row in runs] != [sys.argv[2]]:
+    sys.exit(f"the dialog should have made one run with {sys.argv[2]}, got {runs}")
+print(runs[0]["id"])
+' "$saved" "$1"
+}
+
+# Prints which agent the session of a Run started and whether it still runs, then the answers of
+# the calls, each NAME-PROVIDER=COMMAND. One process at a time can open the gate port, so each
+# call waits until the one before let go of it. A typed line never holds what it prints.
+agent_guest() {
+    local run_id="$1" harness="$2" call
+    local calls=()
+    shift 2
+    for call in "$@"; do
+        calls+=("say ${call%%=*} ${call#*=}")
+    done
+    # shellcheck disable=SC2016  # the guest shell expands these, not this one
+    run="$run_id" console_log="$TEMP_DIR/agent-$harness.log" guest_first=: guest_wait=45 guest \
+        "cat > /tmp/agent.sh <<'SH'" \
+        "session() { tmux display -p -t agent:0 \"#{\$1}\" | tr -d '\"'; }" \
+        'started=$(session pane_start_command)' \
+        'state=ended; pgrep -P "$(session pane_pid)" > /dev/null && state=running' \
+        'echo "SESSION ${started%%;*} $state"' \
+        'tmux kill-window -t agent:0' \
+        'cd /tmp' \
+        'say() {' \
+        'name=$1; shift; tries=0' \
+        'while pgrep -f "^socat - /run/naos/mcp" > /dev/null && [ $tries -lt 20 ]; do' \
+        'sleep 1; tries=$((tries + 1))' \
+        'done' \
+        'out=$(timeout 60 "$@" 2>&1 < /dev/null)' \
+        'case $out in' \
+        '*"${name#*-}-said-hi-with-gates"*) echo "SAID $name" ;;' \
+        '*) echo "FAILED $name"; echo "$out" | tail -n 5 ;;' \
+        'esac' \
+        '}' \
+        "${calls[@]}" \
+        'echo "AGENT-$((6 * 7))-DONE"' \
+        "SH" \
+        "bash /tmp/agent.sh"
+}
+
+# The calls of one Run to one provider that the model gateway decided like that.
+agent_calls() {
+    grep '"event":"model_call"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$1\"" |
+        grep "\"provider\":\"$2\"" | grep -c "\"decision\":\"$3\"" || true
+}
+
+# The session ran its agent, every message was answered through the gateway and none was refused.
+check_agent() {
+    local run_id="$1" harness="$2" started="$3" name
+    local log="$TEMP_DIR/agent-$harness.log"
+    local console_log="$log"
+    shift 3
+    grep -q 'AGENT-42-DONE' "$log" || fail "the guest of the $harness run did not finish"
+    grep -q "SESSION $started running" "$log" || fail "the $harness run does not run $started"
+    for name in "$@"; do
+        grep -q "SAID $name" "$log" || {
+            grep -a -A5 "FAILED $name" "$log" >&2 || true
+            fail "no answer to $name"
+        }
+        [ "$(agent_calls "$run_id" "${name#*-}" allow)" -ge 1 ] ||
+            fail "the answer to $name did not come through the model gateway"
+    done
+    # Claude Code also sends HEAD /api/hello, which names no model and is refused like any other path.
+    if grep '"event":"model_call"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep '"decision":"deny"' |
+        grep -v '"provider":"unknown","model":"none",.*"category":"invalid"' >&2; then
+        fail "the model gateway refused a call of $harness"
+    fi
+}
+
+# Without the agent it is told, the image says so and powers off; it never starts another one.
+check_unknown_agent() {
+    local disk="$TEMP_DIR/runs/images/sha256-${digest#sha256:}.qcow2" session
+    for session in '{"agent":"kiro"}' '{"run_id":"none"}'; do
+        timeout 180 qemu-system-x86_64 -enable-kvm -cpu host -m 2048 -smp 2 \
+            -drive "file=$disk,if=virtio,snapshot=on" \
+            -fw_cfg "name=opt/naos/session,string=${session//,/,,}" \
+            -nic none -display none -serial null \
+            -serial "file:$TEMP_DIR/unknown.log" </dev/null ||
+            fail "a vm without its agent did not power off"
+        grep -q "naos-session: this image has no agent '.*', powering off" \
+            "$TEMP_DIR/unknown.log" || fail "a vm without its agent did not say so"
+    done
+}
+
+# Every agent a profile can name, at most two Runs at a time.
+check_agents() {
+    local first second typing
+    agents_policy="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "model", "document": {"providers": [
+  {"name": "anthropic", "api": "anthropic", "url": "https://anthropic.example.com:$stub_port",
+   "credential": "anthropic-key", "models": ["beta-large"]},
+  {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port",
+   "credential": "openai-key", "models": ["alpha-mini"]}
+], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
+EOF
+    )"
+    agents_gates="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mcp", "document": {"rules": [
+  {"server": "secrets", "tool": "list", "effect": "allow"}
+]}}
+EOF
+    )"
+
+    first="$(agent_run goose)"
+    second="$(agent_run claude)"
+    wait_for 300 side_booted "$first"
+    wait_for 300 side_booted "$second"
+    agent_guest "$first" goose \
+        "goose-anthropic=goose run --no-session -t hi" \
+        "goose-openai=env GOOSE_PROVIDER=openai GOOSE_MODEL=alpha-mini goose run --no-session -t hi" &
+    typing=$!
+    # By default a single message can leave before Claude Code has connected its MCP server.
+    agent_guest "$second" claude \
+        "claude-anthropic=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --model beta-large"
+    wait "$typing"
+    check_agent "$first" goose "goose session" goose-anthropic goose-openai
+    check_agent "$second" claude claude claude-anthropic
+    stop_agents "$first" "$second"
+
+    first="$(agent_run opencode)"
+    second="$(agent_run_web pi)"
+    wait_for 300 side_booted "$first"
+    wait_for 300 side_booted "$second"
+    agent_guest "$first" opencode \
+        "opencode-anthropic=opencode run hi" \
+        "opencode-openai=opencode run -m naos/alpha-mini hi" &
+    typing=$!
+    agent_guest "$second" pi \
+        "pi-anthropic=pi -p --no-session hi" \
+        "pi-openai=pi -p --no-session --model naos/alpha-mini hi"
+    wait "$typing"
+    check_agent "$first" opencode opencode opencode-anthropic opencode-openai
+    check_agent "$second" pi pi pi-anthropic pi-openai
+    stop_agents "$first" "$second"
+
+    # Gemini CLI speaks an API the gateway does not serve yet, so it gets no message.
+    first="$(agent_run gemini)"
+    wait_for 300 side_booted "$first"
+    agent_guest "$first" gemini
+    check_agent "$first" gemini gemini
+    stop_agents "$first"
+
+    echo "booting the image without an agent it has..."
+    check_unknown_agent
+}
+
+run_completed() {
+    [ "$(run="$1" run_status)" = COMPLETED ]
+}
+
+# A Run keeps its slot until it ends, and the next two need theirs.
+stop_agents() {
+    local run_id
+    for run_id in "$@"; do
+        web_post "$run_id" stop >/dev/null
+        wait_for 120 run_completed "$run_id"
+    done
+}
+
 share_gone() {
     ! pgrep -f -- "--socket-path=$TEMP_DIR/runs" >/dev/null
 }
@@ -1947,4 +2158,6 @@ case "$copy" in "$web/runs/run_"*) ;; *) fail "rerun did not open a new run" ;; 
 web_post "${copy##*/}" stop >/dev/null
 echo "starting two runs side by side, each with its own mcp policy and secret..."
 check_isolation
+echo "starting a run with each agent and sending messages through them..."
+check_agents
 echo "smoke test passed"

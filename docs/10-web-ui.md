@@ -70,6 +70,6 @@ Views:
 
 Every form checks its required fields in the browser (`required`, `pattern`, `:user-invalid`): a field left empty turns red with a short message under it once the operator submits, nothing is red before that and nothing is sent. The API check stays and names the field. Buttons that only add or drop a row skip the check.
 
-Run creation should make image, host directory, mount mode, network/shell/MCP/model policy, merge policy, timeout, and runtime settings explicit.
+Run creation should make image, agent, host directory, mount mode, network/shell/MCP/model policy, merge policy, timeout, and runtime settings explicit.
 
 The UI is never the authorization boundary. Every action is authorized by the API. Dangerous actions require confirmation. Never display secrets.

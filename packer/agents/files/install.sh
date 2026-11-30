@@ -23,10 +23,15 @@ install -m 0644 "$files/npm/package.json" "$files/npm/package-lock.json" "$agent
 # No install script runs; claude-code's only copies its locked musl binary over the stub.
 install -m 0755 "$agents/node_modules/@anthropic-ai/claude-code-linux-x64-musl/claude" \
     "$agents/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
-ln -sf "$agents/node_modules/.bin/claude" /usr/local/bin/claude
-ln -sf "$agents/node_modules/.bin/gemini" /usr/local/bin/gemini
-claude --version
-gemini --version
+# opencode-ai's does the same with the build for this CPU; the baseline one runs on any.
+mv "$agents/node_modules/opencode-linux-x64-baseline-musl/bin/opencode" \
+    "$agents/node_modules/opencode-ai/bin/opencode.exe"
+chmod 0755 "$agents/node_modules/opencode-ai/bin/opencode.exe"
+rm -rf "$agents"/node_modules/opencode-linux-*
+for agent in claude gemini opencode pi; do
+    ln -sf "$agents/node_modules/.bin/$agent" "/usr/local/bin/$agent"
+    "$agent" --version
+done
 
 # The musl build is the one that runs on Alpine; the archive holds the binary alone.
 goose=/tmp/goose
@@ -44,14 +49,16 @@ goose --version
 install -d -m 0755 /etc/claude-code
 install -m 0644 "$files/claude/managed-settings.json" /etc/claude-code/managed-settings.json
 install -m 0644 "$files/claude/managed-mcp.json" /etc/claude-code/managed-mcp.json
-install -d -m 0755 /etc/naos /etc/gemini-cli
+install -d -m 0755 /etc/naos /etc/gemini-cli /etc/opencode
 install -m 0444 "$files/AGENTS.md" /etc/naos/AGENTS.md
 ln -sf /etc/naos/AGENTS.md /etc/claude-code/CLAUDE.md
 install -m 0644 "$files/gemini/settings.json" /etc/gemini-cli/settings.json
+install -m 0644 "$files/opencode/opencode.json" /etc/opencode/opencode.json
 
 install -m 0755 "$files/naos-session" /etc/init.d/naos-session
 install -m 0755 "$files/naos-secrets" /etc/init.d/naos-secrets
 install -m 0755 "$files/naos-mcp" /usr/local/bin/naos-mcp
+install -m 0755 "$files/naos-models" /usr/local/bin/naos-models
 install -m 0755 "$files/naos-model" /etc/init.d/naos-model
 install -m 0644 "$files/naos-model.sh" /etc/profile.d/naos-model.sh
 install -m 0755 "$files/naos-resize" /etc/init.d/naos-resize
@@ -63,8 +70,10 @@ rc-update add naos-model default
 rc-update add naos-resize default
 
 # The agents keep their state in these directories, so they stay naos-owned;
-# only the shipped skill and instructions inside them belong to root.
-for agent in .claude .gemini; do
+# only the shipped skill and instructions inside them belong to root. OpenCode reads
+# the skills of .claude.
+install -d -o naos -g naos -m 0700 "$home/.pi"
+for agent in .claude .gemini .pi/agent; do
     install -d -o naos -g naos -m 0700 "$home/$agent" "$home/$agent/skills"
     install -d -o root -g root -m 0755 "$home/$agent/skills/naos-environment"
     install -o root -g root -m 0444 \
@@ -72,6 +81,12 @@ for agent in .claude .gemini; do
         "$home/$agent/skills/naos-environment/SKILL.md"
 done
 ln -sf /etc/naos/AGENTS.md "$home/.gemini/GEMINI.md"
+ln -sf /etc/naos/AGENTS.md "$home/.pi/agent/AGENTS.md"
+
+# Pi rewrites these two itself, so they are naos-owned; naos-models writes its models.
+install -o naos -g naos -m 0600 "$files/pi/settings.json" "$home/.pi/agent/settings.json"
+install -o naos -g naos -m 0600 "$files/pi/mcp.json" "$home/.pi/agent/mcp.json"
+ln -sf /run/naos/pi-models.json "$home/.pi/agent/models.json"
 
 # Goose rewrites its own config, so the file is naos-owned; the instructions stay root's.
 install -d -o naos -g naos -m 0700 "$home/.config" "$home/.config/goose"

@@ -1188,3 +1188,100 @@ async fn the_mount_follows_the_run_and_ends_with_it() {
     let ended = ended.expect("the connection outlived the Run");
     assert!(ended.expect_err("aborted").is_cancelled());
 }
+
+/// A qemu that keeps the session it was handed, then fails like a broken one.
+fn keeps_session(dir: &Path) -> PathBuf {
+    let path = dir.join("qemu");
+    let script = format!(
+        "#!/bin/sh\ncp session.json {}\nexit 1\n",
+        dir.join("session.kept").display()
+    );
+    fs::write(&path, script).expect("script");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+/// What the VM of `run` is told when it starts.
+async fn session_of(run: &DesiredRun) -> Value {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = tempfile::tempdir().expect("tempdir");
+    let qemu = keeps_session(bin.path());
+    let config = config(&dir, qemu.to_str().expect("path"), fake_qemu_img(&dir));
+    let runtime = QemuRuntime::new(&config).expect("runtime");
+
+    let outcome = runtime.ensure(run, &FakeSource::new(IMAGE)).await;
+
+    assert!(outcome.is_err());
+    let kept = fs::read(bin.path().join("session.kept")).expect("session");
+    serde_json::from_slice(&kept).expect("json")
+}
+
+#[tokio::test]
+async fn the_vm_is_told_the_harness_of_the_run() {
+    for (sent, told) in [
+        (None, "goose"),
+        (Some("goose"), "goose"),
+        (Some("claude"), "claude"),
+        (Some("gemini"), "gemini"),
+        (Some("opencode"), "opencode"),
+        (Some("pi"), "pi"),
+    ] {
+        let mut spec = json!({
+            "image": {"id": "image_alpha", "digest": digest_of(IMAGE)},
+            "runtime": {"cpu": 1, "memory_mib": 512, "disk_gib": 1},
+        });
+        if let Some(harness) = sent {
+            spec["harness"] = json!(harness);
+        }
+        let mut run = run_of(IMAGE);
+        run.spec = serde_json::from_value(spec).expect("spec");
+
+        let session = session_of(&run).await;
+        assert_eq!(session["agent"], told, "{sent:?}");
+        assert_eq!(session["models"], json!([]));
+    }
+}
+
+#[test]
+fn the_models_keep_the_order_of_the_policy() {
+    let mut run = run_of(IMAGE);
+    let policy = json!({"providers": [
+        {"api": "anthropic", "models": ["beta/max@1:x", "beta-mini"]},
+        {"api": "gemini", "models": ["gamma"]},
+        {"api": "openai", "models": ["alpha"]},
+    ]});
+    run.policies.insert("model".into(), Some(policy));
+    let told: Vec<_> = models_of(&run);
+    let expected = [
+        ("anthropic", "beta/max@1:x"),
+        ("anthropic", "beta-mini"),
+        ("openai", "gamma"),
+        ("openai", "alpha"),
+    ];
+    assert_eq!(told, expected.map(|(api, name)| (api.into(), name.into())));
+
+    for policy in [None, Some(json!({})), Some(json!({"providers": 1}))] {
+        run.policies.insert("model".into(), policy);
+        assert!(models_of(&run).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_harness_the_runner_does_not_know_fails_before_the_image_is_fetched() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config = config(&dir, "/bin/false", fake_qemu_img(&dir));
+    let runtime = QemuRuntime::new(&config).expect("runtime");
+    let source = FakeSource::new(IMAGE);
+
+    for harness in ["kiro", "", "Claude", "claude\"; id", "goose session"] {
+        let mut run = run_of(IMAGE);
+        run.spec.harness = harness.into();
+        let outcome = runtime.ensure(&run, &source).await;
+        assert!(
+            matches!(&outcome, Err(AgentError::Runtime(message)) if message.contains("harness")),
+            "{harness:?}: {outcome:?}"
+        );
+    }
+    assert_eq!(source.calls(), 0);
+    assert!(vm_dirs(&dir).is_empty());
+}

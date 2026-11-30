@@ -135,6 +135,27 @@ def test_a_run_copies_the_profile_and_records_it(
     assert listed["last_run_at"] == run["created_at"]
 
 
+def test_the_harness_of_a_profile_reaches_its_run_and_the_runner(
+    client: TestClient, image: dict[str, Any], register: Callable[..., dict[str, str]]
+) -> None:
+    chosen = _create(client, "alpha", PROFILE_SPEC | {"harness": "claude"})
+    plain = _create(client, "beta")
+    _create(client, "beta", PROFILE_SPEC | {"harness": "goose"}, status=200)
+    _create(client, "beta", PROFILE_SPEC | {"harness": "claude"}, status=409)
+    _create(client, "gamma", PROFILE_SPEC | {"harness": "kiro"}, status=422)
+
+    runs = [_run(client, chosen["id"], image, "key-1"), _run(client, plain["id"], image, "key-2")]
+    runner = register()
+    bearer = {"Authorization": f"Bearer {runner['token']}"}
+    path = f"/api/v1/runners/{runner['runner_id']}"
+    client.post(f"{path}/heartbeat", json={"capacity": 2}, headers=bearer)
+    desired = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+
+    assert [run["spec"].get("harness") for run in runs] == ["claude", None]
+    assert [run["spec"].get("harness") for run in desired] == ["claude", None]
+    assert client.get(f"/api/v1/profiles/{chosen['id']}").json()["spec"]["harness"] == "claude"
+
+
 def test_a_profile_counts_its_runs_ever_and_in_the_last_day(
     client: TestClient, session: Session, image: dict[str, Any]
 ) -> None:

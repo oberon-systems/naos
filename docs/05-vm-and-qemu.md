@@ -142,8 +142,8 @@ agent's model calls take vsock instead ([12](12-model-gateway.md)).
 At boot `naos-probe` finds the port by name and sends it a `ping`; a missing
 port or a missing answer fails the probe, so a VM that cannot reach its gates
 never counts as booted. `naos-session` then hands the port to `naos` as
-`/run/naos/mcp`, and `/usr/local/bin/naos-mcp` pipes stdio into it. Claude Code
-and Gemini CLI register that command as the MCP server `naos`. When the
+`/run/naos/mcp`, and `/usr/local/bin/naos-mcp` pipes stdio into it. Every
+agent registers that command as the MCP server `naos`. When the
 session carries `model_port`, `naos-model` runs `socat` from `127.0.0.1:4000`
 to vsock port `model_port` of the host, and `/etc/profile.d/naos-model.sh`
 points `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` at it with placeholder
@@ -151,11 +151,34 @@ keys. The probe fails when the vsock device and `model_port` do not come
 together.
 
 The guest reads `/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw` for
-its per-Run parameters: `run_id`, `vm_id`, `agent`, which selects `goose`,
-`claude` or `gemini`, `model_api` and `model` with the dialect the gateway serves (`openai` for a
-gemini provider) and the first model of the Run's model policy, `workspace` with `workspace_mode` when there is one, and
+its per-Run parameters: `run_id`, `vm_id`, `agent`, the [agent](#agent) to
+start, `models`, every model of the Run's model policy in the order the API
+stores it, sorted by provider and then by model name, with the
+dialect the gateway serves (`openai` for a gemini provider), `model_api` and
+`model`, the first of them, `workspace` with `workspace_mode` when there is one, and
 `model_port` when the Run has a model policy. `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
+
+## Agent
+
+`agent` is the `harness` of the Run's spec
+([03](03-api-design.md#profiles)). A name the runner does not know fails the
+Run before the image is fetched. `naos-session` starts exactly the agent it is
+told and never another one. When it does not know the name, or the image has
+no such agent, it writes the reason to `boot.log` and powers the VM off, which
+fails the Run.
+
+| `harness` | Agent | Models it starts with |
+|---|---|---|
+| `goose` | Goose | the first model of the policy, from `GOOSE_PROVIDER` and `GOOSE_MODEL` |
+| `claude` | Claude Code | its own default, so the policy has to name that model or the user picks one with `/model` |
+| `opencode` | OpenCode | every model of the policy, starting with the first |
+| `pi` | Pi | every model of the policy, starting with the first |
+| `gemini` | Gemini CLI | none: it speaks Google's own API, which the model gateway does not serve |
+
+OpenCode and Pi only offer models named in their settings, so at boot
+`naos-models` writes `/run/naos/opencode.json` and `/run/naos/pi-models.json`
+from `models`. A later change of the model policy does not rewrite them.
 
 ## Guest user and instructions
 
@@ -163,8 +186,8 @@ The agent runs as `naos`, an account without a password, sudo or doas, with
 home `/home/naos`. The shipped image has no sshd and locked `root` and `naos`
 passwords; the only way in is the runner's console.
 
-The image installs default instructions for Claude Code and Gemini CLI that
-describe this environment. They tell the agent that it has no direct network,
+The image installs default instructions for every agent that describe this
+environment. They tell the agent that it has no direct network,
 that outside access goes only through MCP gates, and that its changes reach
 the host only through review and merge. They are guidance: prompt instructions
 are never enforcement, and the boundary is the command line above and the
