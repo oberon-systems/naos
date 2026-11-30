@@ -2,36 +2,36 @@
   "id": "9df0b9b1-c2cf-807e-8008-c86a529caee0",
   "name": "Text",
   "type": "text",
-  "x": 2315,
+  "x": 2240,
   "y": 28,
   "width": 37,
   "height": 19,
   "rotation": 0,
   "selrect": {
-    "x": 2315,
+    "x": 2240,
     "y": 28,
     "width": 37,
     "height": 19,
-    "x1": 2315,
+    "x1": 2240,
     "y1": 28,
-    "x2": 2352,
+    "x2": 2277,
     "y2": 47
   },
   "points": [
     {
-      "x": 2315,
+      "x": 2240,
       "y": 28
     },
     {
-      "x": 2352,
+      "x": 2277,
       "y": 28
     },
     {
-      "x": 2352,
+      "x": 2277,
       "y": 47
     },
     {
-      "x": 2315,
+      "x": 2240,
       "y": 47
     }
   ],
@@ -122,28 +122,28 @@
   "constraintsH": "left",
   "positionData": [
     {
+      "x": 2240,
       "y": 44.80000191926956,
+      "width": 36.650001525878906,
+      "height": 16.000001907348633,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 36.650001525878906,
+      "y2": 16.80000191926956,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "13px",
       "fontWeight": "600",
-      "y1": 0.800000011920929,
-      "width": 36.650001525878906,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 2315,
-      "x1": 0,
-      "y2": 16.80000191926956,
       "fills": [
         {
           "fillColor": "#344054",
           "fillOpacity": 1
         }
       ],
-      "x2": 36.650001525878906,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 16.000001907348633,
       "text": "Expiry"
     }
   ],

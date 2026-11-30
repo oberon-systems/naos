@@ -2,36 +2,36 @@
   "id": "9df0b9b1-c2cf-807e-8008-c86a529caee1",
   "name": "Text",
   "type": "text",
-  "x": 2240,
+  "x": 2165,
   "y": 28,
   "width": 39,
   "height": 19,
   "rotation": 0,
   "selrect": {
-    "x": 2240,
+    "x": 2165,
     "y": 28,
     "width": 39,
     "height": 19,
-    "x1": 2240,
+    "x1": 2165,
     "y1": 28,
-    "x2": 2279,
+    "x2": 2204,
     "y2": 47
   },
   "points": [
     {
-      "x": 2240,
+      "x": 2165,
       "y": 28
     },
     {
-      "x": 2279,
+      "x": 2204,
       "y": 28
     },
     {
-      "x": 2279,
+      "x": 2204,
       "y": 47
     },
     {
-      "x": 2240,
+      "x": 2165,
       "y": 47
     }
   ],
@@ -122,28 +122,28 @@
   "constraintsH": "left",
   "positionData": [
     {
+      "x": 2165,
       "y": 44.80000191926956,
+      "width": 38.35000228881836,
+      "height": 16.000001907348633,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 38.35000228881836,
+      "y2": 16.80000191926956,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "13px",
       "fontWeight": "600",
-      "y1": 0.800000011920929,
-      "width": 38.35000228881836,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 2240,
-      "x1": 0,
-      "y2": 16.80000191926956,
       "fills": [
         {
           "fillColor": "#344054",
           "fillOpacity": 1
         }
       ],
-      "x2": 38.35000228881836,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 16.000001907348633,
       "text": "Rotate"
     }
   ],
