@@ -81,8 +81,9 @@ too, so a new provider feature stays off until `model/shape.rs` allows it.
 | Part | Allowed |
 |---|---|
 | Fields of the request | those that shape the answer; not `mcp_servers`, `fallbacks`, `container`, `thread`, `web_search_options`, `extra_body`, `prompt`, `conversation`, `previous_response_id` or an unknown field, unless it is null |
-| `tools` | tools the agent runs: no type or `custom` for anthropic, `function` and `custom` for the others. `tool_choice` follows |
-| Tools added in a conversation | a `tool_addition` block, also in the `tool_changes` of a `compaction` block, follows the rule of `tools`. `additional_tools`, `tool_search_output` and `namespace` are refused |
+| `tools` | tools the agent runs: no type or `custom` for anthropic, `function` and `custom` for the others. On `/v1/responses` also a `namespace`, whose tools follow the same rule, and a `tool_search` with `execution` `client`, which the agent runs. `tool_choice` follows |
+| Tools added in a conversation | a `tool_addition` block, also in the `tool_changes` of a `compaction` block, and on `/v1/responses` the `additional_tools` and `tool_search_output` items follow the rule of `tools`. Tool search items need `execution` `client` |
+| Messages between agents | an `agent_message` item holds what a message can and `encrypted_content`, which only the provider reads |
 | Images and files | bytes carried in the request: `base64`, `text` or a `data:` URL. Any other URL and any file id are refused, also inside a tool result or a document |
 | Stored items | `item_reference`, with or without its type, is refused |
 
@@ -141,8 +142,10 @@ nothing else ([06](06-network-gate.md)).
 - The API issues each provider's `credential` with the Run's other
   credentials ([03](03-api-design.md#leases)). The secrets MCP never lists or
   returns them.
-- The gateway forwards only `content-type`, `accept`, `anthropic-version` and
-  `anthropic-beta`, so every auth header the agent sent is dropped. It sets
+- The gateway forwards only `content-type`, `accept`, `anthropic-version`,
+  `anthropic-beta` and `x-openai-internal-codex-responses-lite`, which Codex
+  sends with `additional_tools`, so every auth header the agent sent is
+  dropped. It sets
   `Authorization: Bearer` for openai and gemini, and `x-api-key` for anthropic.
 - A missing or expired credential refuses the call before anything leaves
   the host.

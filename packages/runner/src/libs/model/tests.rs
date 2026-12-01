@@ -1302,6 +1302,9 @@ async fn an_openai_request_cannot_make_the_provider_act_for_the_guest() {
         json!({ "plugins": [{ "id": "web" }] }),
         json!({ "tools": [{ "google_search": {} }] }),
         json!({ "tools": [{ "type": "web_search" }] }),
+        json!({ "tools": [{ "type": "namespace", "name": "a", "tools": [] }] }),
+        json!({ "tools": [{ "type": "tool_search", "execution": "client" }] }),
+        json!({ "client_metadata": {} }),
         user(json!({ "type": "image_url", "image_url": { "url": link } })),
         user(json!({ "type": "image_url", "image_url": link })),
         user(json!({ "type": "image_url" })),
@@ -1309,6 +1312,7 @@ async fn an_openai_request_cannot_make_the_provider_act_for_the_guest() {
         user(json!({ "type": "video_url", "video_url": { "url": link } })),
     ];
     let said = |part: Value| json!({ "input": [{ "role": "user", "content": [part] }] });
+    let within = |tool: &Value| json!({ "type": "namespace", "name": "a", "tools": [tool] });
     let responses = [
         json!({ "tools": [mcp] }),
         json!({ "tools": [{ "type": "web_search" }] }),
@@ -1323,6 +1327,23 @@ async fn an_openai_request_cannot_make_the_provider_act_for_the_guest() {
         json!({ "background": true }),
         json!({ "input": [{ "type": "additional_tools", "role": "developer", "tools": [mcp] }] }),
         json!({ "input": [{ "type": "tool_search_output", "tools": [mcp] }] }),
+        json!({ "input": [{
+            "type": "tool_search_output", "execution": "client", "tools": [within(&mcp)],
+        }] }),
+        json!({ "input": [{ "type": "tool_search_output", "execution": "server", "tools": [] }] }),
+        json!({ "input": [{ "type": "tool_search_call", "execution": "server" }] }),
+        json!({ "input": [{ "type": "tool_search_call" }] }),
+        json!({ "input": [{ "type": "additional_tools", "tools": [within(&mcp)] }] }),
+        json!({ "input": [{ "type": "additional_tools", "tools": [{ "type": "web_search" }] }] }),
+        json!({ "input": [{ "type": "additional_tools", "tools": mcp }] }),
+        json!({ "tools": [within(&within(&mcp))] }),
+        json!({ "tools": [{ "type": "namespace", "name": "a", "tools": [], "server_url": link }] }),
+        json!({ "tools": [{ "type": "tool_search" }] }),
+        json!({ "tools": [{ "type": "tool_search", "execution": "server" }] }),
+        json!({ "input": [{ "type": "agent_message", "content": [
+            { "type": "input_image", "image_url": link },
+        ] }] }),
+        said(json!({ "type": "encrypted_content", "encrypted_content": "a" })),
         json!({ "input": [{ "type": "item_reference", "id": "msg_1" }] }),
         json!({ "input": [{ "id": "msg_1" }] }),
         json!({ "input": { "role": "user" } }),
@@ -1434,6 +1455,68 @@ async fn what_the_agents_send_still_reaches_the_provider() {
         let (status, answer) = answer(&gate, request).await;
         assert_eq!(status, 200, "{answer}");
     }
+}
+
+#[tokio::test]
+async fn what_codex_sends_reaches_the_provider_with_its_header() {
+    let server = MockServer::start().await;
+    let function = |name: &str| json!({ "type": "function", "name": name, "parameters": {} });
+    let gates = json!({
+        "type": "namespace", "name": "mcp__naos", "description": "a",
+        "tools": [function("secrets__list")],
+    });
+    let full = responses_body(json!({
+        "client_metadata": { "x-codex-window-id": "a" }, "text": { "verbosity": "low" },
+        "tools": [
+            function("exec_command"),
+            { "type": "custom", "name": "apply_patch", "format": { "type": "grammar" } },
+            { "type": "tool_search", "execution": "client", "description": "a", "parameters": {} },
+            gates,
+        ],
+        "input": [
+            { "type": "tool_search_call", "call_id": "c1", "execution": "client", "arguments": {} },
+            { "type": "tool_search_output", "call_id": "c1", "execution": "client",
+              "status": "completed", "tools": [gates] },
+            { "type": "function_call", "call_id": "c2", "name": "secrets__list",
+              "namespace": "mcp__naos", "arguments": "{}" },
+        ],
+    }));
+    let mut lite = responses_body(json!({
+        "reasoning": { "context": "all_turns" },
+        "input": [
+            { "type": "additional_tools", "role": "developer", "tools": [{
+                "type": "namespace", "name": "functions", "description": "a",
+                "tools": [{ "type": "custom", "name": "exec" }, function("wait")],
+            }] },
+            { "type": "custom_tool_call", "call_id": "c1", "name": "exec",
+              "namespace": "functions", "input": "text(1)" },
+            { "type": "custom_tool_call_output", "call_id": "c1", "output": [
+                { "type": "input_text", "text": "1" },
+            ] },
+            { "type": "agent_message", "author": "/root", "recipient": "/root/alpha", "content": [
+                { "type": "input_text", "text": "a" },
+                { "type": "encrypted_content", "encrypted_content": "a" },
+            ] },
+        ],
+    }));
+    let header = "x-openai-internal-codex-responses-lite";
+    lite.headers.push((header.into(), "true".into()));
+    lite.headers
+        .push(("x-codex-turn-metadata".into(), "a".into()));
+    Mock::given(method("POST"))
+        .respond_with(anthropic_answer(1, 1))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let gate = gate(&server);
+    for request in [full, lite] {
+        let (status, answer) = answer(&gate, request).await;
+        assert_eq!(status, 200, "{answer}");
+    }
+    let sent = server.received_requests().await.expect("requests");
+    assert!(!sent[0].headers.contains_key(header));
+    assert_eq!(sent[1].headers[header], "true");
+    assert!(!sent[1].headers.contains_key("x-codex-turn-metadata"));
 }
 
 #[tokio::test]

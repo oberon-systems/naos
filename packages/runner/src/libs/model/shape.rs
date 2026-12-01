@@ -62,6 +62,7 @@ const CHAT_FIELDS: &[&str] = &[
     "verbosity",
 ];
 const RESPONSES_FIELDS: &[&str] = &[
+    "client_metadata",
     "include",
     "input",
     "instructions",
@@ -91,6 +92,7 @@ const RESPONSES_FIELDS: &[&str] = &[
 // The limit fields of the other APIs pass here: `reserve` refuses them with its own message.
 const LIMIT_FIELDS: &[&str] = super::LIMITS;
 const MESSAGE_FIELDS: &[&str] = &["clear_at", "content", "output_config", "role"];
+const NAMESPACE_FIELDS: &[&str] = &["description", "name", "tools", "type"];
 const CHOICES: &[&str] = &["any", "auto", "custom", "function", "none", "tool"];
 
 /// A tool the provider runs itself, which a model policy can grant to one of its providers.
@@ -127,7 +129,7 @@ pub fn check(path: &str, body: &Value, granted: &[ProviderTool]) -> Checked {
     };
     only(body, &[fields, LIMIT_FIELDS])?;
     let tools = Tools { path, granted };
-    each(body.get("tools"), "tools", |tool| tools.allow(tool))?;
+    tools.each(body)?;
     choice(path, body.get("tool_choice"), granted)?;
     match path {
         MESSAGES => {
@@ -137,7 +139,7 @@ pub fn check(path: &str, body: &Value, granted: &[ProviderTool]) -> Checked {
                 content(message.get("content"), |block| tools.block(block))
             })
         }
-        RESPONSES => content(body.get("input"), item),
+        RESPONSES => content(body.get("input"), |item| tools.item(item)),
         _ => each(body.get("messages"), "messages", |message| {
             content(message.get("content"), part)
         }),
@@ -210,12 +212,21 @@ impl Tools<'_> {
         let kind = kind(tool);
         let client = match self.path {
             MESSAGES => kind == "custom" || absent(tool.get("type")),
+            RESPONSES if kind == "namespace" => {
+                only(tool, &[NAMESPACE_FIELDS])?;
+                return self.each(tool);
+            }
+            RESPONSES if kind == "tool_search" => return in_guest(tool),
             _ => matches!(kind, "function" | "custom"),
         };
         if client || self.granted.iter().any(|tool| tool.covers(self.path, kind)) {
             return Ok(());
         }
         Err(refused("tool", kind))
+    }
+
+    fn each(&self, value: &Value) -> Checked {
+        each(value.get("tools"), "tools", |tool| self.allow(tool))
     }
 
     /// One Anthropic content block. Blocks can nest, add tools and name sources to download.
@@ -257,6 +268,40 @@ impl Tools<'_> {
             other => Err(refused("content", other)),
         }
     }
+
+    /// One item of a responses input. Without a type it is a message if it has a role, and
+    /// otherwise a reference to something the provider stored. Some items add tools.
+    fn item(&self, item: &Value) -> Checked {
+        match kind(item) {
+            "message" => content(item.get("content"), part),
+            "missing"
+                if absent(item.get("type")) && item.get("role").is_some_and(Value::is_string) =>
+            {
+                content(item.get("content"), part)
+            }
+            "function_call" | "custom_tool_call" | "reasoning" | "web_search_call" => Ok(()),
+            "function_call_output" | "custom_tool_call_output" => content(item.get("output"), part),
+            "additional_tools" => self.each(item),
+            "tool_search_call" => in_guest(item),
+            "tool_search_output" => {
+                in_guest(item)?;
+                self.each(item)
+            }
+            "agent_message" => content(item.get("content"), |inner| match kind(inner) {
+                "encrypted_content" => Ok(()),
+                _ => part(inner),
+            }),
+            other => Err(refused("input", other)),
+        }
+    }
+}
+
+/// A tool search the agent runs; by default the provider runs it.
+fn in_guest(search: &Value) -> Checked {
+    match search.get("execution").and_then(Value::as_str) {
+        Some("client") => Ok(()),
+        _ => Err("only a tool search with execution client is allowed".into()),
+    }
 }
 
 /// Bytes the request carries itself; any other url is one the provider would download.
@@ -283,19 +328,5 @@ fn part(part: &Value) -> Checked {
             only(file, &[&["file_data", "filename"]])
         }
         other => Err(refused("content", other)),
-    }
-}
-
-/// One item of a responses input. Without a type it is a message if it has a role, and otherwise
-/// a reference to something the provider stored.
-fn item(item: &Value) -> Checked {
-    match kind(item) {
-        "message" => content(item.get("content"), part),
-        "missing" if absent(item.get("type")) && item.get("role").is_some_and(Value::is_string) => {
-            content(item.get("content"), part)
-        }
-        "function_call" | "custom_tool_call" | "reasoning" | "web_search_call" => Ok(()),
-        "function_call_output" | "custom_tool_call_output" => content(item.get("output"), part),
-        other => Err(refused("input", other)),
     }
 }

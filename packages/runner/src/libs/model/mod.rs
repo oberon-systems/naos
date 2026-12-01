@@ -33,6 +33,8 @@ const FORWARDED: &[&str] = &[
     "accept",
     "anthropic-version",
     "anthropic-beta",
+    // Codex sets it when it sends its tools as additional_tools.
+    "x-openai-internal-codex-responses-lite",
 ];
 const RETURNED: &[&str] = &["content-type", "request-id", "x-request-id"];
 const CHAT: &str = "/v1/chat/completions";
