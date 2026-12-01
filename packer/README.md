@@ -68,7 +68,7 @@ The test passes when both VMs boot, `boot.log` shows `naos-ready` and `naos-prob
 
 ## Publish a release
 
-The image version lives only in `packer/.cz.yaml`; Alpine and goose are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Gemini CLI, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2` and its `SHA256SUMS`.
+The image version lives only in `packer/.cz.yaml`; Alpine and goose are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2` and its `SHA256SUMS`.
 
 ```bash
 cz --config packer/.cz.yaml bump
@@ -126,11 +126,11 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Template | `agents/naos-agents.pkr.hcl` |
 | Artifact | `build/agents/naos-agents-<version>.qcow2`, compressed |
 | Derives from | `build/base/naos-base-<version>.qcow2` |
-| Disk | 3G; the build grows the root filesystem of the base to it, and `fstrim` with `disk_discard` drops what it deleted from the image |
+| Disk | 4G, so a Run needs a `disk_gib` of 4 or more; the root filesystem stays this large in a Run. The build grows the root filesystem of the base to it, and `fstrim` with `disk_discard` drops what it deleted from the image |
 | Packages | `bash`, `git`, `libgcc`, `libstdc++`, `nodejs`, `npm`, `ripgrep`, `tmux` |
-| Agents | [Goose](https://github.com/block/goose), the musl build checked against `goose_sha256`, both in `packer/agents/pins.auto.pkrvars.hcl`; [Claude Code](https://code.claude.com/docs), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [OpenCode](https://opencode.ai) and [Pi](https://pi.dev) installed by `npm ci` into `/usr/local/lib/naos-agents` from `packer/agents/files/npm/package-lock.json` |
+| Agents | [Goose](https://github.com/block/goose), the musl build checked against `goose_sha256`, both in `packer/agents/pins.auto.pkrvars.hcl`; [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) without its voice part, [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Kimi Code](https://github.com/MoonshotAI/kimi-code), [OpenCode](https://opencode.ai) and [Pi](https://pi.dev) installed by `npm ci` into `/usr/local/lib/naos-agents` from `packer/agents/files/npm/package-lock.json` |
 | Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
-| Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
+| Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
 | Console | a login on `ttyS0` attaches to the `agent` session |
 | Sealed | sshd removed from the runlevels, host keys deleted, `root` and `naos` locked, only `lo` configured |
@@ -148,6 +148,14 @@ Every agent gets default instructions that describe the environment: no direct n
 | `/home/naos/.gemini/GEMINI.md` | root | symlink to `/etc/naos/AGENTS.md`: global context Gemini CLI loads alongside a repository's own |
 | `/etc/gemini-cli/settings.json` | root | system settings: Gemini CLI also reads a repository's `AGENTS.md` |
 | `/home/naos/.gemini/skills/naos-environment/SKILL.md` | root | the same skill for Gemini CLI |
+| `/etc/codex/config.toml` | root | system settings of Codex: the `naos` provider and MCP server, the standard service tier, no background server, updates, web search or analytics |
+| `/home/naos/.codex/config.toml` | naos | the model of the Run, copied at boot from `/run/naos/codex.toml` of `naos-models`; Codex adds its own settings |
+| `/home/naos/.codex/AGENTS.md` | root | symlink to `/etc/naos/AGENTS.md`: global instructions Codex loads alongside a repository's own |
+| `/home/naos/.codex/skills/naos-environment/SKILL.md` | root | the same skill for Codex |
+| `/home/naos/.kimi-code/config.toml` | naos | the models of the Run, copied at boot from `/run/naos/kimi-code.toml` of `naos-models`; updates and telemetry are off in `naos-model.sh` |
+| `/home/naos/.kimi-code/mcp.json` | naos | the `naos` MCP server for Kimi Code |
+| `/home/naos/.kimi-code/AGENTS.md` | root | symlink to `/etc/naos/AGENTS.md`: global instructions Kimi Code loads alongside a repository's own |
+| `/home/naos/.kimi-code/skills/naos-environment/SKILL.md` | root | the same skill for Kimi Code |
 | `/etc/opencode/opencode.json` | root | managed settings of OpenCode: the `naos` provider and MCP server, the default instructions, no updates and no sharing |
 | `/run/naos/opencode.json` | root | the models of the Run for OpenCode, written at boot by `naos-models`; OpenCode also reads the skill of Claude Code |
 | `/home/naos/.pi/agent/settings.json`, `mcp.json` | naos | Pi settings: only the `naos` models, and the `naos` MCP server |

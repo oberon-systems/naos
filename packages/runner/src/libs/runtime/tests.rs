@@ -1225,6 +1225,8 @@ async fn the_vm_is_told_the_harness_of_the_run() {
         (Some("gemini"), "gemini"),
         (Some("opencode"), "opencode"),
         (Some("pi"), "pi"),
+        (Some("codex"), "codex"),
+        (Some("kimi"), "kimi"),
     ] {
         let mut spec = json!({
             "image": {"id": "image_alpha", "digest": digest_of(IMAGE)},

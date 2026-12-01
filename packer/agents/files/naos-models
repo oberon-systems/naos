@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Writes the models of this Run, in the order of its policy, for OpenCode and Pi, which
-// only offer models named in their settings: naos-models SESSION DIR.
+// Writes the models of this Run, in the order of its policy, for the agents that take
+// them from their settings: naos-models SESSION DIR.
 const fs = require("fs");
 
 const GATEWAY = "http://127.0.0.1:4000";
@@ -10,6 +10,10 @@ const PI = {
   openai: { api: "openai-completions", baseUrl: `${GATEWAY}/v1` },
   anthropic: { api: "anthropic-messages", baseUrl: GATEWAY },
 };
+
+// Kimi Code has to know the size; a model with less room than this compacts too late.
+const KIMI_CONTEXT = 200000;
+const KIMI = { openai: `${GATEWAY}/v1`, anthropic: GATEWAY };
 
 const [source, dir] = process.argv.slice(2);
 const session = JSON.parse(fs.readFileSync(source, "utf8"));
@@ -38,5 +42,19 @@ if (models.length > 0) {
   };
 }
 
+// A JSON string is a TOML string too. Codex speaks only the Responses API of openai.
+const toml = (lines) => lines.map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`).join("");
+const codex = models.filter(({ api }) => api === "openai").slice(0, 1);
+const kimi = models.length === 0 ? [] : [
+  toml([["default_model", models[0].name]]),
+  ...Object.entries(KIMI).map(([api, url]) =>
+    `[providers.${api}]\n${toml([["type", api], ["base_url", url], ["api_key", KEY]])}`),
+  ...models.map(({ api, name }) =>
+    `[models.${JSON.stringify(name)}]\n` +
+    toml([["provider", api], ["model", name], ["max_context_size", KIMI_CONTEXT]])),
+];
+
+fs.writeFileSync(`${dir}/codex.toml`, toml(codex.map(({ name }) => ["model", name])));
+fs.writeFileSync(`${dir}/kimi-code.toml`, kimi.join("\n"));
 fs.writeFileSync(`${dir}/opencode.json`, `${JSON.stringify(opencode, null, 2)}\n`);
 fs.writeFileSync(`${dir}/pi-models.json`, `${JSON.stringify(pi, null, 2)}\n`);

@@ -140,6 +140,8 @@ def test_configure_offers_every_agent_and_marks_a_change(client: TestClient) -> 
         ("gemini", "", "Gemini CLI"),
         ("opencode", "", "OpenCode"),
         ("pi", "", "Pi"),
+        ("codex", "", "Codex"),
+        ("kimi", "", "Kimi Code"),
     ]
     assert "field--edited" not in body
     assert edited.count('class="field field--edited"') == 1

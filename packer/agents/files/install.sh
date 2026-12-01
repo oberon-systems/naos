@@ -28,7 +28,9 @@ mv "$agents/node_modules/opencode-linux-x64-baseline-musl/bin/opencode" \
     "$agents/node_modules/opencode-ai/bin/opencode.exe"
 chmod 0755 "$agents/node_modules/opencode-ai/bin/opencode.exe"
 rm -rf "$agents"/node_modules/opencode-linux-*
-for agent in claude gemini opencode pi; do
+# A Run has no microphone, and the voice part of Codex takes 50 MB.
+rm -rf "$agents"/node_modules/@openai/codex-linux-x64/vendor/*/codex-resources/voice
+for agent in claude codex gemini kimi opencode pi; do
     ln -sf "$agents/node_modules/.bin/$agent" "/usr/local/bin/$agent"
     "$agent" --version
 done
@@ -49,9 +51,10 @@ goose --version
 install -d -m 0755 /etc/claude-code
 install -m 0644 "$files/claude/managed-settings.json" /etc/claude-code/managed-settings.json
 install -m 0644 "$files/claude/managed-mcp.json" /etc/claude-code/managed-mcp.json
-install -d -m 0755 /etc/naos /etc/gemini-cli /etc/opencode
+install -d -m 0755 /etc/naos /etc/codex /etc/gemini-cli /etc/opencode
 install -m 0444 "$files/AGENTS.md" /etc/naos/AGENTS.md
 ln -sf /etc/naos/AGENTS.md /etc/claude-code/CLAUDE.md
+install -m 0644 "$files/codex/config.toml" /etc/codex/config.toml
 install -m 0644 "$files/gemini/settings.json" /etc/gemini-cli/settings.json
 install -m 0644 "$files/opencode/opencode.json" /etc/opencode/opencode.json
 
@@ -76,15 +79,20 @@ rc-update add naos-resize default
 # only the shipped skill and instructions inside them belong to root. OpenCode reads
 # the skills of .claude.
 install -d -o naos -g naos -m 0700 "$home/.pi"
-for agent in .claude .gemini .pi/agent; do
+for agent in .claude .codex .gemini .kimi-code .pi/agent; do
     install -d -o naos -g naos -m 0700 "$home/$agent" "$home/$agent/skills"
     install -d -o root -g root -m 0755 "$home/$agent/skills/naos-environment"
     install -o root -g root -m 0444 \
         "$files/skills/naos-environment/SKILL.md" \
         "$home/$agent/skills/naos-environment/SKILL.md"
 done
+ln -sf /etc/naos/AGENTS.md "$home/.codex/AGENTS.md"
 ln -sf /etc/naos/AGENTS.md "$home/.gemini/GEMINI.md"
+ln -sf /etc/naos/AGENTS.md "$home/.kimi-code/AGENTS.md"
 ln -sf /etc/naos/AGENTS.md "$home/.pi/agent/AGENTS.md"
+
+# Kimi Code can edit this one, so it is naos-owned.
+install -o naos -g naos -m 0600 "$files/kimi/mcp.json" "$home/.kimi-code/mcp.json"
 
 # Pi rewrites these two itself, so they are naos-owned; naos-models writes its models.
 install -o naos -g naos -m 0600 "$files/pi/settings.json" "$home/.pi/agent/settings.json"

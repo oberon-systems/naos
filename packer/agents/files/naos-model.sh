@@ -15,6 +15,8 @@ export GOOSE_DISABLE_KEYRING=1
 # naos-models writes this file; PI_OFFLINE stops Pi's requests to its own hosts.
 export OPENCODE_CONFIG=/run/naos/opencode.json
 export PI_OFFLINE=1
+export KIMI_CODE_NO_AUTO_UPDATE=1
+export KIMI_DISABLE_TELEMETRY=1
 
 # shellcheck disable=SC1091  # written at boot by naos-session
 [ -r /run/naos/agent.env ] && . /run/naos/agent.env

@@ -79,7 +79,7 @@ def test_goose_keeps_the_digests_of_specs_without_a_harness(chosen: dict[str, st
     assert digest_of(run.model_dump(mode="json")) == RUN_DIGEST
 
 
-@pytest.mark.parametrize("harness", ["claude", "gemini", "opencode", "pi"])
+@pytest.mark.parametrize("harness", ["claude", "gemini", "opencode", "pi", "codex", "kimi"])
 def test_another_harness_is_part_of_the_spec_and_its_digest(harness: str) -> None:
     document = RunSpec.model_validate(PLAIN | IMAGE | {"harness": harness}).model_dump(mode="json")
 

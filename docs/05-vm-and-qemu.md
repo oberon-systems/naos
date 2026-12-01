@@ -176,11 +176,21 @@ fails the Run.
 | `claude` | Claude Code | its own default, so the policy has to name that model or the user picks one with `/model` |
 | `opencode` | OpenCode | every model of the policy, starting with the first |
 | `pi` | Pi | every model of the policy, starting with the first |
+| `codex` | Codex | the first model of the policy with the api `openai`; Codex speaks only the Responses API, which a `gemini` provider does not have |
+| `kimi` | Kimi Code | every model of the policy, starting with the first |
 | `gemini` | Gemini CLI | none: it speaks Google's own API, which the model gateway does not serve |
 
-OpenCode and Pi only offer models named in their settings, so at boot
-`naos-models` writes `/run/naos/opencode.json` and `/run/naos/pi-models.json`
-from `models`. A later change of the model policy does not rewrite them.
+OpenCode, Pi and Kimi Code only offer models named in their settings, and
+Codex starts with the one its settings name. So at boot `naos-models` writes
+`opencode.json`, `pi-models.json`, `codex.toml` and `kimi-code.toml` in
+`/run/naos` from `models`. Codex and Kimi Code rewrite their settings, so
+`naos-session` copies the last two to `~/.codex/config.toml` and
+`~/.kimi-code/config.toml`, unless the file is already there. A later change
+of the model policy rewrites none of them.
+
+A `gemini` provider counts as `openai` here. Codex cannot use its models, so
+when one of them comes first, pick an OpenAI model with `codex -m`. Kimi Code
+is told that every model holds 200000 tokens.
 
 ## Guest user and instructions
 

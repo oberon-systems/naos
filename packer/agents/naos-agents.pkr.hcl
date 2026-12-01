@@ -28,7 +28,7 @@ variable "goose_sha256" {
 
 variable "disk_size" {
   type    = string
-  default = "3G"
+  default = "4G"
 }
 
 # Read from the base build's SHA256SUMS; no default, so a build that skips it fails.

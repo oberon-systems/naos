@@ -1,0 +1,26 @@
+# Settings of every Codex session; ~/.codex/config.toml adds the model of the Run.
+model_provider = "naos"
+check_for_update_on_startup = false
+web_search = "disabled"
+# Codex would otherwise choose the faster, dearer tier of a model on its own.
+service_tier = "default"
+
+[features]
+# Its background server needs a ps that BusyBox does not have.
+daemon_auto_start = false
+
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false
+
+[model_providers.naos]
+name = "naos"
+base_url = "http://127.0.0.1:4000/v1"
+env_key = "OPENAI_API_KEY"
+wire_api = "responses"
+supports_websockets = false
+
+[mcp_servers.naos]
+command = "/usr/local/bin/naos-mcp"

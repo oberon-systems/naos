@@ -10,14 +10,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OUTPUT_TOKENS = 5
 # A tool of the runner's gates under the name an agent gives it once its naos MCP server
-# answered; Claude Code first sends only the name.
-GATE_TOOL = re.compile(r"naos_+secrets__list")
+# answered; Kimi Code merges its underscores. Claude Code first sends only the name. Codex sends
+# the tool in a namespace of the server, or only the namespace when its model searches for tools.
+GATE_TOOL = re.compile(r"naos_+secrets_+list|Deferred tool namespaces:\\n- mcp__naos\\n")
+LITE = "x-openai-internal-codex-responses-lite"
+
+
+def entries(value: object) -> list[dict[str, object]]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def has_gates(request: dict[str, object]) -> bool:
+    for tool in entries(request.get("tools")):
+        names = [inner.get("name") for inner in entries(tool.get("tools"))]
+        if tool.get("name") == "mcp__naos" and "secrets__list" in names:
+            return True
+    return GATE_TOOL.search(json.dumps(request)) is not None
 
 
 def said(who: str, request: dict[str, object]) -> str:
     """The answer smoke looks for in what an agent prints."""
-    gates = GATE_TOOL.search(json.dumps(request))
-    return f"{who}-said-hi" + ("-with-gates" if gates else "")
+    return f"{who}-said-hi" + ("-with-gates" if has_gates(request) else "")
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -59,6 +72,8 @@ class Provider(BaseHTTPRequestHandler):
         echo = f"echo-{key}"
         if anthropic:
             self._anthropic(request, echo)
+        elif self.path.startswith("/v1/responses"):
+            self._responses(request, echo)
         else:
             self._openai(request, echo)
 
@@ -87,6 +102,38 @@ class Provider(BaseHTTPRequestHandler):
             chunks.append(base | {"choices": [], "usage": usage})
         events = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
         self._send(200, events.encode(), "text/event-stream")
+
+    def _responses(self, request: dict[str, object], echo: str) -> None:
+        items = [item.get("type") for item in entries(request.get("input"))]
+        if "additional_tools" in items and self.headers.get(LITE) != "true":
+            self._send(400, json.dumps({"error": {"message": f"{LITE} is missing"}}).encode())
+            return
+        text = {"type": "output_text", "text": said("openai", request), "annotations": []}
+        message = {"id": "msg_1", "type": "message", "role": "assistant", "status": "completed"}
+        item = message | {"content": [text]}
+        usage = {"input_tokens": 3, "output_tokens": OUTPUT_TOKENS}
+        answer = {
+            "id": echo,
+            "object": "response",
+            "model": request["model"],
+            "status": "completed",
+            "output": [item],
+            "usage": usage | {"total_tokens": 3 + OUTPUT_TOKENS},
+        }
+        if not request.get("stream"):
+            self._send(200, json.dumps(answer).encode())
+            return
+        started = answer | {"status": "in_progress", "output": [], "usage": None}
+        events: list[tuple[str, dict[str, object]]] = [
+            ("response.created", {"response": started}),
+            ("response.output_item.added", {"output_index": 0, "item": item}),
+            ("response.output_item.done", {"output_index": 0, "item": item}),
+            ("response.completed", {"response": answer}),
+        ]
+        body = "".join(
+            f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n" for name, data in events
+        )
+        self._send(200, body.encode(), "text/event-stream")
 
     def _anthropic(self, request: dict[str, object], echo: str) -> None:
         usage = {"input_tokens": 3, "output_tokens": OUTPUT_TOKENS}

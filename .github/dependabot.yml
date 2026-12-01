@@ -97,8 +97,8 @@ updates:
       npm:
         update-types: [minor, patch]
 
-  # Claude Code, Gemini CLI, OpenCode and Pi. OpenCode 2 reads other settings than
-  # opencode/opencode.json of the image has, so its majors move by hand.
+  # Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi. OpenCode 2 reads other
+  # settings than opencode/opencode.json of the image has, so its majors move by hand.
   - package-ecosystem: npm
     directory: /packer/agents/files/npm
     schedule:

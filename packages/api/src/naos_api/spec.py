@@ -53,7 +53,7 @@ class MergeSpec(StrictModel):
 
 
 # The agent of a Run. The image must have it: naos-session starts nothing it does not know.
-Harness = Literal["goose", "claude", "gemini", "opencode", "pi"]
+Harness = Literal["goose", "claude", "gemini", "opencode", "pi", "codex", "kimi"]
 DEFAULT_HARNESS: Harness = "goose"
 
 

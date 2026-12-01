@@ -51,7 +51,9 @@ const PRIVATE_MODE: u32 = 0o600;
 // How long a VM that is ending may take to follow its secret mount, before it is killed.
 const MOUNT_GRACE: Duration = Duration::from_secs(1);
 // What naos-session can start; the name ends up in its boot script.
-const HARNESSES: &[&str] = &["goose", "claude", "gemini", "opencode", "pi"];
+const HARNESSES: &[&str] = &[
+    "goose", "claude", "gemini", "opencode", "pi", "codex", "kimi",
+];
 const IMAGE_DIR: &str = "images";
 const VIRTIOFSD_MIN: (u64, u64) = (1, 13);
 // The uid and gid of `naos`, the first user setup-alpine creates in the image.

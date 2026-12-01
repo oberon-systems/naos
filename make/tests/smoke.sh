@@ -1507,7 +1507,7 @@ check_agents() {
   {"name": "anthropic", "api": "anthropic", "url": "https://anthropic.example.com:$stub_port",
    "credential": "anthropic-key", "models": ["beta-large"]},
   {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port",
-   "credential": "openai-key", "models": ["alpha-mini"]}
+   "credential": "openai-key", "models": ["alpha-mini", "gpt-6-sol"]}
 ], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
 EOF
     )"
@@ -1549,6 +1549,23 @@ EOF
     wait "$typing"
     check_agent "$first" opencode opencode opencode-anthropic opencode-openai
     check_agent "$second" pi pi pi-anthropic pi-openai
+    stop_agents "$first" "$second"
+
+    # Codex sends its tools in another way to gpt-6-sol, which it knows.
+    first="$(agent_run codex)"
+    second="$(agent_run kimi)"
+    wait_for 300 side_booted "$first"
+    wait_for 300 side_booted "$second"
+    agent_guest "$first" codex \
+        "codex-openai=codex exec --skip-git-repo-check hi" \
+        "codexlite-openai=codex exec --skip-git-repo-check -m gpt-6-sol hi" &
+    typing=$!
+    agent_guest "$second" kimi \
+        "kimi-anthropic=kimi -p hi" \
+        "kimi-openai=kimi -m alpha-mini -p hi"
+    wait "$typing"
+    check_agent "$first" codex codex codex-openai codexlite-openai
+    check_agent "$second" kimi kimi kimi-anthropic kimi-openai
     stop_agents "$first" "$second"
 
     # Gemini CLI speaks an API the gateway does not serve yet, so it gets no message.

@@ -18,7 +18,7 @@ agent_command() {
     agent=$(sed -n 's/.*"agent": *"\([a-z]*\)".*/\1/p' "$session_config" 2> /dev/null)
     case "$agent" in
         goose) command="goose session" ;;
-        claude | gemini | opencode | pi) command=$agent ;;
+        claude | codex | gemini | kimi | opencode | pi) command=$agent ;;
         *) return 1 ;;
     esac
     [ -x "/usr/local/bin/$agent" ]
@@ -32,8 +32,8 @@ refuse() {
     return 1
 }
 
-# Goose takes the first model of the policy from its environment; OpenCode and Pi read
-# all of them from the files of naos-models.
+# Goose takes the first model of the policy from its environment; the others read
+# theirs from the files of naos-models.
 share_model() {
     api=$(sed -n 's/.*"model_api": *"\([a-z]*\)".*/\1/p' "$session_config" 2> /dev/null)
     model=$(sed -n 's/.*"model": *"\([A-Za-z0-9._:\/@-]*\)".*/\1/p' "$session_config" 2> /dev/null)
@@ -41,7 +41,15 @@ share_model() {
     : > /run/naos/agent.env
     [ -n "$api" ] && [ -n "$model" ] || return 0
     printf "export GOOSE_PROVIDER='%s'\nexport GOOSE_MODEL='%s'\n" "$api" "$model" > /run/naos/agent.env
-    naos-models "$session_config" /run/naos || ewarn "OpenCode and Pi start without models"
+    naos-models "$session_config" /run/naos || {
+        ewarn "Codex, Kimi Code, OpenCode and Pi start without models"
+        return 0
+    }
+    # Codex and Kimi Code rewrite their settings, so each gets its own copy, made as naos.
+    for name in codex kimi-code; do
+        su -l naos -s /bin/sh -c "[ -e .$name/config.toml ] || cp /run/naos/$name.toml .$name/config.toml" ||
+            ewarn "no models for $name"
+    done
 }
 
 start() {

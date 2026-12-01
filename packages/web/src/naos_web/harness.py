@@ -7,6 +7,8 @@ HARNESSES = {
     "gemini": "Gemini CLI",
     "opencode": "OpenCode",
     "pi": "Pi",
+    "codex": "Codex",
+    "kimi": "Kimi Code",
 }
 
 
