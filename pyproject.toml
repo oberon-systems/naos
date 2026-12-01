@@ -35,5 +35,5 @@ plugins.md024.siblings_only = true
 extensions.front-matter.enabled = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "dev/stack"]
+testpaths = ["packages", "packer/tests", "dev/stack"]
 addopts = "--import-mode=importlib"

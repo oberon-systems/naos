@@ -11,7 +11,7 @@ session_config=/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw
 
 depend() {
     need localmount
-    after modules naos-workspace naos-probe
+    after modules naos-workspace naos-probe naos-gates
 }
 
 agent_command() {
@@ -44,28 +44,12 @@ share_model() {
     naos-models "$session_config" /run/naos || ewarn "OpenCode and Pi start without models"
 }
 
-# The gate port is root-owned when it appears; naos gets it under a stable name for naos-mcp.
-share_mcp_port() {
-    for name in /sys/class/virtio-ports/*/name; do
-        [ "$(cat "$name" 2> /dev/null)" = naos.mcp ] || continue
-        port=${name%/name}
-        port=/dev/${port##*/}
-        chgrp naos "$port" || return 1
-        chmod 0660 "$port" || return 1
-        install -d -m 0755 /run/naos
-        ln -sfn "$port" /run/naos/mcp
-        return 0
-    done
-    return 1
-}
-
 start() {
     ebegin "Starting the agent session"
     agent_command || {
         refuse "this image has no agent '$agent'"
         return 1
     }
-    share_mcp_port || ewarn "no naos.mcp port, the agent starts without gates"
     share_model
     workspace=$(sed -n 's/.*"workspace": *"\([^"]*\)".*/\1/p' "$session_config" 2> /dev/null)
     su -l naos -s /bin/sh -c "tmux new-session -d -s agent -c '${workspace:-/home/naos}' '$command; exec bash -l'"

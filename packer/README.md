@@ -30,6 +30,8 @@ packer/agents/pins.auto.pkrvars.hcl    goose version and sha256
 packer/agents/files/npm/               the agents from npm, package.json and its lock
 packer/agents/files/install.sh         packages, agents, default instructions
 packer/agents/files/AGENTS.md          default instructions for every agent
+packer/agents/files/naos-mcpd          shares the gate port between MCP clients
+packer/tests/                          tests of naos-mcpd, they need node
 packer/agents/files/seal.sh            removes sshd, host keys and passwords
 .github/workflows/image.yml            validate on pull request, release on tag
 ```
@@ -127,6 +129,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Disk | 3G; the build grows the root filesystem of the base to it, and `fstrim` with `disk_discard` drops what it deleted from the image |
 | Packages | `bash`, `git`, `libgcc`, `libstdc++`, `nodejs`, `npm`, `ripgrep`, `tmux` |
 | Agents | [Goose](https://github.com/block/goose), the musl build checked against `goose_sha256`, both in `packer/agents/pins.auto.pkrvars.hcl`; [Claude Code](https://code.claude.com/docs), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [OpenCode](https://opencode.ai) and [Pi](https://pi.dev) installed by `npm ci` into `/usr/local/lib/naos-agents` from `packer/agents/files/npm/package-lock.json` |
+| Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
 | Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
 | Console | a login on `ttyS0` attaches to the `agent` session |

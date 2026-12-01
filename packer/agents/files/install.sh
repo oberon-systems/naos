@@ -57,7 +57,9 @@ install -m 0644 "$files/opencode/opencode.json" /etc/opencode/opencode.json
 
 install -m 0755 "$files/naos-session" /etc/init.d/naos-session
 install -m 0755 "$files/naos-secrets" /etc/init.d/naos-secrets
+install -m 0755 "$files/naos-gates" /etc/init.d/naos-gates
 install -m 0755 "$files/naos-mcp" /usr/local/bin/naos-mcp
+install -m 0755 "$files/naos-mcpd" /usr/local/bin/naos-mcpd
 install -m 0755 "$files/naos-models" /usr/local/bin/naos-models
 install -m 0755 "$files/naos-model" /etc/init.d/naos-model
 install -m 0644 "$files/naos-model.sh" /etc/profile.d/naos-model.sh
@@ -65,6 +67,7 @@ install -m 0755 "$files/naos-resize" /etc/init.d/naos-resize
 install -m 0755 "$files/naos-resize.sh" /usr/local/bin/naos-resize
 install -m 0644 "$files/naos-console.sh" /etc/profile.d/naos-console.sh
 rc-update add naos-secrets default
+rc-update add naos-gates default
 rc-update add naos-session default
 rc-update add naos-model default
 rc-update add naos-resize default

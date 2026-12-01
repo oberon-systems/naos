@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+// Shares the gate port of this Run between its MCP clients: naos-mcpd SOCKET COMMAND...
+// where COMMAND pipes its stdio to the port. It only finds whose answer is whose by giving
+// every request an id of its own; the runner reads and decides each request.
+const { spawn } = require("child_process");
+const fs = require("fs");
+const net = require("net");
+
+// The runner ends the session of every client at a longer line.
+const MAX_LINE = 1024 * 1024;
+const MAX_UNREAD = 64 * 1024 * 1024;
+const NEWLINE = 10;
+
+const [socket, command, ...args] = process.argv.slice(2);
+// The runner may still answer a service that ended, so no two of them share an id.
+const epoch = `${Date.now().toString(36)}-${process.pid}`;
+const clients = new Set();
+const pending = new Map();
+let last = 0;
+
+// Numbers keep their text: those JavaScript cannot hold would change on the way.
+const parse = (line) =>
+  JSON.parse(line, (_, value, { source }) =>
+    typeof value === "number" && String(value) !== source ? JSON.rawJSON(source) : value,
+  );
+const usable = (id) => ["string", "number"].includes(typeof id) || JSON.isRawJSON(id);
+const isObject = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && !JSON.isRawJSON(value);
+
+// Calls `each` with every whole line, and `tooLong` once a line passes `max`.
+function readLines(stream, max, each, tooLong) {
+  let parts = [];
+  let size = 0;
+  stream.on("data", (data) => {
+    let rest = data;
+    while (!stream.destroyed) {
+      const end = rest.indexOf(NEWLINE);
+      const part = end < 0 ? rest : rest.subarray(0, end);
+      parts.push(part);
+      size += part.length;
+      if (size > max) {
+        tooLong();
+        return;
+      }
+      if (end < 0) return;
+      const line = Buffer.concat(parts, size).toString();
+      parts = [];
+      size = 0;
+      rest = rest.subarray(end + 1);
+      if (line.trim() !== "") each(line);
+    }
+  });
+}
+
+const port = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"] });
+port.on("error", () => process.exit(1));
+port.on("close", () => process.exit(1));
+port.stdin.on("error", () => process.exit(1));
+port.stdin.on("drain", () => clients.forEach(({ conn }) => conn.resume()));
+port.stdin.write("\n");
+
+function send(client, message) {
+  if (client.conn.destroyed) return;
+  client.conn.write(`${JSON.stringify(message)}\n`);
+  if (client.conn.writableLength > MAX_UNREAD) client.conn.destroy();
+}
+
+function forward(client, message) {
+  const line = JSON.stringify(message);
+  if (Buffer.byteLength(line) > MAX_LINE) {
+    client.conn.destroy();
+  } else if (!port.stdin.write(`${line}\n`)) {
+    clients.forEach(({ conn }) => conn.pause());
+  }
+}
+
+// A client that ended its input leaves once it has every answer.
+function leave(client) {
+  if (!client.ended) return;
+  for (const request of pending.values()) if (request.client === client) return;
+  client.conn.end();
+}
+
+function fromClient(client, line) {
+  const refuse = (id, code, message) =>
+    send(client, { jsonrpc: "2.0", id, error: { code, message } });
+  let message;
+  try {
+    message = parse(line);
+  } catch {
+    refuse(null, -32700, "parse error");
+    return;
+  }
+  if (!isObject(message) || message.jsonrpc !== "2.0") {
+    refuse(null, -32600, "invalid request");
+    return;
+  }
+  if (!Object.hasOwn(message, "id")) {
+    if (message.method === "notifications/cancelled") {
+      const id = client.ids.get(JSON.stringify(message.params?.requestId));
+      if (id === undefined) return;
+      message.params.requestId = id;
+    }
+    forward(client, message);
+    return;
+  }
+  if (!usable(message.id)) {
+    refuse(null, -32600, "invalid request id");
+    return;
+  }
+  if (typeof message.method !== "string") {
+    refuse(message.id, -32600, "invalid request");
+    return;
+  }
+  if (message.method === "initialize") client.initialized = true;
+  const id = `${epoch}-${(last += 1)}`;
+  const key = JSON.stringify(message.id);
+  pending.set(id, { client, id: message.id, key });
+  client.ids.set(key, id);
+  forward(client, { ...message, id });
+}
+
+function fromPort(line) {
+  let message;
+  try {
+    message = parse(line);
+  } catch {
+    return;
+  }
+  if (!isObject(message)) return;
+  if (!Object.hasOwn(message, "id")) {
+    clients.forEach((client) => client.initialized && send(client, message));
+    return;
+  }
+  const request = pending.get(message.id);
+  if (request === undefined) return;
+  pending.delete(message.id);
+  const { client, key } = request;
+  if (client.ids.get(key) === message.id) client.ids.delete(key);
+  send(client, { ...message, id: request.id });
+  leave(client);
+}
+
+readLines(port.stdout, Infinity, fromPort);
+
+const server = net.createServer({ allowHalfOpen: true }, (conn) => {
+  const client = { conn, ids: new Map(), initialized: false, ended: false };
+  clients.add(client);
+  readLines(conn, MAX_LINE, (line) => fromClient(client, line), () => conn.destroy());
+  conn.on("end", () => {
+    client.ended = true;
+    leave(client);
+  });
+  conn.on("error", () => conn.destroy());
+  conn.on("close", () => {
+    clients.delete(client);
+    pending.forEach((request, id) => request.client === client && pending.delete(id));
+  });
+});
+server.on("error", () => process.exit(1));
+fs.rmSync(socket, { force: true });
+server.listen(socket);

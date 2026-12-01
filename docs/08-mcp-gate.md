@@ -32,24 +32,40 @@ The agent reaches the broker over one channel, which the boot probe exercises
 on every start:
 
 ```text
-agent -> naos-mcp (stdio) -> /run/naos/mcp -> virtio-serial naos.mcp -> mcp.sock -> runner
+agent -> naos-mcp (stdio) -> naos-mcpd -> /run/naos/mcp -> virtio-serial naos.mcp -> mcp.sock -> runner
 ```
 
-The guest side has no logic. `naos-mcp` is `socat` between its stdio and the
-port, so nothing inside the VM makes a decision or holds a credential; the
-runner end is the only place a request is read.
+Only one process can open the port, and an agent can start more than one MCP
+client, so `naos-mcpd` opens it for all of them. `naos-mcp` is `socat` between
+its stdio and the socket of `naos-mcpd`. Nothing inside the VM makes an access
+decision or holds a credential: `naos-mcpd` runs as `naos` like the agent, and
+the runner decides every request. `naos-mcpd` only routes messages:
+
+- It gives each request an id no other request has, and returns the answer to
+  its client under the id the client sent. Nothing else in a message changes.
+- It translates the id in `notifications/cancelled`, and drops one that names
+  no open request of that client.
+- It passes a notification of the runner to every client that sent
+  `initialize`.
+- It answers a message that is not a JSON-RPC 2.0 request itself, with the
+  errors below, since an answer without an id could not be routed.
+- It disconnects only the client that sends a line longer than 1 MiB, before
+  or after the new id.
+
+When the runner closes the port, `naos-mcpd` ends with all its clients, and
+OpenRC starts it again. `naos-mcp` waits up to ten seconds for it.
 
 Messages are newline-delimited JSON-RPC 2.0, the MCP stdio framing:
 
 | Message | Answer |
 |---|---|
-| `initialize` | a new session with no `id` used yet, since each agent started in the VM counts its ids anew on the one port; the requested protocol version when supported, else the latest; `tools` capability, and `resources` when the MCP policy allows any, both with `listChanged`; server `naos` |
+| `initialize` | a new session with no `id` used yet, since a client that opens the port itself counts its ids from the start; the requested protocol version when supported, else the latest; `tools` capability, and `resources` when the MCP policy allows any, both with `listChanged`; server `naos` |
 | `tools/list` | the tools the gates grant and some rule could allow |
 | `tools/call` | a tool result, see [Calls](#calls) |
 | `resources/list`, `resources/read` | see [Resources](#resources); `-32601` without resources in the policy |
 | `ping` | an empty result |
 | a JSON-RPC 2.0 message without an `id` | nothing |
-| a request `id` already used in this session | error `-32600` |
+| a request `id` already used in this session | error `-32600`; `naos-mcpd` never reuses one |
 | any other method | error `-32601` |
 | a line that is not JSON | error `-32700` |
 | JSON that is not a JSON-RPC 2.0 request | error `-32600` |
@@ -468,6 +484,11 @@ The broker tests in `packages/runner/src/libs/mcp/tests.rs` verify that:
   never read, and a Run that ends closes its own session and leaves the
   other's open.
 
+The tests in `packer/tests/test_naos_mcpd.py` verify that clients with the
+same ids get their own answers, that only the id of a message changes, and
+that a client that sends a broken or too long line, or leaves, affects no
+other.
+
 The rule matching itself is tested in
 `packages/runner/src/libs/mcp/rules/tests.rs`.
 
@@ -486,7 +507,7 @@ gate, a call of the registered external server's tool, one allowed and one
 denied call per rule kind (a whole server, an exact tool, equality, a prefix,
 a regular expression, a schema fragment and a budget), a read of a granted
 secret, a refused read of the server's credential and a request reusing an
-id. At its end it starts two more Runs side by side, each with an `mcp`
+id, which gets an answer of its own. The agent stays connected meanwhile. At its end it starts two more Runs side by side, each with an `mcp`
 policy and a secret of its own: each guest reads its own secret and is refused
 the other's, also with the other Run's id forged into the request, before and
 after a restart of the runner, and one Run stops while the other keeps its

@@ -201,9 +201,6 @@ guest() {
         sleep 2
         printf '\002c'
         sleep 3
-        # The agent holds the gate port through its own naos-mcp; a second reader would lose answers.
-        printf '%s\r' "${guest_first:-pkill -x goose; sleep 1}"
-        sleep 2
         for line in "$@"; do
             printf '%s\r' "$line"
             sleep 1
@@ -415,8 +412,9 @@ check_gates() {
     # The shell gate serves the host workspace, so it still reads the text the guest overwrote.
     grep -q '"text":"alpha' "$TEMP_DIR/console.log" ||
         fail "the shell gate did not read the host workspace"
-    grep -q 'duplicate request id' "$TEMP_DIR/console.log" ||
-        fail "a reused request id was accepted"
+    # naos-mcpd gives each request an id of its own, so the runner sees no reused one.
+    grep -q '"id":11,"jsonrpc":"2.0","result":{}' "$TEMP_DIR/console.log" ||
+        fail "a request with a reused id got no answer of its own"
     for call in "shell read_file allow" "network http_request allow" "shell read_file deny" \
         "shell git_status deny" "network http_request deny" "alpha search deny" "delta search deny" \
         "shell list_dir allow" "shell list_dir deny" "shell grep allow" "shell grep deny"; do
@@ -1423,8 +1421,8 @@ print(runs[0]["id"])
 }
 
 # Prints which agent the session of a Run started and whether it still runs, then the answers of
-# the calls, each NAME-PROVIDER=COMMAND. One process at a time can open the gate port, so each
-# call waits until the one before let go of it. A typed line never holds what it prints.
+# the calls, each NAME-PROVIDER=COMMAND. The agent keeps running and one more MCP client stays
+# connected, since all of them share the gate port. A typed line never holds what it prints.
 agent_guest() {
     local run_id="$1" harness="$2" call
     local calls=()
@@ -1433,19 +1431,16 @@ agent_guest() {
         calls+=("say ${call%%=*} ${call#*=}")
     done
     # shellcheck disable=SC2016  # the guest shell expands these, not this one
-    run="$run_id" console_log="$TEMP_DIR/agent-$harness.log" guest_first=: guest_wait=45 guest \
+    run="$run_id" console_log="$TEMP_DIR/agent-$harness.log" guest_wait=45 guest \
         "cat > /tmp/agent.sh <<'SH'" \
         "session() { tmux display -p -t agent:0 \"#{\$1}\" | tr -d '\"'; }" \
         'started=$(session pane_start_command)' \
         'state=ended; pgrep -P "$(session pane_pid)" > /dev/null && state=running' \
         'echo "SESSION ${started%%;*} $state"' \
-        'tmux kill-window -t agent:0' \
+        'sleep 600 | naos-mcp > /dev/null &' \
         'cd /tmp' \
         'say() {' \
-        'name=$1; shift; tries=0' \
-        'while pgrep -f "^socat - /run/naos/mcp" > /dev/null && [ $tries -lt 20 ]; do' \
-        'sleep 1; tries=$((tries + 1))' \
-        'done' \
+        'name=$1; shift' \
         'out=$(timeout 60 "$@" 2>&1 < /dev/null)' \
         'case $out in' \
         '*"${name#*-}-said-hi-with-gates"*) echo "SAID $name" ;;' \

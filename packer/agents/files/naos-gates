@@ -1,0 +1,37 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# Runs naos-mcpd, which shares the gate port of this Run between all MCP clients. It ends
+# when the runner closes the port, and is started again until the runner is back.
+
+description="Share the gate port between the agents"
+supervisor=supervise-daemon
+command=/usr/local/bin/naos-mcpd
+command_args="/run/naos-mcp/sock /usr/bin/socat - /run/naos/mcp"
+command_user=naos:naos
+respawn_delay=1
+respawn_max=0
+
+depend() {
+    need localmount
+    after modules naos-workspace naos-probe
+    before naos-session
+}
+
+# The gate port is root-owned when it appears; naos gets it under a stable name.
+start_pre() {
+    for name in /sys/class/virtio-ports/*/name; do
+        [ "$(cat "$name" 2> /dev/null)" = naos.mcp ] || continue
+        port=${name%/name}
+        port=/dev/${port##*/}
+        chgrp naos "$port" || return 1
+        chmod 0660 "$port" || return 1
+        install -d -m 0755 /run/naos
+        ln -sfn "$port" /run/naos/mcp
+        checkpath -d -o naos:naos -m 0700 /run/naos-mcp
+        return
+    done
+    eerror "no naos.mcp port, the agents start without gates"
+    return 1
+}

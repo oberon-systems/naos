@@ -1,11 +1,11 @@
 #!/bin/sh
-# MCP stdio server of the Naos gates. It only pipes bytes to the host through the
-# virtio-serial port; every decision is taken by the runner on the other side.
+# MCP stdio server of the Naos gates. It only pipes bytes to naos-mcpd, which passes them on
+# to the host; every decision is taken by the runner on the other side.
 set -eu
 
-port=/run/naos/mcp
-[ -e "$port" ] || {
-    echo "naos-mcp: $port is missing, the Run has no gate port" >&2
+[ -e /run/naos/mcp ] || {
+    echo "naos-mcp: /run/naos/mcp is missing, the Run has no gate port" >&2
     exit 1
 }
-exec socat - "$port"
+# naos-mcpd starts again with each session of the runner, so it can be away for a moment.
+exec socat - UNIX-CONNECT:/run/naos-mcp/sock,retry=10,interval=1

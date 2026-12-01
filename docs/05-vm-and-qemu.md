@@ -141,9 +141,11 @@ agent's model calls take vsock instead ([12](12-model-gateway.md)).
 
 At boot `naos-probe` finds the port by name and sends it a `ping`; a missing
 port or a missing answer fails the probe, so a VM that cannot reach its gates
-never counts as booted. `naos-session` then hands the port to `naos` as
-`/run/naos/mcp`, and `/usr/local/bin/naos-mcp` pipes stdio into it. Every
-agent registers that command as the MCP server `naos`. When the
+never counts as booted. `naos-gates` then hands the port to `naos` as
+`/run/naos/mcp` and starts `naos-mcpd`, which shares it between all MCP
+clients ([08](08-mcp-gate.md#transport)). `/usr/local/bin/naos-mcp` pipes
+stdio into `naos-mcpd`, and every agent registers that command as the MCP
+server `naos`, so several agents can use the gates at once. When the
 session carries `model_port`, `naos-model` runs `socat` from `127.0.0.1:4000`
 to vsock port `model_port` of the host, and `/etc/profile.d/naos-model.sh`
 points `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` at it with placeholder
