@@ -69,13 +69,6 @@ impl Dialect {
             other => other,
         }
     }
-
-    fn upstream_path(self, path: &str) -> &str {
-        match self {
-            Dialect::Gemini => path.strip_prefix("/v1").unwrap_or(path),
-            _ => path,
-        }
-    }
 }
 
 /// A call of Google's own API, `/v1beta/models/MODEL:CALL`: its model and its call.
@@ -136,6 +129,23 @@ impl Provider {
     /// Google serves its own API above the openai one: `.../v1beta/openai` gives `.../v1beta`.
     fn google_base(&self) -> &str {
         self.url.strip_suffix("/openai").unwrap_or(&self.url)
+    }
+
+    /// A url that ends in its own version, such as `/v4` or `/v1beta`, takes the path without
+    /// `/v1`; so does every gemini url, which ends in `/openai`.
+    fn upstream(&self, path: &str) -> String {
+        let last = self.url.rsplit('/').next().unwrap_or_default();
+        let versioned = last.strip_prefix('v').is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_digit())
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        });
+        let path = match versioned || self.api == Dialect::Gemini {
+            true => path.strip_prefix("/v1").unwrap_or(path),
+            false => path,
+        };
+        format!("{}{path}", self.url)
     }
 
     fn spend(&self) -> bool {
@@ -712,11 +722,7 @@ impl ModelGate {
 
         let mut url = match google {
             Some((model, call)) => format!("{}/models/{model}:{call}", provider.google_base()),
-            None => format!(
-                "{}{}",
-                provider.url,
-                provider.api.upstream_path(&request.path)
-            ),
+            None => provider.upstream(&request.path),
         };
         if let Some(query) = &request.query {
             url = format!("{url}?{query}");

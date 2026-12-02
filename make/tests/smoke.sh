@@ -1501,6 +1501,7 @@ check_unknown_agent() {
 # Every agent a profile can name, at most two Runs at a time.
 check_agents() {
     local first second typing
+    # The openai url ends in its version, so the gateway leaves /v1 out of the path.
     agents_policy="$(
         acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
 {"kind": "model", "document": {"providers": [
@@ -1508,7 +1509,7 @@ check_agents() {
    "credential": "anthropic-key", "models": ["beta-large"]},
   {"name": "gemini", "api": "gemini", "url": "https://gemini.example.com:$stub_port/v1beta/openai",
    "credential": "openai-key", "models": ["gamma-pro"]},
-  {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port",
+  {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port/v1",
    "credential": "openai-key", "models": ["alpha-mini", "gpt-6-sol"]}
 ], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
 EOF

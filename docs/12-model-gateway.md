@@ -133,7 +133,7 @@ like the others ([03](03-api-design.md#policies)):
 |---|---|
 | `name` | `^[a-z0-9][a-z0-9-]{0,31}$`, unique |
 | `api` | `openai`, `anthropic` or `gemini`; `gemini` is called in the openai format, with `/v1` dropped from the path, so its `url` is `https://generativelanguage.googleapis.com/v1beta/openai`. Google's own API goes to the `url` without its trailing `/openai`, followed by `/models/MODEL:CALL` |
-| `url` | the rules of [08](08-mcp-gate.md#external-servers); the request path is appended to it |
+| `url` | the rules of [08](08-mcp-gate.md#external-servers); the request path is appended to it, without its `/v1` when the url ends in a version of its own such as `/v1`, `/v4` or `/v1beta` |
 | `credential` | the name of a secret, required |
 | `models` | 1 to 64 exact names; one model belongs to one provider |
 | `timeout_seconds` | 1 to 900, default 600; it bounds the whole call, stream included |
@@ -143,6 +143,30 @@ like the others ([03](03-api-design.md#policies)):
 
 Each provider gets its own network gate that allows https to its host and
 nothing else ([06](06-network-gate.md)).
+
+### GLM and DeepSeek
+
+These URLs come from the providers' docs as of 2026-12, not from calls with a
+real key. OpenCode, Pi and Kimi Code use either api; Codex needs a responses
+URL.
+
+| Provider | `api` | `url` | Models, for example |
+|---|---|---|---|
+| GLM Coding Plan, chat | `openai` | `https://api.z.ai/api/coding/paas/v4` | `glm-5.4`, `glm-5.3`, `glm-5.3-flash` |
+| GLM Coding Plan, responses | `openai` | `https://api.z.ai/api/v1` | the same |
+| GLM Coding Plan, messages | `anthropic` | `https://api.z.ai/api/anthropic` | the same |
+| DeepSeek, messages | `anthropic` | `https://api.deepseek.com/anthropic` | `deepseek-flash`, `deepseek-v4-pro` |
+
+- Z.ai's docs name only a Bearer token, so whether its messages endpoint takes
+  the gateway's `x-api-key` is unchecked; the chat endpoint takes Bearer. They
+  limit the plan to the tools and environments they list, which include
+  OpenCode, Pi, Codex, Claude Code and Goose, and say nothing about a gateway
+  of one's own.
+- DeepSeek takes `x-api-key`. Its docs give its OpenAI format as
+  `https://api.deepseek.com/chat/completions`, a path without `/v1` the
+  gateway cannot build, so use its messages endpoint. It refuses a tool of
+  type `custom` and an image in an assistant message, and ignores
+  `cache_control`.
 
 ## Credentials
 

@@ -2005,3 +2005,46 @@ async fn a_malformed_google_request_is_refused_in_googles_format() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_url_that_ends_in_a_version_takes_the_path_without_v1() {
+    let server = MockServer::start().await;
+    for (from, to) in [
+        ("/api/coding/paas/v4/chat/completions", openai_answer(1, 1)),
+        ("/api/v1/responses", openai_answer(1, 1)),
+        ("/anthropic/v1/messages", anthropic_answer(1, 1)),
+        ("/v1beta/chat/completions", openai_answer(1, 1)),
+        ("/vendor/v1/chat/completions", openai_answer(1, 1)),
+        ("/v1.0/v1/chat/completions", openai_answer(1, 1)),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(from))
+            .respond_with(to)
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let address = *server.address();
+    let base = format!("http://example.com:{}", address.port());
+    let mut sent = Vec::new();
+    for (url, api, request) in [
+        ("/api/coding/paas/v4/", "openai", chat("alpha-mini")),
+        (
+            "/api/v1",
+            "openai",
+            request(RESPONSES, json!({"model": "alpha-mini"})),
+        ),
+        ("/anthropic", "anthropic", messages("beta-large")),
+        ("/v1beta", "openai", chat("alpha-mini")),
+        ("/vendor", "openai", chat("alpha-mini")),
+        ("/v1.0", "openai", chat("alpha-mini")),
+    ] {
+        let mut document = document(address, (1_000, 1_000), 60);
+        let at = usize::from(api == "anthropic");
+        document["providers"][at]["url"] = json!(format!("{base}{url}").trim_end_matches('/'));
+        let gate = ModelGate::local(&document, vec![address.ip()]).expect("policy");
+        grant(&gate, u64::MAX);
+        sent.push((url, answer(&gate, request).await.0));
+    }
+    assert!(sent.iter().all(|(_, status)| *status == 200), "{sent:?}");
+}
