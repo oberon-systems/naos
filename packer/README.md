@@ -31,7 +31,7 @@ packer/agents/files/npm/               the agents from npm, package.json and its
 packer/agents/files/install.sh         packages, agents, default instructions
 packer/agents/files/AGENTS.md          default instructions for every agent
 packer/agents/files/naos-mcpd          shares the gate port between MCP clients
-packer/tests/                          tests of naos-mcpd, they need node
+packer/tests/                          tests of naos-mcpd and naos-models, they need node
 packer/agents/files/seal.sh            removes sshd, host keys and passwords
 .github/workflows/image.yml            validate on pull request, release on tag
 ```
@@ -130,7 +130,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Packages | `bash`, `git`, `libgcc`, `libstdc++`, `nodejs`, `npm`, `ripgrep`, `tmux` |
 | Agents | [Goose](https://github.com/block/goose), the musl build checked against `goose_sha256`, both in `packer/agents/pins.auto.pkrvars.hcl`; [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) without its voice part, [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Kimi Code](https://github.com/MoonshotAI/kimi-code), [OpenCode](https://opencode.ai) and [Pi](https://pi.dev) installed by `npm ci` into `/usr/local/lib/naos-agents` from `packer/agents/files/npm/package-lock.json` |
 | Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
-| Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
+| Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Gemini CLI, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
 | Console | a login on `ttyS0` attaches to the `agent` session |
 | Sealed | sshd removed from the runlevels, host keys deleted, `root` and `naos` locked, only `lo` configured |
@@ -146,7 +146,8 @@ Every agent gets default instructions that describe the environment: no direct n
 | `/etc/claude-code/managed-settings.json` | root | `USE_BUILTIN_RIPGREP=0` for musl, `DISABLE_AUTOUPDATER=1` |
 | `/home/naos/.claude/skills/naos-environment/SKILL.md` | root | the environment skill for Claude Code |
 | `/home/naos/.gemini/GEMINI.md` | root | symlink to `/etc/naos/AGENTS.md`: global context Gemini CLI loads alongside a repository's own |
-| `/etc/gemini-cli/settings.json` | root | system settings: Gemini CLI also reads a repository's `AGENTS.md` |
+| `/etc/gemini-cli/settings.json` | root | system settings: the API key login, no updates or usage statistics, the `naos` MCP server, and a repository's `AGENTS.md` too |
+| `/etc/gemini-cli/system-defaults.json` | root | symlink to `/run/naos/gemini.json`, the model of the Run for Gemini CLI and its helpers, written at boot by `naos-models`; the build fails when the pinned Gemini CLI names a model `naos-models` does not know ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | `/home/naos/.gemini/skills/naos-environment/SKILL.md` | root | the same skill for Gemini CLI |
 | `/etc/codex/config.toml` | root | system settings of Codex: the `naos` provider and MCP server, the standard service tier, no background server, updates, web search or analytics |
 | `/home/naos/.codex/config.toml` | naos | the model of the Run, copied at boot from `/run/naos/codex.toml` of `naos-models`; Codex adds its own settings |
@@ -163,4 +164,4 @@ Every agent gets default instructions that describe the environment: no direct n
 | `/home/naos/.pi/agent/AGENTS.md` | root | symlink to `/etc/naos/AGENTS.md`: global instructions Pi loads alongside a repository's own |
 | `/home/naos/.pi/agent/skills/naos-environment/SKILL.md` | root | the same skill for Pi |
 
-The image carries no login for any agent: they reach their models through the model gateway of the Run ([docs/12](../docs/12-model-gateway.md)), which sets the provider's key. Gemini CLI cannot use it yet.
+The image carries no login for any agent: they reach their models through the model gateway of the Run ([docs/12](../docs/12-model-gateway.md)), which sets the provider's key. Gemini CLI reaches it only through a `gemini` provider.

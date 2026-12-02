@@ -42,7 +42,7 @@ share_model() {
     [ -n "$api" ] && [ -n "$model" ] || return 0
     printf "export GOOSE_PROVIDER='%s'\nexport GOOSE_MODEL='%s'\n" "$api" "$model" > /run/naos/agent.env
     naos-models "$session_config" /run/naos || {
-        ewarn "Codex, Kimi Code, OpenCode and Pi start without models"
+        ewarn "Codex, Gemini CLI, Kimi Code, OpenCode and Pi start without models"
         return 0
     }
     # Codex and Kimi Code rewrite their settings, so each gets its own copy, made as naos.

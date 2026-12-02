@@ -1506,6 +1506,8 @@ check_agents() {
 {"kind": "model", "document": {"providers": [
   {"name": "anthropic", "api": "anthropic", "url": "https://anthropic.example.com:$stub_port",
    "credential": "anthropic-key", "models": ["beta-large"]},
+  {"name": "gemini", "api": "gemini", "url": "https://gemini.example.com:$stub_port/v1beta/openai",
+   "credential": "openai-key", "models": ["gamma-pro"]},
   {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port",
    "credential": "openai-key", "models": ["alpha-mini", "gpt-6-sol"]}
 ], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
@@ -1568,11 +1570,12 @@ EOF
     check_agent "$second" kimi kimi kimi-anthropic kimi-openai
     stop_agents "$first" "$second"
 
-    # Gemini CLI speaks an API the gateway does not serve yet, so it gets no message.
+    # Gemini CLI leaves MCP tools that ask first out of a single message, unless told otherwise.
     first="$(agent_run gemini)"
     wait_for 300 side_booted "$first"
-    agent_guest "$first" gemini
-    check_agent "$first" gemini gemini
+    agent_guest "$first" gemini \
+        "gemini-gemini=gemini --skip-trust --allowed-mcp-server-names naos -p hi"
+    check_agent "$first" gemini gemini gemini-gemini
     stop_agents "$first"
 
     echo "booting the image without an agent it has..."
@@ -1695,7 +1698,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=naos-smoke-ca \
     -keyout "$TEMP_DIR/ca.key" -out "$TEMP_DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=naos-smoke-stub \
     -keyout "$TEMP_DIR/stub.key" -out "$TEMP_DIR/stub.csr" 2>/dev/null
-printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com,DNS:images.example.com' \
+printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com,DNS:gemini.example.com,DNS:images.example.com' \
     'basicConstraints=CA:FALSE' 'extendedKeyUsage=serverAuth' >"$TEMP_DIR/stub.ext"
 openssl x509 -req -in "$TEMP_DIR/stub.csr" -CA "$TEMP_DIR/ca.crt" -CAkey "$TEMP_DIR/ca.key" \
     -CAcreateserial -days 1 -extfile "$TEMP_DIR/stub.ext" -out "$TEMP_DIR/stub.crt" 2>/dev/null

@@ -1,4 +1,4 @@
-"""Stubs for the smoke test, over https: a model provider of both dialects and a local image."""
+"""Stubs for the smoke test, over https: a model provider of every dialect and a local image."""
 
 import json
 import os
@@ -14,6 +14,7 @@ OUTPUT_TOKENS = 5
 # the tool in a namespace of the server, or only the namespace when its model searches for tools.
 GATE_TOOL = re.compile(r"naos_+secrets_+list|Deferred tool namespaces:\\n- mcp__naos\\n")
 LITE = "x-openai-internal-codex-responses-lite"
+GOOGLE = "/v1beta/models/"
 
 
 def entries(value: object) -> list[dict[str, object]]:
@@ -37,6 +38,8 @@ class Provider(BaseHTTPRequestHandler):
     def _key(self) -> str | None:
         if self.path.startswith("/v1/messages"):
             return self.headers.get("x-api-key")
+        if self.path.startswith(GOOGLE):
+            return self.headers.get("x-goog-api-key")
         auth = self.headers.get("authorization", "")
         return auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
 
@@ -72,6 +75,8 @@ class Provider(BaseHTTPRequestHandler):
         echo = f"echo-{key}"
         if anthropic:
             self._anthropic(request, echo)
+        elif self.path.startswith(GOOGLE):
+            self._google(request, echo)
         elif self.path.startswith("/v1/responses"):
             self._responses(request, echo)
         else:
@@ -134,6 +139,26 @@ class Provider(BaseHTTPRequestHandler):
             f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n" for name, data in events
         )
         self._send(200, body.encode(), "text/event-stream")
+
+    def _google(self, request: dict[str, object], echo: str) -> None:
+        call = self.path.split("?")[0].rsplit(":", 1)[-1]
+        if call == "countTokens":
+            self._send(200, json.dumps({"totalTokens": 3}).encode())
+            return
+        content = {"role": "model", "parts": [{"text": said("gemini", request)}]}
+        answer = {
+            "candidates": [{"content": content, "finishReason": "STOP", "index": 0}],
+            "usageMetadata": {
+                "promptTokenCount": 3,
+                "candidatesTokenCount": OUTPUT_TOKENS,
+                "totalTokenCount": 3 + OUTPUT_TOKENS,
+            },
+            "modelVersion": echo,
+        }
+        if call != "streamGenerateContent":
+            self._send(200, json.dumps(answer).encode())
+            return
+        self._send(200, f"data: {json.dumps(answer)}\r\n\r\n".encode(), "text/event-stream")
 
     def _anthropic(self, request: dict[str, object], echo: str) -> None:
         usage = {"input_tokens": 3, "output_tokens": OUTPUT_TOKENS}

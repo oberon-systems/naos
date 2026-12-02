@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Writes the models of this Run, in the order of its policy, for the agents that take
-// them from their settings: naos-models SESSION DIR.
+// them from their settings: naos-models SESSION DIR. naos-models --check-gemini BUNDLE
+// fails when that Gemini CLI calls a model of its own that GEMINI_OWN does not name.
 const fs = require("fs");
+const path = require("path");
 
 const GATEWAY = "http://127.0.0.1:4000";
 const KEY = "naos-placeholder";
@@ -14,6 +16,41 @@ const PI = {
 // Kimi Code has to know the size; a model with less room than this compacts too late.
 const KIMI_CONTEXT = 200000;
 const KIMI = { openai: `${GATEWAY}/v1`, anthropic: GATEWAY };
+
+// Gemini CLI calls these for its helpers, such as compressing the history, whatever its
+// model; Google's names the Run does not serve go to its first gemini model instead.
+const GEMINI_OWN = [
+  "auto", "auto-gemini-2.5", "auto-gemini-3", "flash", "flash-lite", "pro",
+  "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-3-flash-preview",
+  "gemini-3-pro-preview", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview",
+  "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools", "gemini-3.5-flash",
+  "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-embedding-001", "gemma-4-26b-a4b-it",
+  "gemma-4-31b-it",
+];
+
+function checkGemini(bundle) {
+  const sources = fs.readdirSync(bundle).filter((name) => name.endsWith(".js"))
+    .map((name) => fs.readFileSync(path.join(bundle, name), "utf8"))
+    .filter((source) => source.includes("var DEFAULT_MODEL_CONFIGS = {"));
+  const named = new Set();
+  for (const source of sources) {
+    const start = source.indexOf("var DEFAULT_MODEL_CONFIGS = {");
+    const configs = source.slice(start, source.indexOf("modelDefinitions:", start));
+    for (const [, name] of configs.matchAll(/modelConfig: \{\s*model: "([^"]+)"/g)) named.add(name);
+    for (const [, name] of source.matchAll(/var \w*GEMINI\w*_MODEL\w* = "([^"]+)"/g)) named.add(name);
+  }
+  named.delete("none");
+  const missing = [...named].filter((name) => !GEMINI_OWN.includes(name));
+  if (named.size === 0 || missing.length > 0) {
+    console.error(`naos-models: Gemini CLI models not in GEMINI_OWN: ${missing.join(" ") || "none found"}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[2] === "--check-gemini") {
+  checkGemini(process.argv[3]);
+  process.exit(0);
+}
 
 const [source, dir] = process.argv.slice(2);
 const session = JSON.parse(fs.readFileSync(source, "utf8"));
@@ -44,7 +81,16 @@ if (models.length > 0) {
 
 // A JSON string is a TOML string too. Codex speaks only the Responses API of openai.
 const toml = (lines) => lines.map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`).join("");
-const codex = models.filter(({ api }) => api === "openai").slice(0, 1);
+const codex = models.filter(({ api, gemini }) => api === "openai" && !gemini).slice(0, 1);
+const google = models.filter(({ gemini }) => gemini).map(({ name }) => name);
+const gemini = {};
+if (google.length > 0) {
+  gemini.model = { name: google[0] };
+  gemini.modelConfigs = {
+    customOverrides: GEMINI_OWN.filter((name) => !google.includes(name))
+      .map((name) => ({ match: { model: name }, modelConfig: { model: google[0] } })),
+  };
+}
 const kimi = models.length === 0 ? [] : [
   toml([["default_model", models[0].name]]),
   ...Object.entries(KIMI).map(([api, url]) =>
@@ -57,4 +103,5 @@ const kimi = models.length === 0 ? [] : [
 fs.writeFileSync(`${dir}/codex.toml`, toml(codex.map(({ name }) => ["model", name])));
 fs.writeFileSync(`${dir}/kimi-code.toml`, kimi.join("\n"));
 fs.writeFileSync(`${dir}/opencode.json`, `${JSON.stringify(opencode, null, 2)}\n`);
+fs.writeFileSync(`${dir}/gemini.json`, `${JSON.stringify(gemini, null, 2)}\n`);
 fs.writeFileSync(`${dir}/pi-models.json`, `${JSON.stringify(pi, null, 2)}\n`);

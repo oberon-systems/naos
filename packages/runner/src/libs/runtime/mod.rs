@@ -655,17 +655,13 @@ impl QemuRuntime {
             &serde_json::to_vec(&meta).map_err(runtime_error)?,
         )?;
         let models = models_of(run);
-        let listed: Vec<_> = models
-            .iter()
-            .map(|(api, name)| json!({"api": api, "name": name}))
-            .collect();
         let session = json!({
             "run_id": run.id,
             "vm_id": vm_id,
             "agent": run.spec.harness,
-            "model_api": models.first().map(|(api, _)| api),
-            "model": models.first().map(|(_, name)| name),
-            "models": listed,
+            "model_api": models.first().map(|model| &model["api"]),
+            "model": models.first().map(|model| &model["name"]),
+            "models": models,
             "workspace": workspace.map(|workspace| workspace.guest.as_str()),
             "workspace_mode": workspace.map(|workspace| mode_name(workspace.mode)),
             "model_port": model_cid,
@@ -1224,7 +1220,7 @@ fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
 
 /// The dialect and the model the agent starts on: the first of the Run's model policy.
 /// The models of the Run and the API each speaks to the guest, in the order of the policy.
-fn models_of(run: &DesiredRun) -> Vec<(String, String)> {
+fn models_of(run: &DesiredRun) -> Vec<Value> {
     let policy = run.policies.get("model").and_then(Option::as_ref);
     let providers = policy
         .and_then(|policy| policy.get("providers")?.as_array())
@@ -1232,15 +1228,19 @@ fn models_of(run: &DesiredRun) -> Vec<(String, String)> {
         .flatten();
     let mut models = Vec::new();
     for provider in providers {
-        // The gateway serves a gemini provider in the OpenAI format, so the agent is told openai.
-        let api = match provider.get("api").and_then(Value::as_str) {
-            Some("gemini") => "openai",
-            Some(api) => api,
+        // The gateway serves a gemini provider in the OpenAI format and in Google's own API.
+        let (api, gemini) = match provider.get("api").and_then(Value::as_str) {
+            Some("gemini") => ("openai", true),
+            Some(api) => (api, false),
             None => continue,
         };
         let names = provider.get("models").and_then(Value::as_array);
         for name in names.into_iter().flatten().filter_map(Value::as_str) {
-            models.push((api.to_owned(), name.to_owned()));
+            let mut model = json!({"api": api, "name": name});
+            if gemini {
+                model["gemini"] = json!(true);
+            }
+            models.push(model);
         }
     }
     models

@@ -1253,14 +1253,16 @@ fn the_models_keep_the_order_of_the_policy() {
         {"api": "openai", "models": ["alpha"]},
     ]});
     run.policies.insert("model".into(), Some(policy));
-    let told: Vec<_> = models_of(&run);
-    let expected = [
-        ("anthropic", "beta/max@1:x"),
-        ("anthropic", "beta-mini"),
-        ("openai", "gamma"),
-        ("openai", "alpha"),
-    ];
-    assert_eq!(told, expected.map(|(api, name)| (api.into(), name.into())));
+    // The gateway also serves a gemini model in Google's own API, which Gemini CLI speaks.
+    assert_eq!(
+        models_of(&run),
+        [
+            json!({"api": "anthropic", "name": "beta/max@1:x"}),
+            json!({"api": "anthropic", "name": "beta-mini"}),
+            json!({"api": "openai", "name": "gamma", "gemini": true}),
+            json!({"api": "openai", "name": "alpha"}),
+        ]
+    );
 
     for policy in [None, Some(json!({})), Some(json!({"providers": 1}))] {
         run.policies.insert("model".into(), policy);

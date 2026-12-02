@@ -56,6 +56,8 @@ install -m 0444 "$files/AGENTS.md" /etc/naos/AGENTS.md
 ln -sf /etc/naos/AGENTS.md /etc/claude-code/CLAUDE.md
 install -m 0644 "$files/codex/config.toml" /etc/codex/config.toml
 install -m 0644 "$files/gemini/settings.json" /etc/gemini-cli/settings.json
+# naos-models writes the model of the Run there; Gemini CLI reads it only where root owns it.
+ln -sf /run/naos/gemini.json /etc/gemini-cli/system-defaults.json
 install -m 0644 "$files/opencode/opencode.json" /etc/opencode/opencode.json
 
 install -m 0755 "$files/naos-session" /etc/init.d/naos-session
@@ -64,6 +66,7 @@ install -m 0755 "$files/naos-gates" /etc/init.d/naos-gates
 install -m 0755 "$files/naos-mcp" /usr/local/bin/naos-mcp
 install -m 0755 "$files/naos-mcpd" /usr/local/bin/naos-mcpd
 install -m 0755 "$files/naos-models" /usr/local/bin/naos-models
+/usr/local/bin/naos-models --check-gemini "$agents/node_modules/@google/gemini-cli/bundle"
 install -m 0755 "$files/naos-model" /etc/init.d/naos-model
 install -m 0644 "$files/naos-model.sh" /etc/profile.d/naos-model.sh
 install -m 0755 "$files/naos-resize" /etc/init.d/naos-resize

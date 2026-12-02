@@ -156,7 +156,8 @@ The guest reads `/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw` for
 its per-Run parameters: `run_id`, `vm_id`, `agent`, the [agent](#agent) to
 start, `models`, every model of the Run's model policy in the order the API
 stores it, sorted by provider and then by model name, with the
-dialect the gateway serves (`openai` for a gemini provider), `model_api` and
+dialect the gateway serves (`openai` for a gemini provider, which also has
+`gemini` set to true, since Google's own API serves it too), `model_api` and
 `model`, the first of them, `workspace` with `workspace_mode` when there is one, and
 `model_port` when the Run has a model policy. `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
@@ -176,21 +177,40 @@ fails the Run.
 | `claude` | Claude Code | its own default, so the policy has to name that model or the user picks one with `/model` |
 | `opencode` | OpenCode | every model of the policy, starting with the first |
 | `pi` | Pi | every model of the policy, starting with the first |
-| `codex` | Codex | the first model of the policy with the api `openai`; Codex speaks only the Responses API, which a `gemini` provider does not have |
+| `codex` | Codex | the first model of the policy with the api `openai` that is not a gemini one; Codex speaks only the Responses API, which a `gemini` provider does not have |
 | `kimi` | Kimi Code | every model of the policy, starting with the first |
-| `gemini` | Gemini CLI | none: it speaks Google's own API, which the model gateway does not serve |
+| `gemini` | Gemini CLI | the first gemini model of the policy; it speaks Google's own API, which only a `gemini` provider has |
 
 OpenCode, Pi and Kimi Code only offer models named in their settings, and
-Codex starts with the one its settings name. So at boot `naos-models` writes
-`opencode.json`, `pi-models.json`, `codex.toml` and `kimi-code.toml` in
-`/run/naos` from `models`. Codex and Kimi Code rewrite their settings, so
+Codex and Gemini CLI start with the one their settings name. So at boot
+`naos-models` writes `opencode.json`, `pi-models.json`, `codex.toml`,
+`kimi-code.toml` and `gemini.json` in `/run/naos` from `models`. Codex and Kimi Code rewrite their settings, so
 `naos-session` copies the last two to `~/.codex/config.toml` and
 `~/.kimi-code/config.toml`, unless the file is already there. A later change
 of the model policy rewrites none of them.
 
-A `gemini` provider counts as `openai` here. Codex cannot use its models, so
-when one of them comes first, pick an OpenAI model with `codex -m`. Kimi Code
-is told that every model holds 200000 tokens.
+A `gemini` provider counts as `openai` here, except for Codex, which cannot
+use its models, and Gemini CLI, which uses only them. Kimi Code is told that
+every model holds 200000 tokens.
+
+Gemini CLI reads `gemini.json` as its system defaults, through the link
+`/etc/gemini-cli/system-defaults.json`, and only because root owns both. It
+also calls models of its own for its helpers, such as compressing the history
+or checking for a loop, and without a model it routes every message through
+one of them. An unserved model is 404 at the gateway, and Gemini CLI then
+retries it many times a second.
+
+So `gemini.json` names the Run's first gemini
+model and sends every model name of Google's that the Run does not serve to
+it. The image build fails when the pinned Gemini CLI names a model
+`naos-models` does not know. `/etc/gemini-cli/settings.json` picks the API
+key login, which `GOOGLE_GEMINI_BASE_URL` points at the gateway, and turns
+off its updates and usage statistics.
+
+In a single message, `gemini -p`, Gemini CLI leaves out every MCP tool that
+would ask first, so the gates are missing unless the call adds
+`--allowed-mcp-server-names naos`. That flag also lets those tools run
+without asking.
 
 The image does not ship
 [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)

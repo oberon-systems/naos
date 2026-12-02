@@ -6,6 +6,8 @@ export OPENAI_BASE_URL=http://127.0.0.1:4000/v1
 export ANTHROPIC_BASE_URL=http://127.0.0.1:4000
 export OPENAI_API_KEY=naos-placeholder
 export ANTHROPIC_API_KEY=naos-placeholder
+export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4000
+export GEMINI_API_KEY=naos-placeholder
 
 # Goose takes the anthropic host from ANTHROPIC_HOST only, and ignores the
 # GOOSE_PROVIDER__* its docs name; naos-session sets the provider and the model.
