@@ -79,6 +79,8 @@ install -m 0755 "$files/naos-session" /etc/init.d/naos-session
 install -m 0755 "$files/naos-secrets" /etc/init.d/naos-secrets
 install -m 0755 "$files/naos-gates" /etc/init.d/naos-gates
 install -m 0755 "$files/naos-mcp" /usr/local/bin/naos-mcp
+rm -f /usr/local/bin/claude
+install -m 0755 "$files/naos-claude" /usr/local/bin/claude
 install -m 0755 "$files/naos-mcpd" /usr/local/bin/naos-mcpd
 install -m 0755 "$files/naos-models" /usr/local/bin/naos-models
 /usr/local/bin/naos-models --check-gemini "$agents/node_modules/@google/gemini-cli/bundle"

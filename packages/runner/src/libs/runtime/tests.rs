@@ -1270,6 +1270,34 @@ fn the_models_keep_the_order_of_the_policy() {
     }
 }
 
+#[test]
+fn claude_finds_the_token_of_its_subscription_where_it_is_mounted() {
+    let mut run = run_of(IMAGE);
+    let policy = json!({"providers": [
+        {"api": "openai", "credential": "alpha-key", "models": ["alpha"]},
+        {"api": "anthropic", "credential": "claude-token", "models": ["delta"], "subscription": true},
+    ]});
+    run.policies.insert("model".into(), Some(policy));
+    let mounts = BTreeMap::from([
+        ("alpha-key".to_owned(), "/run/secrets/alpha".to_owned()),
+        ("claude-token".to_owned(), "/run/secrets/claude".to_owned()),
+    ]);
+    run.spec.harness = "claude".into();
+
+    assert_eq!(subscription_of(&run, &mounts), Some("/run/secrets/claude"));
+    assert_eq!(subscription_of(&run, &BTreeMap::new()), None);
+    run.spec.harness = "goose".into();
+    assert_eq!(subscription_of(&run, &mounts), None);
+    run.spec.harness = "claude".into();
+    run.policies.insert(
+        "model".into(),
+        Some(json!({"providers": [
+            {"api": "anthropic", "credential": "claude-token", "models": ["delta"]},
+        ]})),
+    );
+    assert_eq!(subscription_of(&run, &mounts), None);
+}
+
 #[tokio::test]
 async fn a_harness_the_runner_does_not_know_fails_before_the_image_is_fetched() {
     let dir = tempfile::tempdir().expect("tempdir");

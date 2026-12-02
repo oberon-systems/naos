@@ -1,0 +1,11 @@
+#!/bin/sh
+# Claude Code. On a subscription of the Run it logs in with the mounted token, which the
+# gateway passes on only when it is that token; the placeholder key would win over it.
+claude=/usr/local/lib/naos-agents/node_modules/.bin/claude
+[ -s /run/naos/claude-token ] || exec "$claude" "$@"
+token=$(cat "$(cat /run/naos/claude-token)") || {
+    echo "naos: the token of the subscription is not mounted" >&2
+    exit 1
+}
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+CLAUDE_CODE_OAUTH_TOKEN=$token exec "$claude" "$@"

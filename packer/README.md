@@ -143,6 +143,7 @@ Every agent gets default instructions that describe the environment: no direct n
 | `/etc/naos/AGENTS.md` | root | the default instructions, one file for every agent |
 | `/home/naos/.config/goose/config.yaml` | naos | Goose settings: the `developer` extension and the `naos` MCP server |
 | `/home/naos/.config/goose/.goosehints` | root | symlink to `/etc/naos/AGENTS.md`: global instructions Goose loads alongside a repository's own |
+| `/usr/local/bin/claude` | root | `naos-claude`: starts Claude Code, on a subscription with the mounted token in place of the placeholder key ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | `/etc/claude-code/CLAUDE.md` | root | symlink to `/etc/naos/AGENTS.md`: managed instructions Claude Code loads alongside a repository's own |
 | `/etc/claude-code/managed-settings.json` | root | `USE_BUILTIN_RIPGREP=0` for musl, `DISABLE_AUTOUPDATER=1`, the marketplace `naos` and Flightdeck enabled, opened only with `/flightdeck` |
 | `/usr/local/share/naos-claude/` | root | the marketplace `naos`: its `marketplace.json` and Flightdeck in `plugins/flightdeck` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |

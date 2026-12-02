@@ -43,6 +43,7 @@ const MODELS: &str = "/v1/models";
 const MESSAGES: &str = "/v1/messages";
 const RESPONSES: &str = "/v1/responses";
 const GOOGLE: &str = "/v1beta/";
+const SUBSCRIPTION_HOST: &str = "api.anthropic.com";
 const GOOGLE_MODELS: &str = "/v1beta/models/";
 const GOOGLE_CALLS: &[&str] = &["countTokens", "generateContent", "streamGenerateContent"];
 const STREAM_CALL: &str = "streamGenerateContent";
@@ -108,6 +109,8 @@ struct ProviderDoc {
     max_requests_per_minute: u32,
     #[serde(default)]
     provider_tools: Vec<ProviderTool>,
+    #[serde(default)]
+    subscription: bool,
 }
 
 #[derive(Debug)]
@@ -121,6 +124,7 @@ struct Provider {
     timeout: Duration,
     max_requests: u32,
     provider_tools: Vec<ProviderTool>,
+    subscription: bool,
     window: Mutex<(Instant, u32)>,
     network: NetworkGate,
 }
@@ -337,6 +341,14 @@ impl Policy {
                 .ok_or_else(|| {
                     invalid(&format!("{} must be reached over {scheme}", provider.name))
                 })?;
+            if provider.subscription
+                && (provider.api != Dialect::Anthropic || host != SUBSCRIPTION_HOST)
+            {
+                return Err(invalid(&format!(
+                    "{} is a subscription, which only an anthropic provider at {SUBSCRIPTION_HOST} can be",
+                    provider.name
+                )));
+            }
             if provider.models.is_empty()
                 || provider.timeout_seconds == 0
                 || provider.max_requests_per_minute == 0
@@ -367,6 +379,7 @@ impl Policy {
                 timeout: Duration::from_secs(provider.timeout_seconds),
                 max_requests: provider.max_requests_per_minute,
                 provider_tools: provider.provider_tools,
+                subscription: provider.subscription,
                 window: Mutex::new((Instant::now(), 0)),
                 network,
             }));
@@ -676,6 +689,14 @@ impl ModelGate {
         let secret = self
             .secret(&provider.credential)
             .map_err(|reason| refuse(502, reason, "credential"))?;
+        // The guest logs in with the subscription's token itself; any other value goes nowhere.
+        if provider.subscription && !holds_token(&request.headers, &secret) {
+            return Err(refuse(
+                401,
+                "the token is not the subscription's",
+                "credential",
+            ));
+        }
 
         let estimate = u64::try_from(request.body.len().div_ceil(4)).unwrap_or(u64::MAX);
         let hold = self
@@ -711,6 +732,9 @@ impl ModelGate {
             .entry(CONTENT_TYPE)
             .or_insert(HeaderValue::from_static("application/json"));
         let (key, value) = match dialect {
+            Dialect::Anthropic if provider.subscription => {
+                (AUTHORIZATION, format!("Bearer {secret}"))
+            }
             Dialect::Anthropic => (HeaderName::from_static("x-api-key"), secret.clone()),
             Dialect::Gemini => (HeaderName::from_static("x-goog-api-key"), secret.clone()),
             Dialect::Openai => (AUTHORIZATION, format!("Bearer {secret}")),
@@ -972,6 +996,7 @@ impl Refusal {
 /// The error body a client of that dialect expects for `status`.
 pub fn error_body(dialect: Dialect, status: u16, message: &str) -> String {
     let kind = match (dialect, status) {
+        (Dialect::Anthropic, 401) => "authentication_error",
         (Dialect::Anthropic, 404) => "not_found_error",
         (Dialect::Anthropic, 413) => "request_too_large",
         (Dialect::Anthropic, 429) => "rate_limit_error",
@@ -1008,6 +1033,23 @@ pub fn error_body(dialect: Dialect, status: u16, message: &str) -> String {
             json!({ "error": { "message": message, "type": kind, "code": code } }).to_string()
         }
     }
+}
+
+/// Compares every byte whatever the first difference, so the time taken tells nothing of the token.
+fn holds_token(headers: &[(String, String)], secret: &str) -> bool {
+    let expected = format!("Bearer {secret}");
+    let mut found = headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"));
+    let (Some((_, value)), None) = (found.next(), found.next()) else {
+        return false;
+    };
+    value.len() == expected.len()
+        && value
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |differ, (a, b)| differ | (a ^ b))
+            == 0
 }
 
 fn model_name(raw: &str) -> String {

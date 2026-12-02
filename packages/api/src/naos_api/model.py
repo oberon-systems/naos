@@ -1,6 +1,6 @@
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, SerializerFunctionWrapHandler, StrictInt, model_serializer
+from pydantic import Field, SerializerFunctionWrapHandler, StrictBool, StrictInt, model_serializer
 
 from naos_api.errors import PolicyError
 from naos_api.mcp import RawUrl, https_url
@@ -22,6 +22,8 @@ PROVIDER_TOOLS: dict[Dialect, frozenset[ProviderTool]] = {
     "gemini": frozenset(),
 }
 Tokens = Annotated[StrictInt, Field(ge=1, le=MAX_TOKENS)]
+# The gateway forwards a subscription's token to this host only.
+SUBSCRIPTION_HOST = "api.anthropic.com"
 
 
 class ProviderIn(StrictModel):
@@ -33,6 +35,7 @@ class ProviderIn(StrictModel):
     timeout_seconds: Annotated[StrictInt, Field(ge=1, le=900)] = 600
     max_requests_per_minute: Annotated[StrictInt, Field(ge=1, le=600)] = 60
     provider_tools: Annotated[list[ProviderTool], Field(max_length=2)] = []
+    subscription: StrictBool = False
 
 
 class ModelPolicyIn(StrictModel):
@@ -50,13 +53,16 @@ class Provider(StrictModel):
     timeout_seconds: int
     max_requests_per_minute: int
     provider_tools: list[ProviderTool] = []
+    subscription: bool = False
 
-    # Without a grant the document, and so its digest, is what it was before grants existed.
+    # Without a grant or a subscription the document, and so its digest, is what it was before.
     @model_serializer(mode="wrap")
     def _granted(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         document: dict[str, Any] = handler(self)
         if not self.provider_tools:
             del document["provider_tools"]
+        if not self.subscription:
+            del document["subscription"]
         return document
 
 
@@ -72,16 +78,25 @@ def _provider(provider: ProviderIn) -> Provider:
     granted = set(provider.provider_tools)
     if unknown := sorted(granted - PROVIDER_TOOLS[provider.api]):
         raise PolicyError(f"a provider of api {provider.api} has no {', '.join(unknown)} tool")
+    # The gateway appends the request path, so the base keeps no trailing slash.
+    url = https_url(provider.url, "provider").rstrip("/")
+    if provider.subscription and (
+        provider.api != "anthropic" or url.split("/")[2].split(":")[0] != SUBSCRIPTION_HOST
+    ):
+        raise PolicyError(
+            f"provider {provider.name}: only an anthropic provider at "
+            f"https://{SUBSCRIPTION_HOST} can be a subscription"
+        )
     return Provider(
         name=provider.name,
         api=provider.api,
-        # The gateway appends the request path, so the base keeps no trailing slash.
-        url=https_url(provider.url, "provider").rstrip("/"),
+        url=url,
         credential=provider.credential,
         models=sorted(provider.models),
         timeout_seconds=provider.timeout_seconds,
         max_requests_per_minute=provider.max_requests_per_minute,
         provider_tools=sorted(granted),
+        subscription=provider.subscription,
     )
 
 
@@ -91,6 +106,8 @@ def resolve_model_policy(policy: ModelPolicyIn) -> ModelPolicy:
     names = [provider.name for provider in policy.providers]
     if len(set(names)) != len(names):
         raise PolicyError("provider names must be unique")
+    if sum(provider.subscription for provider in policy.providers) > 1:
+        raise PolicyError("a model policy holds at most one subscription")
     providers = sorted((_provider(p) for p in policy.providers), key=lambda p: p.name)
     served: dict[str, str] = {}
     for provider in providers:

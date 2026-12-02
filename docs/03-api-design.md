@@ -472,6 +472,13 @@ finished Run keeps the id of a deleted policy. A
 `model` policy is stored only when every provider's `credential` is the name
 of an existing secret; another name answers 422.
 
+A Run, and a change of its `mcp` or `model` policy, answers 422 when the `mcp`
+policy grants a credential naos uses itself: a provider's or a registry
+server's. The token of a provider with `subscription: true` is the one
+exception, and the other way round: the Run needs the harness `claude`, an
+`mcp` policy that grants the token, and a mount path on that secret
+([12](12-model-gateway.md#subscription)).
+
 ## Changing a policy of a started Run
 
 An operator edits the policy of a gate while the Run works, without a restart.

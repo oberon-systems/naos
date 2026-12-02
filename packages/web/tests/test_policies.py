@@ -486,7 +486,7 @@ def test_granted_provider_tools_are_sent(client: TestClient, writes: list[Any]) 
     assert provider["provider_tools"] == ["web_search", "web_fetch"]
 
 
-def test_editing_a_model_document_keeps_its_granted_provider_tools() -> None:
+def test_editing_a_model_document_keeps_its_provider_tools_and_subscription() -> None:
     provider = {
         "name": "alpha",
         "api": "anthropic",
@@ -499,10 +499,32 @@ def test_editing_a_model_document_keeps_its_granted_provider_tools() -> None:
     limits = {"max_input_tokens": 1000, "max_output_tokens": 100}
     granted = {"providers": [provider | {"provider_tools": ["web_search"]}]} | limits
     plain = {"providers": [provider]} | limits
+    subscription = {"providers": [provider | {"subscription": True}]} | limits
 
-    for document in (granted, plain):
+    for document in (granted, plain, subscription):
         form = from_document({"kind": "model", "document": document, "name": "model_alpha"})
         assert form.document()["providers"] == document["providers"]
+
+
+def test_a_subscription_survives_the_edit_form(client: TestClient, writes: list[Any]) -> None:
+    form = {
+        "kind": "model",
+        "name": "model_alpha",
+        "max_input": "2000000",
+        "max_output": "200000",
+        "providers.0.name": "claude",
+        "providers.0.api": "anthropic",
+        "providers.0.url": "https://api.anthropic.com",
+        "providers.0.models": "delta-max",
+        "providers.0.credential": "alpha-key",
+        "providers.0.subscription": "yes",
+    }
+    response = client.post("/policies/new", data=form, headers=HX)
+
+    assert response.headers["HX-Redirect"] == "/policies/modelpol_new001"
+    assert writes[0][2]["document"]["providers"][0]["subscription"] is True
+    shown = client.post("/policies/new", data=form | {"max_input": "plenty"}, headers=HX).text
+    assert re.search(r'name="providers\.0\.subscription"\s+value="yes"', shown)
 
 
 def test_a_model_budget_must_be_a_number(client: TestClient, writes: list[Any]) -> None:

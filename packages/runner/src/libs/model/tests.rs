@@ -2048,3 +2048,122 @@ async fn a_url_that_ends_in_a_version_takes_the_path_without_v1() {
     }
     assert!(sent.iter().all(|(_, status)| *status == 200), "{sent:?}");
 }
+
+const TOKEN: &str = "sk-ant-oat-alpha";
+
+fn subscription(address: SocketAddr, fields: Value) -> Value {
+    let url = format!("http://api.anthropic.com:{}", address.port());
+    let mut provider = json!({
+        "name": "claude", "api": "anthropic", "url": url, "credential": "claude-token",
+        "models": ["delta-max"], "timeout_seconds": 5, "max_requests_per_minute": 60,
+        "subscription": true,
+    });
+    provider
+        .as_object_mut()
+        .expect("provider")
+        .extend(fields.as_object().cloned().unwrap_or_default());
+    json!({
+        "providers": [provider],
+        "max_input_tokens": 1_000_000,
+        "max_output_tokens": 1_000_000,
+    })
+}
+
+fn subscription_gate(server: &MockServer) -> ModelGate {
+    let address = *server.address();
+    let gate =
+        ModelGate::local(&subscription(address, json!({})), vec![address.ip()]).expect("policy");
+    gate.refresh(&BTreeMap::from([(
+        "claude-token".to_owned(),
+        RunCredential {
+            value: TOKEN.into(),
+            expires_at: u64::MAX,
+        },
+    )]));
+    gate
+}
+
+fn logged_in(authorization: Option<&str>) -> Request {
+    let mut request = messages("delta-max");
+    request.headers.retain(|(name, _)| name != "authorization");
+    request
+        .headers
+        .push(("anthropic-beta".into(), "oauth-2025-04-20".into()));
+    if let Some(value) = authorization {
+        request.headers.push(("Authorization".into(), value.into()));
+    }
+    request
+}
+
+#[tokio::test]
+async fn a_subscription_passes_on_the_token_the_guest_holds_and_no_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(MESSAGES))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .and(header("anthropic-beta", "oauth-2025-04-20"))
+        .respond_with(anthropic_answer(4, 2))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let gate = subscription_gate(&server);
+
+    let (status, _) = answer(&gate, logged_in(Some(&format!("Bearer {TOKEN}")))).await;
+
+    assert_eq!(status, 200);
+    let [received] = &server.received_requests().await.expect("requests")[..] else {
+        panic!("one request");
+    };
+    assert!(received.headers.get("x-api-key").is_none());
+    assert!(received.headers.get("cookie").is_none());
+}
+
+#[tokio::test]
+async fn a_subscription_refuses_any_other_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(anthropic_answer(4, 2))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let gate = subscription_gate(&server);
+    let longer = format!("Bearer {TOKEN}x");
+    let shorter = format!("Bearer {}", &TOKEN[..TOKEN.len() - 1]);
+    let other = format!("Bearer {}", TOKEN.replace('a', "b"));
+    let bare = TOKEN.to_owned();
+
+    for authorization in [
+        None,
+        Some("Bearer placeholder"),
+        Some(&longer[..]),
+        Some(&shorter[..]),
+        Some(&other[..]),
+        Some(&bare[..]),
+    ] {
+        let (status, body) = answer(&gate, logged_in(authorization)).await;
+        assert_eq!(status, 401, "{authorization:?}");
+        assert_eq!(body["error"]["type"], "authentication_error");
+        assert!(!body.to_string().contains(TOKEN));
+    }
+}
+
+#[test]
+fn only_an_anthropic_provider_at_its_own_host_is_a_subscription() {
+    let address: SocketAddr = "127.0.0.1:9".parse().expect("address");
+    for fields in [
+        json!({ "api": "openai" }),
+        json!({ "url": "http://models.example.com:9" }),
+        json!({ "url": "http://api.anthropic.com.example.com:9" }),
+    ] {
+        let document = subscription(address, fields.clone());
+        assert!(
+            ModelGate::local(&document, vec![address.ip()]).is_err(),
+            "{fields}"
+        );
+    }
+    let plain = subscription(
+        address,
+        json!({ "subscription": false, "url": "http://models.example.com:9" }),
+    );
+    assert!(ModelGate::local(&plain, vec![address.ip()]).is_ok());
+}

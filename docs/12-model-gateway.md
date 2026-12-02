@@ -139,6 +139,7 @@ like the others ([03](03-api-design.md#policies)):
 | `timeout_seconds` | 1 to 900, default 600; it bounds the whole call, stream included |
 | `max_requests_per_minute` | 1 to 600, default 60 |
 | `provider_tools` | optional, `web_search` or `web_fetch` as in [Allowed requests](#allowed-requests), default none; left out of the stored document when empty |
+| `subscription` | optional, `true` for Claude Code on a Claude subscription ([Subscription](#subscription)); only for an anthropic provider at `https://api.anthropic.com`, at most one per policy, and left out of the stored document when `false` |
 | `max_input_tokens`, `max_output_tokens` | the budget of the whole Run, required |
 
 Each provider gets its own network gate that allows https to its host and
@@ -181,9 +182,39 @@ URL.
   `x-goog-api-key` for Google's own API and `x-api-key` for anthropic.
 - A missing or expired credential refuses the call before anything leaves
   the host.
+- A [subscription](#subscription) is the one exception: there the gateway
+  passes on the agent's `Authorization` instead of setting a key.
 - Every byte of an answer passes a redactor that replaces the key with
   `<redacted>`, including a key split across two chunks, and so do the
   `content-type`, `request-id` and `x-request-id` headers it passes back.
+
+### Subscription
+
+A provider with `subscription: true` serves Claude Code on a Claude
+subscription. Its `credential` is a token from `claude setup-token`, and the
+Run's agent holds it as well.
+
+- The API takes it only with the harness `claude`. The mcp policy must grant
+  the token, which is the one credential of naos it may grant, and the secret
+  needs a mount path; the grant needs an allow rule of `secrets` `get` for
+  that name, so the runner mounts the file
+  ([08](08-mcp-gate.md#mounted-files)).
+- In the image, `claude` reads the mounted file into
+  `CLAUDE_CODE_OAUTH_TOKEN` and drops the placeholder key, for that process
+  only ([05](05-vm-and-qemu.md#agent)). Claude Code then sends
+  `Authorization: Bearer` and Anthropic's OAuth beta in `anthropic-beta`.
+- The gateway passes the call on only when that header is exactly
+  `Bearer <token>` of this Run, compared in constant time, and only to
+  `api.anthropic.com`; any other value is 401 before anything leaves the host.
+  It sets no `x-api-key`, and models, budget, rate, the allowed requests and
+  the redactor apply as for any provider.
+- Every Run on one subscription, and every other session of its owner, share
+  its limits; the budget of naos stays per Run. A `.credentials.json` login is
+  not supported: separate copies cannot share a refresh, and neither the
+  mount nor the gateway can refresh it.
+- Anthropic's terms say developers may not collect, store or intermediate
+  Claude.ai credentials. Use your own token for your own Runs, and ask
+  Anthropic before you offer this to anyone else.
 
 ## Budget and rate
 
@@ -309,6 +340,9 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
   included; what the agents send still does; a granted tool passes only for
   its provider and API;
 - a missing or expired credential never reaches the provider;
+- a subscription passes on exactly the token the guest holds, with no key,
+  refuses any other value with 401, and is only an anthropic provider at
+  `api.anthropic.com`;
 - a provider error is passed on once, a slow provider times out, and an
   echoed key is redacted, also across chunks;
 - usage is read from both event streams;

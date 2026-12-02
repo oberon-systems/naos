@@ -212,6 +212,13 @@ would ask first, so the gates are missing unless the call adds
 `--allowed-mcp-server-names naos`. That flag also lets those tools run
 without asking.
 
+On a Claude subscription ([12](12-model-gateway.md#subscription)) the
+runner names the mounted token's path in `claude_token` of the session.
+`naos-session` keeps that path in `/run/naos/claude-token`, and `claude`,
+a wrapper in `/usr/local/bin`, reads the token into `CLAUDE_CODE_OAUTH_TOKEN`
+and drops the placeholder key for the Claude Code process alone. Without a
+subscription it starts Claude Code as it is.
+
 Claude Code comes with the mod
 [Flightdeck](https://github.com/scasella/claude-flightdeck), a pane that shows
 the session's tool calls, subagents and cost. It opens only with

@@ -1369,7 +1369,7 @@ check_isolation() {
 
 # A Run with that agent and no workspace. The api sorts providers by name, so anthropic is first.
 agent_run() {
-    acurl -fsS -H "Idempotency-Key: agent-$1" "$api/api/v1/runs" -d @- <<EOF | field id
+    acurl -fsS -H "Idempotency-Key: agent-$1${2:+-$2}" "$api/api/v1/runs" -d @- <<EOF | field id
 {"harness": "$1", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
  "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$agents_policy"},
  "mcp": {"policy": "$agents_gates"}, "merge": {"policy": "never"}}
@@ -1584,8 +1584,51 @@ EOF
     check_agent "$first" gemini gemini gemini-gemini
     stop_agents "$first"
 
+    echo "logging Claude Code in with the token of a subscription..."
+    check_subscription
+
     echo "booting the image without an agent it has..."
     check_unknown_agent
+}
+
+# Claude Code logs in with the mounted token of a subscription, which the gateway passes on as it
+# is and refuses in any other form.
+check_subscription() {
+    local run_id
+    acurl -fsS "$api/api/v1/secrets" -o /dev/null -d @- <<EOF
+{"name": "claude-token", "value": "$subscription_token", "mount": "/run/secrets/claude-token"}
+EOF
+    agents_policy="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "model", "document": {"providers": [
+  {"name": "claude", "api": "anthropic", "url": "https://api.anthropic.com:$stub_port",
+   "credential": "claude-token", "models": ["delta-max"], "subscription": true}
+], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
+EOF
+    )"
+    agents_gates="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mcp", "document": {"rules": [
+  {"server": "secrets", "tool": "list", "effect": "allow"},
+  {"server": "secrets", "tool": "get", "effect": "allow", "arguments": {"name": {"equals": "claude-token"}}}
+]}}
+EOF
+    )"
+    run_id="$(agent_run claude subscription)"
+    wait_for 300 side_booted "$run_id"
+    agent_guest "$run_id" claude \
+        "subscription-claude=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --model delta-max"
+    check_agent "$run_id" claude claude subscription-claude
+    # shellcheck disable=SC2016  # the guest shell expands it, not this one
+    after='env -u ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat-alpha timeout 60 /usr/local/lib/naos-agents/node_modules/.bin/claude -p hi --model delta-max > /dev/null 2>&1; echo "WRONG-$((6 * 7))-DONE"' \
+        agent_guest "$run_id" claude
+    grep -q WRONG-42-DONE "$TEMP_DIR/agent-claude.log" || fail "the guest did not try another token"
+    grep '"event":"model_call"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep -q '"provider":"claude",.*"decision":"deny".*"category":"credential"' ||
+        fail "the gateway did not refuse another token"
+    ! grep -qF -- "$subscription_token" "$TEMP_DIR/agent.log" "$TEMP_DIR/api.log" ||
+        fail "the token of the subscription reached a log"
+    stop_agents "$run_id"
 }
 
 run_completed() {
@@ -1704,16 +1747,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=naos-smoke-ca \
     -keyout "$TEMP_DIR/ca.key" -out "$TEMP_DIR/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=naos-smoke-stub \
     -keyout "$TEMP_DIR/stub.key" -out "$TEMP_DIR/stub.csr" 2>/dev/null
-printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com,DNS:gemini.example.com,DNS:images.example.com' \
+printf '%s\n' 'subjectAltName=DNS:openai.example.com,DNS:anthropic.example.com,DNS:gemini.example.com,DNS:images.example.com,DNS:api.anthropic.com' \
     'basicConstraints=CA:FALSE' 'extendedKeyUsage=serverAuth' >"$TEMP_DIR/stub.ext"
 openssl x509 -req -in "$TEMP_DIR/stub.csr" -CA "$TEMP_DIR/ca.crt" -CAkey "$TEMP_DIR/ca.key" \
     -CAcreateserial -days 1 -extfile "$TEMP_DIR/stub.ext" -out "$TEMP_DIR/stub.crt" 2>/dev/null
 openai_key="$(token)"
 anthropic_key="$(token)"
+subscription_token="$(token)"
 stub_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 image_url="$release/$image"
 [ -z "$local_image" ] || image_url="https://images.example.com:$stub_port/$image"
 STUB_IMAGE="$local_image" STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$anthropic_key" \
+    STUB_SUBSCRIPTION_TOKEN="$subscription_token" \
     "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" "$stub_port" \
     "$TEMP_DIR/stub.crt" "$TEMP_DIR/stub.key" >"$TEMP_DIR/stub.log" 2>&1 &
 stub=$!

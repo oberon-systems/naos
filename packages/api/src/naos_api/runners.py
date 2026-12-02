@@ -536,7 +536,8 @@ def _credentials(
     if run.status not in CREDENTIAL_BOUND:
         return {}, {}, {}
     names = runs.credential_names(policies[PolicyKind.MCP], policies[PolicyKind.MODEL])
-    granted = set((policies[PolicyKind.MCP] or {}).get("secrets", [])) - names
+    naos_only = names - runs.subscription_names(policies[PolicyKind.MODEL])
+    granted = set((policies[PolicyKind.MCP] or {}).get("secrets", [])) - naos_only
     issued = issue_credentials(session, names | granted, now, ttl)
     if issued:
         audit.record(

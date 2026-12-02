@@ -666,6 +666,7 @@ impl QemuRuntime {
             "workspace_mode": workspace.map(|workspace| mode_name(workspace.mode)),
             "model_port": model_cid,
             "secret_mounts": secrets::listed(mounts),
+            "claude_token": subscription_of(run, mounts),
         });
         write_private(&paths.session(), session.to_string().as_bytes())?;
 
@@ -1244,6 +1245,21 @@ fn models_of(run: &DesiredRun) -> Vec<Value> {
         }
     }
     models
+}
+
+/// Where Claude Code finds the token of its subscription: the mount of the provider's credential.
+fn subscription_of<'a>(run: &DesiredRun, mounts: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    if run.spec.harness != "claude" {
+        return None;
+    }
+    let policy = run.policies.get("model").and_then(Option::as_ref)?;
+    let providers = policy.get("providers")?.as_array()?;
+    let credential = providers
+        .iter()
+        .find(|provider| provider.get("subscription") == Some(&json!(true)))?
+        .get("credential")?
+        .as_str()?;
+    mounts.get(credential).map(String::as_str)
 }
 
 fn mode_name(mode: WorkspaceMode) -> &'static str {

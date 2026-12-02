@@ -672,7 +672,17 @@ LISTS: dict[Kind, dict[str, tuple[str, ...]]] = {
         "grants": ("name", "reads"),
     },
     "model": {
-        "providers": ("name", "api", "url", "models", "credential", "timeout", "requests", "tools"),
+        "providers": (
+            "name",
+            "api",
+            "url",
+            "models",
+            "credential",
+            "timeout",
+            "requests",
+            "tools",
+            "subscription",
+        ),
     },
 }
 LIMITS = {
@@ -705,6 +715,7 @@ BLANK: dict[str, dict[str, str]] = {
         "timeout": "600",
         "requests": "60",
         "tools": "",
+        "subscription": "",
     },
 }
 _ITEM = re.compile(r"^(\w+)\.(\d{1,4})\.(\w+)$", re.ASCII)
@@ -902,15 +913,19 @@ def check_credentials(document: Row, known: set[str]) -> None:
 
 def _provider(item: dict[str, str]) -> Row:
     tools = _split(item["tools"])
-    return {
-        "name": _named(item["name"], PROVIDER_NAME, PROVIDER_RULE),
-        "api": item["api"],
-        "url": item["url"],
-        "credential": _named(item["credential"], SECRET_NAME, CREDENTIAL_RULE),
-        "models": _split(item["models"]),
-        "timeout_seconds": _whole(item["timeout"], "timeout"),
-        "max_requests_per_minute": _whole(item["requests"], "requests per minute"),
-    } | ({"provider_tools": tools} if tools else {})
+    return (
+        {
+            "name": _named(item["name"], PROVIDER_NAME, PROVIDER_RULE),
+            "api": item["api"],
+            "url": item["url"],
+            "credential": _named(item["credential"], SECRET_NAME, CREDENTIAL_RULE),
+            "models": _split(item["models"]),
+            "timeout_seconds": _whole(item["timeout"], "timeout"),
+            "max_requests_per_minute": _whole(item["requests"], "requests per minute"),
+        }
+        | ({"provider_tools": tools} if tools else {})
+        | ({"subscription": True} if item["subscription"] == "yes" else {})
+    )
 
 
 # The first of <kind>_alpha, <kind>_beta... no policy of that kind holds yet.
@@ -1001,6 +1016,7 @@ def from_document(policy: Row) -> PolicyForm:
                         "timeout": str(provider["timeout_seconds"]),
                         "requests": str(provider["max_requests_per_minute"]),
                         "tools": ", ".join(provider.get("provider_tools", [])),
+                        "subscription": "yes" if provider.get("subscription") else "",
                     }
                     for provider in document["providers"]
                 ]

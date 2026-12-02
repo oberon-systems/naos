@@ -40,8 +40,9 @@ from naos_api.policies import (
     held_document,
     names_policy,
 )
+from naos_api.secrets import mounts_of
 from naos_api.shell import ShellPolicyIn, resolve_shell_policy
-from naos_api.spec import PolicyKind, RunSpec, digest_of
+from naos_api.spec import DEFAULT_HARNESS, PolicyKind, RunSpec, digest_of
 
 MAX_REASON_LENGTH = 500
 CREATE_ATTEMPTS = 3
@@ -133,11 +134,27 @@ def credential_names(mcp: dict[str, Any] | None, model: dict[str, Any] | None) -
     return names | {provider["credential"] for provider in (model or {}).get("providers", [])}
 
 
-def check_grants(mcp: dict[str, Any] | None, model: dict[str, Any] | None) -> None:
-    """A secret naos uses itself is never also handed to the agent."""
-    shared = sorted(set((mcp or {}).get("secrets", [])) & credential_names(mcp, model))
+def subscription_names(model: dict[str, Any] | None) -> set[str]:
+    """The token of a subscription is the agent's as well: Claude Code logs in with it."""
+    providers = (model or {}).get("providers", [])
+    return {provider["credential"] for provider in providers if provider.get("subscription")}
+
+
+def check_grants(
+    mcp: dict[str, Any] | None, model: dict[str, Any] | None, harness: str | None
+) -> None:
+    """A secret naos uses itself is never also handed to the agent, but for a subscription."""
+    granted = set((mcp or {}).get("secrets", []))
+    subscriptions = subscription_names(model)
+    shared = sorted(granted & (credential_names(mcp, model) - subscriptions))
     if shared:
         raise PolicyError(f"the mcp policy grants {shared[0]}, a credential naos uses itself")
+    if subscriptions and harness != "claude":
+        raise PolicyError("only the claude harness can use a claude subscription")
+    if missing := sorted(subscriptions - granted):
+        raise PolicyError(
+            f"the mcp policy must grant {missing[0]}, the token of the subscription, to mount it"
+        )
 
 
 def create_run(
@@ -162,7 +179,10 @@ def create_run(
     mcp = session.get(Policy, refs[PolicyKind.MCP]) if refs[PolicyKind.MCP] else None
     mcp_document = mcp_servers.snapshot(session, mcp.document) if mcp else None
     model = session.get(Policy, refs[PolicyKind.MODEL])
-    check_grants(mcp_document, model.document if model else None)
+    check_grants(mcp_document, model.document if model else None, spec.harness)
+    subscriptions = subscription_names(model.document if model else None)
+    if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
+        raise PolicyError(f"the secret {unmounted[0]} of the subscription has no mount path")
     profile = session.get(Profile, profile_id) if profile_id else None
     created = {
         "workspace": _workspace(session, refs[PolicyKind.MOUNT]),
@@ -481,18 +501,19 @@ def change_policy(
     stale = InvalidTransitionError(f"run {run_id} is {run.status}, expected STARTED")
     if run.status is not RunStatus.STARTED:
         raise stale
+    harness = run.spec.get("harness", DEFAULT_HARNESS)
     # Only the mcp document is kept on the Run; any other kind is read back from its history.
     values: dict[str, Any] = {f"{kind}_policy_id": policy_id}
     if kind is PolicyKind.MCP:
         document = mcp_servers.snapshot(session, rules)
         current = run.mcp_document
         values["mcp_document"] = document
-        check_grants(document, held_document(session, run, PolicyKind.MODEL))
+        check_grants(document, held_document(session, run, PolicyKind.MODEL), harness)
     else:
         document = rules
         current = held_document(session, run, kind)
         if kind is PolicyKind.MODEL:
-            check_grants(run.mcp_document, document)
+            check_grants(run.mcp_document, document, harness)
     previous = getattr(run, f"{kind}_policy_id")
     if edited is not None and save:
         policy_id = values[f"{kind}_policy_id"] = _saved(session, edited, save_as)
