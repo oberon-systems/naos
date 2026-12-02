@@ -192,6 +192,14 @@ A `gemini` provider counts as `openai` here. Codex cannot use its models, so
 when one of them comes first, pick an OpenAI model with `codex -m`. Kimi Code
 is told that every model holds 200000 tokens.
 
+The image does not ship
+[Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)
+(`agy`), and naos never will. It comes with no open source license, only
+Google's bastard licensing policy: the
+[Google Terms of Service](https://policies.google.com/terms) and the
+[Google Cloud Terms of Service](https://cloud.google.com/terms). Gemini CLI
+stays the Google agent of the image.
+
 ## Guest user and instructions
 
 The agent runs as `naos`, an account without a password, sudo or doas, with
