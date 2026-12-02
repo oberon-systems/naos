@@ -26,6 +26,19 @@ variable "goose_sha256" {
   type = string
 }
 
+variable "flightdeck_version" {
+  type = string
+}
+
+# The full commit id of the release tag: install.sh fetches exactly that commit.
+variable "flightdeck_commit" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.flightdeck_commit))
+    error_message = "The flightdeck_commit variable must be 40 lowercase hex characters."
+  }
+}
+
 variable "disk_size" {
   type    = string
   default = "4G"
@@ -107,6 +120,7 @@ build {
     environment_vars = [
       "GOOSE_VERSION=${var.goose_version}",
       "GOOSE_SHA256=${var.goose_sha256}",
+      "FLIGHTDECK_COMMIT=${var.flightdeck_commit}",
     ]
     script = "${path.root}/files/install.sh"
   }

@@ -48,6 +48,21 @@ chmod 0755 /usr/local/bin/goose
 rm -rf "$goose"
 goose --version
 
+# Flightdeck, the mod of Claude Code: exactly the pinned commit, and only the files it runs.
+# Claude Code trusts its hooks only when root alone can write them.
+flightdeck=/tmp/flightdeck
+git init -q "$flightdeck"
+git -C "$flightdeck" fetch -q --depth 1 https://github.com/scasella/claude-flightdeck.git "$FLIGHTDECK_COMMIT"
+[ "$(git -C "$flightdeck" rev-parse "FETCH_HEAD^{commit}")" = "$FLIGHTDECK_COMMIT" ]
+marketplace=/usr/local/share/naos-claude
+install -d -m 0755 "$marketplace/.claude-plugin" "$marketplace/plugins/flightdeck"
+install -m 0644 "$files/claude/marketplace.json" "$marketplace/.claude-plugin/marketplace.json"
+git -C "$flightdeck" archive FETCH_HEAD .claude-plugin/plugin.json hooks types LICENSE |
+    tar -x -o -C "$marketplace/plugins/flightdeck"
+chown -R root:root "$marketplace"
+chmod -R u=rwX,go=rX "$marketplace"
+rm -rf "$flightdeck"
+
 install -d -m 0755 /etc/claude-code
 install -m 0644 "$files/claude/managed-settings.json" /etc/claude-code/managed-settings.json
 install -m 0644 "$files/claude/managed-mcp.json" /etc/claude-code/managed-mcp.json

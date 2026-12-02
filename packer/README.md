@@ -26,12 +26,12 @@ packer/base/http/answers               setup-alpine answer file
 packer/base/files/naos-probe           isolation probes, written to ttyS1
 packer/base/files/naos-workspace       mounts the Run's workspace share and overlay
 packer/agents/naos-agents.pkr.hcl      agents, session, seal
-packer/agents/pins.auto.pkrvars.hcl    goose version and sha256
+packer/agents/pins.auto.pkrvars.hcl    goose version and sha256, Flightdeck version and commit
 packer/agents/files/npm/               the agents from npm, package.json and its lock
 packer/agents/files/install.sh         packages, agents, default instructions
 packer/agents/files/AGENTS.md          default instructions for every agent
 packer/agents/files/naos-mcpd          shares the gate port between MCP clients
-packer/tests/                          tests of naos-mcpd and naos-models, they need node
+packer/tests/                          tests of naos-mcpd and naos-models (they need node), Claude Code settings
 packer/agents/files/seal.sh            removes sshd, host keys and passwords
 .github/workflows/image.yml            validate on pull request, release on tag
 ```
@@ -68,7 +68,7 @@ The test passes when both VMs boot, `boot.log` shows `naos-ready` and `naos-prob
 
 ## Publish a release
 
-The image version lives only in `packer/.cz.yaml`; Alpine and goose are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2` and its `SHA256SUMS`.
+The image version lives only in `packer/.cz.yaml`; Alpine, goose and Flightdeck are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2` and its `SHA256SUMS`.
 
 ```bash
 cz --config packer/.cz.yaml bump
@@ -129,6 +129,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Disk | 4G, so a Run needs a `disk_gib` of 4 or more; the root filesystem stays this large in a Run. The build grows the root filesystem of the base to it, and `fstrim` with `disk_discard` drops what it deleted from the image |
 | Packages | `bash`, `git`, `libgcc`, `libstdc++`, `nodejs`, `npm`, `ripgrep`, `tmux` |
 | Agents | [Goose](https://github.com/block/goose), the musl build checked against `goose_sha256`, both in `packer/agents/pins.auto.pkrvars.hcl`; [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) without its voice part, [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Kimi Code](https://github.com/MoonshotAI/kimi-code), [OpenCode](https://opencode.ai) and [Pi](https://pi.dev) installed by `npm ci` into `/usr/local/lib/naos-agents` from `packer/agents/files/npm/package-lock.json` |
+| Mods | [Flightdeck](https://github.com/scasella/claude-flightdeck) for Claude Code, the files of `flightdeck_commit` in `packer/agents/pins.auto.pkrvars.hcl`, fetched by that full commit id and checked against it |
 | Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
 | Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Gemini CLI, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
@@ -143,7 +144,8 @@ Every agent gets default instructions that describe the environment: no direct n
 | `/home/naos/.config/goose/config.yaml` | naos | Goose settings: the `developer` extension and the `naos` MCP server |
 | `/home/naos/.config/goose/.goosehints` | root | symlink to `/etc/naos/AGENTS.md`: global instructions Goose loads alongside a repository's own |
 | `/etc/claude-code/CLAUDE.md` | root | symlink to `/etc/naos/AGENTS.md`: managed instructions Claude Code loads alongside a repository's own |
-| `/etc/claude-code/managed-settings.json` | root | `USE_BUILTIN_RIPGREP=0` for musl, `DISABLE_AUTOUPDATER=1` |
+| `/etc/claude-code/managed-settings.json` | root | `USE_BUILTIN_RIPGREP=0` for musl, `DISABLE_AUTOUPDATER=1`, the marketplace `naos` and Flightdeck enabled, opened only with `/flightdeck` |
+| `/usr/local/share/naos-claude/` | root | the marketplace `naos`: its `marketplace.json` and Flightdeck in `plugins/flightdeck` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | `/home/naos/.claude/skills/naos-environment/SKILL.md` | root | the environment skill for Claude Code |
 | `/home/naos/.gemini/GEMINI.md` | root | symlink to `/etc/naos/AGENTS.md`: global context Gemini CLI loads alongside a repository's own |
 | `/etc/gemini-cli/settings.json` | root | system settings: the API key login, no updates or usage statistics, the `naos` MCP server, and a repository's `AGENTS.md` too |

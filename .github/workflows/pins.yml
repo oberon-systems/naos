@@ -1,6 +1,6 @@
 name: pins
 
-# What Dependabot cannot read: the Alpine ISO, goose, packer and its QEMU plugin,
+# What Dependabot cannot read: the Alpine ISO, goose, Flightdeck, packer and its QEMU plugin,
 # virtiofsd. One pull request per pin, after the same cooldown as dependabot.yml.
 on:
   schedule:
@@ -43,6 +43,7 @@ jobs:
             case $1 in
               version) re='^[0-9]+(\.[0-9]+)*$' ;;
               sha256) re='^[0-9a-f]{64}$' ;;
+              commit) re='^[0-9a-f]{40}$' ;;
               date) re='^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+(Z|[+-][0-9:]+)?)?$' ;;
             esac
             [[ $2 =~ $re ]] || { echo "refusing $1 ${2@Q}" >&2; exit 1; }
@@ -93,6 +94,16 @@ jobs:
           set_value "$f" goose_sha256 "$sha"
           propose goose "$current" "$latest" "$(jq -r .published_at <<< "$release")" \
             "[build][image]: goose $latest" "$f"
+
+          # Flightdeck: the commit its release tag points to; read every new version before merging
+          current="$(value "$f" flightdeck_version)"
+          release="$(gh api repos/scasella/claude-flightdeck/releases/latest)"
+          latest="$(checked version "$(jq -r '.tag_name | ltrimstr("v")' <<< "$release")")"
+          commit="$(checked commit "$(gh api "repos/scasella/claude-flightdeck/commits/v$latest" --jq .sha)")"
+          set_value "$f" flightdeck_version "$latest"
+          set_value "$f" flightdeck_commit "$commit"
+          propose flightdeck "$current" "$latest" "$(jq -r .published_at <<< "$release")" \
+            "[build][image]: Flightdeck $latest" "$f"
 
           # Alpine: the virt ISO of latest-stable and the sha256 Alpine publishes with it
           f=packer/base/pins.auto.pkrvars.hcl

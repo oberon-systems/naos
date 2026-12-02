@@ -2,5 +2,24 @@
   "env": {
     "USE_BUILTIN_RIPGREP": "0",
     "DISABLE_AUTOUPDATER": "1"
+  },
+  "extraKnownMarketplaces": {
+    "naos": {
+      "source": {
+        "source": "directory",
+        "path": "/usr/local/share/naos-claude"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "flightdeck@naos": true
+  },
+  "pluginConfigs": {
+    "flightdeck@naos": {
+      "options": {
+        "openOnStart": false,
+        "statusLine": false
+      }
+    }
   }
 }

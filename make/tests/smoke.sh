@@ -1422,7 +1422,8 @@ print(runs[0]["id"])
 
 # Prints which agent the session of a Run started and whether it still runs, then the answers of
 # the calls, each NAME-PROVIDER=COMMAND. The agent keeps running and one more MCP client stays
-# connected, since all of them share the gate port. A typed line never holds what it prints.
+# connected, since all of them share the gate port. A typed line never holds what it prints;
+# a line in `after` runs after the calls.
 agent_guest() {
     local run_id="$1" harness="$2" call
     local calls=()
@@ -1448,6 +1449,7 @@ agent_guest() {
         'esac' \
         '}' \
         "${calls[@]}" \
+        ${after:+"$after"} \
         'echo "AGENT-$((6 * 7))-DONE"' \
         "SH" \
         "bash /tmp/agent.sh"
@@ -1531,11 +1533,14 @@ EOF
         "goose-openai=env GOOSE_PROVIDER=openai GOOSE_MODEL=alpha-mini goose run --no-session -t hi" &
     typing=$!
     # By default a single message can leave before Claude Code has connected its MCP server.
-    agent_guest "$second" claude \
-        "claude-anthropic=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --model beta-large"
+    # shellcheck disable=SC2016  # the guest shell expands it, not this one
+    after='grep -q "hooks module flightdeck@naos loaded" /tmp/claude.log && echo "FLIGHTDECK-$((6 * 7))"' \
+        agent_guest "$second" claude \
+        "claude-anthropic=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --model beta-large --debug-file /tmp/claude.log"
     wait "$typing"
     check_agent "$first" goose "goose session" goose-anthropic goose-openai
     check_agent "$second" claude claude claude-anthropic
+    grep -q FLIGHTDECK-42 "$TEMP_DIR/agent-claude.log" || fail "Claude Code did not load Flightdeck"
     stop_agents "$first" "$second"
 
     first="$(agent_run opencode)"

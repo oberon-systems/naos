@@ -212,6 +212,17 @@ would ask first, so the gates are missing unless the call adds
 `--allowed-mcp-server-names naos`. That flag also lets those tools run
 without asking.
 
+Claude Code comes with the mod
+[Flightdeck](https://github.com/scasella/claude-flightdeck), a pane that shows
+the session's tool calls, subagents and cost. It opens only with
+`/flightdeck`, never by itself, and adds no status line. The build fetches the
+commit pinned in `packer/agents/pins.auto.pkrvars.hcl` and installs its files
+as the managed marketplace `naos` in `/usr/local/share/naos-claude`. Only root
+can write that directory and every one above it, which Claude Code requires
+before it loads the mod as the organization's own. Flightdeck masks the credentials it knows of
+before it draws them, but the pane is on the console, so whatever it shows can
+reach the console log.
+
 The image does not ship
 [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)
 (`agy`), and naos never will. It comes with no open source license, only

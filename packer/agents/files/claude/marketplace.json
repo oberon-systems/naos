@@ -1,0 +1,13 @@
+{
+  "name": "naos",
+  "owner": {
+    "name": "naos"
+  },
+  "plugins": [
+    {
+      "name": "flightdeck",
+      "source": "./plugins/flightdeck",
+      "description": "Agent dashboard, opened with /flightdeck"
+    }
+  ]
+}
