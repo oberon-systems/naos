@@ -56,16 +56,21 @@ close and the next open.
 | `POST /v1/responses` | openai | the provider's answer; `gemini` providers have no such API and are not reached |
 | `GET /v1/models` | openai | the models of the openai providers, built from the policy |
 | `POST /v1/messages` | anthropic | the provider's answer |
+| `POST /v1beta/models/MODEL:generateContent`, `:streamGenerateContent?alt=sse`, `:countTokens` | gemini | the answer of a `gemini` provider in Google's own API, which Gemini CLI speaks |
 | anything else | - | 404 |
 
-The request's `model` picks exactly one provider, and that provider's `api`
-must match the path. Any other model gets 404 with `model_not_found`. A
+The request's `model`, or `MODEL` in the path of Google's API, picks exactly
+one provider, and that provider's `api` must match the path. Any other model
+gets 404 with `model_not_found`, or `NOT_FOUND` in Google's error format,
+which every path under `/v1beta/` gets. A
 request needs `Content-Length`; `Transfer-Encoding` or a missing length gets
 411, a body over 32 MiB gets 413, a head over 64 KiB gets 431, and
 `Expect: 100-continue` is answered. Once the head is read, a body whose
 estimate the input budget can no longer take, or a spent output budget, gets
 429 before the body is read. A query string such as `beta=true` is
 passed on when it is at most 256 characters of letters, digits and `_=&.-`.
+Google's API takes no query but `alt=sse`, which `:streamGenerateContent`
+needs: without it the stream is one JSON array the gateway could not meter.
 
 ## Allowed requests
 
@@ -86,6 +91,7 @@ too, so a new provider feature stays off until `model/shape.rs` allows it.
 | Messages between agents | an `agent_message` item holds what a message can and `encrypted_content`, which only the provider reads |
 | Images and files | bytes carried in the request: `base64`, `text` or a `data:` URL. Any other URL and any file id are refused, also inside a tool result or a document |
 | Stored items | `item_reference`, with or without its type, is refused |
+| Google's API | `contents`, `systemInstruction`, `tools`, `toolConfig`, `generationConfig` and `safetySettings`. A tool holds `functionDeclarations` only, so `googleSearch`, `urlContext`, `codeExecution` and the other tools Google runs are refused. A part is text, a thought, inline data, a function call or a function response, whose own parts hold inline data only; `fileData`, `cachedContent` and any field in snake case are refused |
 
 Tool schemas and the input of a tool call are data and are not checked. The
 gateway rebuilds the body from what it checked, so a repeated JSON key cannot
@@ -94,7 +100,8 @@ policy's `models`, and the gateway cannot tell it from another.
 
 `provider_tools` grants tools the provider runs: `web_search` and `web_fetch`
 for `anthropic`, `web_search` on `/v1/responses` for `openai`, none for
-`gemini`. Such a tool reaches the internet past the Run's network policy, so
+`gemini`, in either API. Gemini CLI's web search therefore fails at the
+gateway. Such a tool reaches the internet past the Run's network policy, so
 grant it only to a Run whose data may leave. Claude Code's web search needs
 the grant. `mcp_servers` cannot be granted: use the
 [MCP gate](08-mcp-gate.md).
@@ -125,7 +132,7 @@ like the others ([03](03-api-design.md#policies)):
 | Field | Rule |
 |---|---|
 | `name` | `^[a-z0-9][a-z0-9-]{0,31}$`, unique |
-| `api` | `openai`, `anthropic` or `gemini`; `gemini` is called in the openai format, with `/v1` dropped from the path, so its `url` is `https://generativelanguage.googleapis.com/v1beta/openai` |
+| `api` | `openai`, `anthropic` or `gemini`; `gemini` is called in the openai format, with `/v1` dropped from the path, so its `url` is `https://generativelanguage.googleapis.com/v1beta/openai`. Google's own API goes to the `url` without its trailing `/openai`, followed by `/models/MODEL:CALL` |
 | `url` | the rules of [08](08-mcp-gate.md#external-servers); the request path is appended to it |
 | `credential` | the name of a secret, required |
 | `models` | 1 to 64 exact names; one model belongs to one provider |
@@ -144,9 +151,10 @@ nothing else ([06](06-network-gate.md)).
   returns them.
 - The gateway forwards only `content-type`, `accept`, `anthropic-version`,
   `anthropic-beta` and `x-openai-internal-codex-responses-lite`, which Codex
-  sends with `additional_tools`, so every auth header the agent sent is
-  dropped. It sets
-  `Authorization: Bearer` for openai and gemini, and `x-api-key` for anthropic.
+  sends with `additional_tools`, and only the first two to Google's API, so
+  every auth header the agent sent is dropped. It sets
+  `Authorization: Bearer` for openai and for gemini in the openai format,
+  `x-goog-api-key` for Google's own API and `x-api-key` for anthropic.
 - A missing or expired credential refuses the call before anything leaves
   the host.
 - Every byte of an answer passes a redactor that replaces the key with
@@ -157,8 +165,11 @@ nothing else ([06](06-network-gate.md)).
 
 Usage comes from the provider's answer: `usage` of a JSON answer, the final
 chunk of an openai stream, `response.completed` of a responses stream and
-`message_start` and `message_delta` of an anthropic stream. Anthropic cache
-tokens count as input. The gateway sets `stream_options.include_usage` on
+`message_start` and `message_delta` of an anthropic stream, and
+`usageMetadata` of Google's answer and of each event of its stream. Anthropic
+cache tokens count as input. Google's input is `promptTokenCount`, which
+holds its cached tokens, and `toolUsePromptTokenCount`; its output is
+`candidatesTokenCount` and `thoughtsTokenCount`. The gateway sets `stream_options.include_usage` on
 every `/v1/chat/completions` stream, since without it the stream reports no
 usage; a responses stream always reports it.
 
@@ -168,7 +179,8 @@ its body size) and its output ceiling against the budget, under one lock with
 what calls in flight already hold, so parallel calls cannot pass the budget
 together. Every token limit field the API reads (`max_completion_tokens` and
 `max_tokens` on chat, `max_tokens` on messages, `max_output_tokens` on
-responses) is cut to the output left; a limit that is not an unsigned integer
+responses, `generationConfig.maxOutputTokens` in Google's API) is cut to the
+output left; a limit that is not an unsigned integer
 or one the API does not read is 400, and a call naming none holds 4096. A
 call the guest leaves before its usage is read books at least what it held,
 since the provider may bill it. A call can still overshoot by the input its
@@ -279,8 +291,12 @@ The tests in `packages/runner/src/libs/model/tests.rs` verify that:
 - `/v1/responses` reaches an openai provider and books its usage from the
   answer and from its event stream, and a gemini model on it is 404 without
   reaching a provider;
+- Google's API reaches only a gemini provider, with `x-goog-api-key` and
+  nothing else of the guest's headers, books `usageMetadata`, cuts
+  `maxOutputTokens`, and refuses other paths, calls, queries, Google's own
+  tools, file URIs and stored content; what Gemini CLI sends passes;
 - a stream the provider cuts ends with an `error` event the client can read,
-  in each dialect;
+  in each dialect, and a refused request is answered in its dialect's format;
 - over a connection, a request is answered and the connection ends,
   connections are served side by side, malformed requests are refused, and a
   client that leaves before or during the answer ends the call; a connection

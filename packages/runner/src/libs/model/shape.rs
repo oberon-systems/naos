@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{model_name, MESSAGES, RESPONSES};
+use super::{google_call, model_name, MESSAGES, RESPONSES};
 
 const MESSAGES_FIELDS: &[&str] = &[
     "cache_control",
@@ -94,6 +94,40 @@ const LIMIT_FIELDS: &[&str] = super::LIMITS;
 const MESSAGE_FIELDS: &[&str] = &["clear_at", "content", "output_config", "role"];
 const NAMESPACE_FIELDS: &[&str] = &["description", "name", "tools", "type"];
 const CHOICES: &[&str] = &["any", "auto", "custom", "function", "none", "tool"];
+const GOOGLE_FIELDS: &[&str] = &[
+    "contents",
+    "generationConfig",
+    "safetySettings",
+    "systemInstruction",
+    "toolConfig",
+    "tools",
+];
+const GENERATION_FIELDS: &[&str] = &[
+    "candidateCount",
+    "frequencyPenalty",
+    "logprobs",
+    "maxOutputTokens",
+    "mediaResolution",
+    "presencePenalty",
+    "responseJsonSchema",
+    "responseLogprobs",
+    "responseMimeType",
+    "responseSchema",
+    "seed",
+    "stopSequences",
+    "temperature",
+    "thinkingConfig",
+    "topK",
+    "topP",
+];
+const PART_FIELDS: &[&str] = &[
+    "functionCall",
+    "functionResponse",
+    "inlineData",
+    "text",
+    "thought",
+    "thoughtSignature",
+];
 
 /// A tool the provider runs itself, which a model policy can grant to one of its providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -122,6 +156,9 @@ type Checked = Result<(), String>;
 
 /// Refuses whatever is not known to stay between the guest and the model.
 pub fn check(path: &str, body: &Value, granted: &[ProviderTool]) -> Checked {
+    if google_call(path).is_some() {
+        return google(body);
+    }
     let fields = match path {
         MESSAGES => MESSAGES_FIELDS,
         RESPONSES => RESPONSES_FIELDS,
@@ -329,4 +366,50 @@ fn part(part: &Value) -> Checked {
         }
         other => Err(refused("content", other)),
     }
+}
+
+/// A request of Google's own API. Its tools other than function declarations, file URIs and
+/// cached content all make the provider act or read what the request does not carry.
+fn google(body: &Value) -> Checked {
+    only(body, &[GOOGLE_FIELDS])?;
+    each(body.get("tools"), "tools", |tool| {
+        let fields = tool.as_object().ok_or("a tool must be an object")?;
+        let other = fields
+            .iter()
+            .find(|(name, value)| *name != "functionDeclarations" && !value.is_null());
+        other.map_or(Ok(()), |(name, _)| Err(refused("tool", name)))
+    })?;
+    present(body.get("toolConfig"), |config| {
+        only(config, &[&["functionCallingConfig"]])
+    })?;
+    present(body.get("generationConfig"), |config| {
+        only(config, &[GENERATION_FIELDS])
+    })?;
+    each(body.get("safetySettings"), "safetySettings", |setting| {
+        only(setting, &[&["category", "threshold"]])
+    })?;
+    present(body.get("systemInstruction"), google_content)?;
+    each(body.get("contents"), "contents", google_content)
+}
+
+fn present(value: Option<&Value>, check: impl Fn(&Value) -> Checked) -> Checked {
+    value.filter(|value| !value.is_null()).map_or(Ok(()), check)
+}
+
+fn google_content(content: &Value) -> Checked {
+    only(content, &[&["parts", "role"]])?;
+    each(content.get("parts"), "parts", |part| {
+        only(part, &[PART_FIELDS])?;
+        present(part.get("inlineData"), inline_data)?;
+        present(part.get("functionResponse"), |response| {
+            each(response.get("parts"), "parts", |inner| {
+                only(inner, &[&["inlineData"]])?;
+                present(inner.get("inlineData"), inline_data)
+            })
+        })
+    })
+}
+
+fn inline_data(data: &Value) -> Checked {
+    only(data, &[&["data", "mimeType"]])
 }

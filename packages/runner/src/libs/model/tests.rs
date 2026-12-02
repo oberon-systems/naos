@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -1581,4 +1581,427 @@ async fn a_refused_feature_is_named_without_echoing_the_guest() {
     let (_, answer) = raw(&gate, odd).await;
     let answer: Value = serde_json::from_slice(&answer).expect("json");
     assert_eq!(answer["error"]["message"], "field invalid is not allowed");
+}
+
+const GOOGLE: &str = "/v1beta/models/alpha-mini";
+
+fn gemini_gate(address: SocketAddr, budget: (u64, u64)) -> ModelGate {
+    let mut document = document(address, budget, 60);
+    document["providers"][0]["api"] = json!("gemini");
+    document["providers"][0]["url"] = json!(format!(
+        "http://example.com:{}/v1beta/openai",
+        address.port()
+    ));
+    let gate = ModelGate::local(&document, vec![address.ip()]).expect("policy");
+    grant(&gate, u64::MAX);
+    gate
+}
+
+fn google(method: &str, query: Option<&str>, fields: Value) -> Request {
+    let base = json!({ "contents": [{ "role": "user", "parts": [{ "text": "hi" }] }] });
+    let mut request = request(&format!("{GOOGLE}:{method}"), with_fields(base, fields));
+    request.query = query.map(str::to_owned);
+    request
+        .headers
+        .push(("x-goog-api-key".into(), "placeholder".into()));
+    request
+}
+
+fn google_answer(usage: Value) -> Value {
+    json!({
+        "candidates": [{ "content": { "role": "model", "parts": [{ "text": "alpha" }] } }],
+        "usageMetadata": usage,
+    })
+}
+
+#[tokio::test]
+async fn googles_own_api_reaches_a_gemini_provider_with_its_key_header() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/alpha-mini:generateContent"))
+        .and(header("x-goog-api-key", OPENAI_KEY))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(google_answer(json!({
+                "promptTokenCount": 5, "toolUsePromptTokenCount": 1, "cachedContentTokenCount": 4,
+                "candidatesTokenCount": 2, "thoughtsTokenCount": 3, "totalTokenCount": 11,
+            }))),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let events = "data: {\"usageMetadata\":{\"promptTokenCount\":7,\"candidatesTokenCount\":1}}\r\n\r\n\
+                  data: {\"usageMetadata\":{\"promptTokenCount\":7,\"candidatesTokenCount\":4}}\r\n\r\n";
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/alpha-mini:streamGenerateContent"))
+        .and(query_param("alt", "sse"))
+        .and(header("x-goog-api-key", OPENAI_KEY))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(events, "text/event-stream"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/alpha-mini:countTokens"))
+        .and(header("x-goog-api-key", OPENAI_KEY))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "totalTokens": 3 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let gate = gemini_gate(*server.address(), (1_000, 1_000));
+
+    assert_eq!(
+        answer(&gate, google("generateContent", None, json!({})))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        gate.spent(),
+        Usage {
+            input: 6,
+            output: 5
+        }
+    );
+    let (status, body) = raw(
+        &gate,
+        google("streamGenerateContent", Some("alt=sse"), json!({})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(String::from_utf8_lossy(&body).contains("\"candidatesTokenCount\":4"));
+    assert_eq!(
+        gate.spent(),
+        Usage {
+            input: 13,
+            output: 9
+        }
+    );
+    assert_eq!(
+        answer(&gate, google("countTokens", None, json!({})))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        gate.spent(),
+        Usage {
+            input: 13,
+            output: 9
+        }
+    );
+
+    for sent in server.received_requests().await.expect("requests") {
+        let names: Vec<_> = sent.headers.keys().map(|name| name.as_str()).collect();
+        for dropped in ["authorization", "x-api-key", "cookie", "anthropic-version"] {
+            assert!(!names.contains(&dropped), "{dropped} in {names:?}");
+        }
+        assert_eq!(sent.headers.get_all("x-goog-api-key").iter().count(), 1);
+    }
+    // The openai format of the same provider is unchanged.
+    Mock::given(path("/v1beta/openai/chat/completions"))
+        .and(header(
+            "authorization",
+            format!("Bearer {OPENAI_KEY}").as_str(),
+        ))
+        .respond_with(openai_answer(1, 1))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert_eq!(answer(&gate, chat("alpha-mini")).await.0, 200);
+}
+
+#[tokio::test]
+async fn googles_api_serves_only_gemini_models_and_known_calls() {
+    let server = MockServer::start().await;
+    let gate = gemini_gate(*server.address(), (1_000, 1_000));
+    let other = gate_for(&server, (1_000, 1_000), 60);
+    let call = |path: &str, query: Option<&str>| {
+        let mut request = google("generateContent", query, json!({}));
+        request.path = path.into();
+        request
+    };
+    let cases = [
+        (
+            &other,
+            call(&format!("{GOOGLE}:generateContent"), None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1beta/models/beta-large:generateContent", None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1beta/models/gamma:generateContent", None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1/models/alpha-mini:generateContent", None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1alpha/models/alpha-mini:generateContent", None),
+            404,
+        ),
+        (&gate, call(&format!("{GOOGLE}:embedContent"), None), 404),
+        (&gate, call(&format!("{GOOGLE}:predict"), None), 404),
+        (&gate, call(GOOGLE, None), 404),
+        (
+            &gate,
+            call("/v1beta/models/alpha-mini:generateContent/x", None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1beta/models/x/alpha-mini:generateContent", None),
+            404,
+        ),
+        (
+            &gate,
+            call("/v1beta/tunedModels/alpha-mini:generateContent", None),
+            404,
+        ),
+        (&gate, call("/v1beta/cachedContents", None), 404),
+        (
+            &gate,
+            call(&format!("{GOOGLE}:generateContent"), Some("key=beta")),
+            400,
+        ),
+        (
+            &gate,
+            call(&format!("{GOOGLE}:generateContent"), Some("alt=sse")),
+            400,
+        ),
+        (
+            &gate,
+            call(&format!("{GOOGLE}:streamGenerateContent"), None),
+            400,
+        ),
+        (
+            &gate,
+            call(&format!("{GOOGLE}:streamGenerateContent"), Some("alt=json")),
+            400,
+        ),
+        (
+            &gate,
+            call(
+                &format!("{GOOGLE}:streamGenerateContent"),
+                Some("alt=sse&key=beta"),
+            ),
+            400,
+        ),
+        (
+            &gate,
+            call(&format!("{GOOGLE}:countTokens"), Some("alt=sse")),
+            400,
+        ),
+    ];
+    for (gate, request, expected) in cases {
+        let path = format!("{}?{:?}", request.path, request.query);
+        let google = path.starts_with("/v1beta/");
+        let (status, body) = answer(gate, request).await;
+        assert_eq!(status, expected, "{path}: {body}");
+        if google {
+            assert_eq!(body["error"]["code"], expected, "{path}: {body}");
+            assert!(body["error"]["status"].is_string(), "{path}: {body}");
+        }
+    }
+    let mut listing = google("generateContent", None, json!({}));
+    listing.method = "GET".into();
+    assert_eq!(answer(&gate, listing).await.0, 404);
+    assert!(server
+        .received_requests()
+        .await
+        .expect("requests")
+        .is_empty());
+    assert_eq!(gate.spent(), Usage::default());
+}
+
+#[tokio::test]
+async fn a_google_request_cannot_make_the_provider_act_for_the_guest() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(google_answer(json!({}))))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let gate = gemini_gate(*server.address(), (1_000, 1_000));
+    let link =
+        json!({ "fileData": { "mimeType": "text/html", "fileUri": "https://example.com/" } });
+    let said = |part: Value| json!({ "contents": [{ "role": "user", "parts": [part] }] });
+    let declared = json!({ "functionDeclarations": [{ "name": "alpha" }] });
+    let cases = [
+        json!({ "tools": [{ "googleSearch": {} }] }),
+        json!({ "tools": [{ "googleSearchRetrieval": {} }] }),
+        json!({ "tools": [{ "codeExecution": {} }] }),
+        json!({ "tools": [{ "urlContext": {} }] }),
+        json!({ "tools": [{ "computerUse": { "environment": "ENVIRONMENT_BROWSER" } }] }),
+        json!({ "tools": [{ "fileSearch": { "fileSearchStoreNames": ["a"] } }] }),
+        json!({ "tools": [{ "googleMaps": {} }] }),
+        json!({ "tools": [{ "mcpServers": [{ "name": "a" }] }] }),
+        json!({ "tools": [{ "functionDeclarations": [], "googleSearch": {} }] }),
+        json!({ "tools": [declared, { "urlContext": {} }] }),
+        json!({ "tools": { "functionDeclarations": [] } }),
+        json!({ "tools": ["googleSearch"] }),
+        json!({ "toolConfig": { "retrievalConfig": { "latLng": {} } } }),
+        json!({ "safetySettings": [{ "category": "a", "threshold": "b", "tools": [] }] }),
+        json!({ "cachedContent": "cachedContents/alpha" }),
+        json!({ "model": "models/beta-large" }),
+        json!({ "system_instruction": { "parts": [{ "text": "a" }] } }),
+        json!({ "generation_config": {} }),
+        json!({ "max_tokens": 16 }),
+        json!({ "not_known_yet": true }),
+        json!({ "generationConfig": { "speechConfig": {} } }),
+        json!({ "generationConfig": { "maxOutputTokens": 1.5 } }),
+        json!({ "contents": { "role": "user" } }),
+        json!({ "contents": [{ "role": "user", "parts": { "text": "a" } }] }),
+        json!({ "contents": [{ "role": "user", "parts": [], "tools": [] }] }),
+        said(link.clone()),
+        said(json!({ "text": "a", "fileData": link["fileData"] })),
+        said(json!({ "executableCode": { "language": "PYTHON", "code": "1" } })),
+        said(json!({ "codeExecutionResult": { "outcome": "OUTCOME_OK" } })),
+        said(json!({ "inlineData": { "mimeType": "image/png", "data": "AAAA", "fileUri": "x" } })),
+        said(json!({ "functionResponse": { "name": "a", "response": {}, "parts": [link] } })),
+        said(json!({ "not_known_yet": {} })),
+        said(json!("text")),
+        json!({ "systemInstruction": { "parts": [link] } }),
+        json!({ "systemInstruction": { "parts": [{ "text": "a" }], "tools": [] } }),
+    ];
+    for fields in cases {
+        let body = fields.to_string();
+        let (status, answer) = answer(&gate, google("generateContent", None, fields)).await;
+        assert_eq!(status, 400, "{body} was answered with {answer}");
+        assert_eq!(answer["error"]["status"], "INVALID_ARGUMENT", "{answer}");
+    }
+    let (status, _) = answer(
+        &gate,
+        google("countTokens", None, json!({ "generateContentRequest": {} })),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert_eq!(gate.spent(), Usage::default());
+}
+
+#[tokio::test]
+async fn what_gemini_cli_sends_reaches_the_provider() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(google_answer(json!({}))))
+        .mount(&server)
+        .await;
+    let gate = gemini_gate(*server.address(), (1_000_000, 1_000_000));
+    let schema = json!({ "type": "object", "properties": { "fileData": { "type": "string" } } });
+    let turns = json!({
+        "systemInstruction": { "role": "user", "parts": [{ "text": "a" }] },
+        "tools": [{ "functionDeclarations": [
+            { "name": "list_directory", "description": "a", "parametersJsonSchema": schema },
+            { "name": "mcp_naos_secrets_list", "parameters": { "type": "OBJECT" } },
+        ] }],
+        "toolConfig": { "functionCallingConfig": { "mode": "AUTO" } },
+        "safetySettings": [{ "category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE" }],
+        "generationConfig": {
+            "temperature": 1, "topP": 0.95, "topK": 64, "candidateCount": 1, "seed": 1,
+            "stopSequences": ["a"], "presencePenalty": 0, "frequencyPenalty": 0,
+            "responseMimeType": "application/json", "responseJsonSchema": schema,
+            "responseSchema": { "type": "OBJECT" }, "mediaResolution": "MEDIA_RESOLUTION_LOW",
+            "thinkingConfig": { "includeThoughts": true, "thinkingLevel": "HIGH" },
+        },
+        "contents": [
+            { "role": "user", "parts": [{ "text": "a" }, { "text": "b" }] },
+            { "role": "user", "parts": [{ "inlineData": { "mimeType": "image/png", "data": "AAAA" } }] },
+            { "role": "model", "parts": [
+                { "text": "c", "thought": true },
+                { "functionCall": { "name": "list_directory", "args": {
+                    "fileData": { "fileUri": "https://example.com/" } } },
+                  "thoughtSignature": "AAAA" },
+            ] },
+            { "role": "user", "parts": [{ "functionResponse": {
+                "id": "a", "name": "list_directory",
+                "response": { "output": "a", "fileData": { "fileUri": "https://example.com/" } },
+                "parts": [{ "inlineData": { "mimeType": "image/png", "data": "AAAA" } }],
+            } }] },
+        ],
+    });
+    for request in [
+        google("streamGenerateContent", Some("alt=sse"), turns.clone()),
+        google("generateContent", None, turns),
+        google("countTokens", None, json!({})),
+    ] {
+        let body = String::from_utf8_lossy(&request.body).into_owned();
+        let (status, answer) = answer(&gate, request).await;
+        assert_eq!(status, 200, "{body} was answered with {answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_google_output_limit_is_cut_to_what_the_budget_has_left() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(google_answer(json!({}))))
+        .mount(&server)
+        .await;
+    let gate = gemini_gate(*server.address(), (1_000, 100));
+
+    let fields = json!({ "generationConfig": { "maxOutputTokens": 5_000, "temperature": 1 } });
+    assert_eq!(
+        answer(&gate, google("generateContent", None, fields))
+            .await
+            .0,
+        200
+    );
+    let fields = json!({ "generationConfig": { "maxOutputTokens": "5" } });
+    assert_eq!(
+        answer(&gate, google("generateContent", None, fields))
+            .await
+            .0,
+        400
+    );
+
+    let sent: Value =
+        serde_json::from_slice(&server.received_requests().await.expect("requests")[0].body)
+            .expect("json");
+    assert_eq!(
+        sent["generationConfig"],
+        json!({ "maxOutputTokens": 100, "temperature": 1 })
+    );
+}
+
+#[tokio::test]
+async fn a_cut_google_stream_ends_with_an_error_event() {
+    let event = "data: {\"candidates\":[]}\r\n\r\n";
+    let address = cutting_provider(event).await;
+    let gate = gemini_gate(address, (1_000, 1_000));
+
+    connect(&gate, |mut guest| async move {
+        let line = format!("POST {GOOGLE}:streamGenerateContent?alt=sse HTTP/1.1");
+        let body = json!({ "contents": [] }).to_string();
+        guest.write_all(&wire(&line, &body)).await.expect("request");
+        let (status, answer) = read_answer(&mut guest).await;
+        assert_eq!(status, 200);
+        assert!(answer.starts_with(event), "{answer}");
+        let (_, last) = answer.trim_end().rsplit_once("\n\n").expect("events");
+        let error: Value =
+            serde_json::from_str(last.strip_prefix("data: ").expect(last)).expect(last);
+        assert_eq!(error["error"]["message"], "provider answer failed");
+        assert_eq!(error["error"]["status"], "UNAVAILABLE");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_malformed_google_request_is_refused_in_googles_format() {
+    let server = MockServer::start().await;
+    let gate = gemini_gate(*server.address(), (1_000, 1_000));
+    connect(&gate, |mut guest| async move {
+        let head = format!("POST {GOOGLE}:generateContent HTTP/1.1\r\n\r\n");
+        guest.write_all(head.as_bytes()).await.expect("request");
+        let (status, answer) = read_answer(&mut guest).await;
+        assert_eq!(status, 411);
+        let error: Value = serde_json::from_str(&answer).expect("json");
+        assert_eq!(error["error"]["code"], 411);
+        assert_eq!(error["error"]["status"], "INVALID_ARGUMENT");
+    })
+    .await;
 }

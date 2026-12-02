@@ -36,11 +36,16 @@ const FORWARDED: &[&str] = &[
     // Codex sets it when it sends its tools as additional_tools.
     "x-openai-internal-codex-responses-lite",
 ];
+const GOOGLE_FORWARDED: &[&str] = &["content-type", "accept"];
 const RETURNED: &[&str] = &["content-type", "request-id", "x-request-id"];
 const CHAT: &str = "/v1/chat/completions";
 const MODELS: &str = "/v1/models";
 const MESSAGES: &str = "/v1/messages";
 const RESPONSES: &str = "/v1/responses";
+const GOOGLE: &str = "/v1beta/";
+const GOOGLE_MODELS: &str = "/v1beta/models/";
+const GOOGLE_CALLS: &[&str] = &["countTokens", "generateContent", "streamGenerateContent"];
+const STREAM_CALL: &str = "streamGenerateContent";
 
 const IMPLICIT_RESERVE: u64 = 4096;
 const MAX_CONNECTIONS: usize = 8;
@@ -70,6 +75,23 @@ impl Dialect {
             Dialect::Gemini => path.strip_prefix("/v1").unwrap_or(path),
             _ => path,
         }
+    }
+}
+
+/// A call of Google's own API, `/v1beta/models/MODEL:CALL`: its model and its call.
+fn google_call(path: &str) -> Option<(&str, &str)> {
+    let (model, call) = path.strip_prefix(GOOGLE_MODELS)?.rsplit_once(':')?;
+    GOOGLE_CALLS.contains(&call).then_some((model, call))
+}
+
+/// The dialect a client of `path` reads its errors in.
+fn dialect_of(path: &str) -> Dialect {
+    if path == MESSAGES {
+        Dialect::Anthropic
+    } else if path.starts_with(GOOGLE) {
+        Dialect::Gemini
+    } else {
+        Dialect::Openai
     }
 }
 
@@ -111,6 +133,11 @@ struct Provider {
 }
 
 impl Provider {
+    /// Google serves its own API above the openai one: `.../v1beta/openai` gives `.../v1beta`.
+    fn google_base(&self) -> &str {
+        self.url.strip_suffix("/openai").unwrap_or(&self.url)
+    }
+
     fn spend(&self) -> bool {
         let mut window = self.window.lock().expect("window");
         let now = Instant::now();
@@ -450,14 +477,11 @@ impl ModelGate {
     /// Routes one request; a refusal is answered here and audited, a forwarded call is audited by `finish`.
     pub async fn handle(&self, request: Request) -> Reply {
         let started = Instant::now();
-        let dialect = if request.path == MESSAGES {
-            Dialect::Anthropic
-        } else {
-            Dialect::Openai
-        };
+        let dialect = dialect_of(&request.path);
         let listing = request.method == "GET" && request.path == MODELS;
         let forwarded = request.method == "POST"
-            && matches!(request.path.as_str(), CHAT | MESSAGES | RESPONSES);
+            && (matches!(request.path.as_str(), CHAT | MESSAGES | RESPONSES)
+                || google_call(&request.path).is_some());
         match (listing, forwarded) {
             (true, _) => {
                 self.audit(GATEWAY, "none", Usage::default(), started, "allow", "none");
@@ -502,11 +526,7 @@ impl ModelGate {
 
     /// A malformed request never reaches `handle`; the framing layer answers it in the dialect of its path.
     pub fn refuse(&self, path: &str, status: u16, message: &str) -> Vec<u8> {
-        let dialect = if path == MESSAGES {
-            Dialect::Anthropic
-        } else {
-            Dialect::Openai
-        };
+        let dialect = dialect_of(path);
         audit::model_rejected(&self.run_id, message);
         error_body(dialect, status, message).into_bytes()
     }
@@ -580,11 +600,15 @@ impl ModelGate {
             .ok()
             .filter(Value::is_object)
             .ok_or_else(|| Refusal::invalid(400, "body must be a JSON object"))?;
-        let model = body
-            .get("model")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Refusal::invalid(400, "body has no model"))?
-            .to_owned();
+        let google = google_call(&request.path);
+        let model = match google {
+            Some((model, _)) => model,
+            None => body
+                .get("model")
+                .and_then(Value::as_str)
+                .ok_or_else(|| Refusal::invalid(400, "body has no model"))?,
+        }
+        .to_owned();
         let named = model_name(&model);
         let responses = request.path == RESPONSES;
         let policy = self.policy();
@@ -593,7 +617,7 @@ impl ModelGate {
             .providers
             .iter()
             .find(|provider| {
-                let api = if responses {
+                let api = if responses || google.is_some() {
                     provider.api
                 } else {
                     provider.api.wire()
@@ -614,11 +638,16 @@ impl ModelGate {
             provider: provider.name.clone(),
             model: model.clone(),
         };
-        if request
-            .query
-            .as_deref()
-            .is_some_and(|query| query.len() > MAX_QUERY || !query.bytes().all(query_byte))
-        {
+        let query = request.query.as_deref();
+        // A stream of Google's needs alt=sse: without it the answer is one JSON array.
+        let query_allowed = match google {
+            Some((_, STREAM_CALL)) => query == Some("alt=sse"),
+            Some(_) => query.is_none(),
+            None => {
+                query.is_none_or(|query| query.len() <= MAX_QUERY && query.bytes().all(query_byte))
+            }
+        };
+        if !query_allowed {
             return Err(refuse(400, "query is not allowed", "invalid"));
         }
         shape::check(&request.path, &body, &provider.provider_tools)
@@ -652,9 +681,13 @@ impl ModelGate {
         }
         let forwarded = body.to_string().into_bytes();
         let mut headers = HeaderMap::new();
+        let forwarded_headers = match dialect {
+            Dialect::Gemini => GOOGLE_FORWARDED,
+            _ => FORWARDED,
+        };
         for (name, value) in &request.headers {
             let name = name.to_ascii_lowercase();
-            if !FORWARDED.contains(&name.as_str()) {
+            if !forwarded_headers.contains(&name.as_str()) {
                 continue;
             }
             if let (Ok(name), Ok(value)) = (
@@ -669,18 +702,22 @@ impl ModelGate {
             .or_insert(HeaderValue::from_static("application/json"));
         let (key, value) = match dialect {
             Dialect::Anthropic => (HeaderName::from_static("x-api-key"), secret.clone()),
-            _ => (AUTHORIZATION, format!("Bearer {secret}")),
+            Dialect::Gemini => (HeaderName::from_static("x-goog-api-key"), secret.clone()),
+            Dialect::Openai => (AUTHORIZATION, format!("Bearer {secret}")),
         };
         let mut value = HeaderValue::from_str(&value)
             .map_err(|_| refuse(502, "credential is malformed", "credential"))?;
         value.set_sensitive(true);
         headers.insert(key, value);
 
-        let mut url = format!(
-            "{}{}",
-            provider.url,
-            provider.api.upstream_path(&request.path)
-        );
+        let mut url = match google {
+            Some((model, call)) => format!("{}/models/{model}:{call}", provider.google_base()),
+            None => format!(
+                "{}{}",
+                provider.url,
+                provider.api.upstream_path(&request.path)
+            ),
+        };
         if let Some(query) = &request.query {
             url = format!("{url}?{query}");
         }
@@ -761,20 +798,27 @@ impl ModelGate {
             RESPONSES => &["max_output_tokens"],
             _ => &["max_completion_tokens", "max_tokens"],
         };
+        let tokens = |value: &Value| {
+            value
+                .as_u64()
+                .ok_or((400, "token limit must be an unsigned integer", "invalid"))
+        };
         let mut wanted = Vec::new();
-        for name in LIMITS {
-            let Some(value) = body.get(*name) else {
-                continue;
-            };
-            if !read.contains(name) {
-                return Err((400, "token limit field not used by this API", "invalid"));
+        if google_call(path).is_some() {
+            let pointer = "/generationConfig/maxOutputTokens";
+            if let Some(value) = body.pointer(pointer).filter(|value| !value.is_null()) {
+                wanted.push((pointer.to_owned(), tokens(value)?));
             }
-            let tokens = value.as_u64().ok_or((
-                400,
-                "token limit must be an unsigned integer",
-                "invalid",
-            ))?;
-            wanted.push((*name, tokens));
+        } else {
+            for name in LIMITS {
+                let Some(value) = body.get(*name) else {
+                    continue;
+                };
+                if !read.contains(name) {
+                    return Err((400, "token limit field not used by this API", "invalid"));
+                }
+                wanted.push((format!("/{name}"), tokens(value)?));
+            }
         }
         let mut ledger = self.ledger.lock().expect("ledger");
         let left =
@@ -785,9 +829,11 @@ impl ModelGate {
             return Err((429, BUDGET_SPENT, "budget"));
         }
         let mut ceiling = 0;
-        for (name, tokens) in &wanted {
+        for (pointer, tokens) in &wanted {
             let held = (*tokens).min(output_left);
-            body[*name] = json!(held);
+            if let Some(limit) = body.pointer_mut(pointer) {
+                *limit = json!(held);
+            }
             ceiling = ceiling.max(held);
         }
         if wanted.is_empty() {
@@ -933,7 +979,21 @@ pub fn error_body(dialect: Dialect, status: u16, message: &str) -> String {
         Dialect::Anthropic => {
             json!({ "type": "error", "error": { "type": kind, "message": message } }).to_string()
         }
-        _ => {
+        Dialect::Gemini => {
+            let status_name = match status {
+                401 => "UNAUTHENTICATED",
+                403 => "PERMISSION_DENIED",
+                404 => "NOT_FOUND",
+                408 | 504 => "DEADLINE_EXCEEDED",
+                429 => "RESOURCE_EXHAUSTED",
+                400..=499 => "INVALID_ARGUMENT",
+                502 | 503 => "UNAVAILABLE",
+                _ => "INTERNAL",
+            };
+            json!({ "error": { "code": status, "message": message, "status": status_name } })
+                .to_string()
+        }
+        Dialect::Openai => {
             let code = if status == 404 {
                 json!("model_not_found")
             } else {
@@ -1074,8 +1134,15 @@ impl Meter {
 }
 
 // Usage sits on the answer, on Anthropic's message_start message or on a Responses event's
-// response; Anthropic's cache tokens are input too.
+// response; Anthropic's cache tokens are input too. Google counts its cached tokens as prompt.
 fn usage_of(value: &Value) -> Option<Usage> {
+    if let Some(usage) = value.get("usageMetadata").filter(|usage| usage.is_object()) {
+        let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        return Some(Usage {
+            input: count("promptTokenCount") + count("toolUsePromptTokenCount"),
+            output: count("candidatesTokenCount") + count("thoughtsTokenCount"),
+        });
+    }
     let usage = value
         .get("usage")
         .or_else(|| value.pointer("/message/usage"))
