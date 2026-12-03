@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -100,6 +101,13 @@ def test_a_run_without_a_model_policy_has_no_model_card(client: TestClient) -> N
     body = client.get(f"/runs/{PENDING}", headers=HX).text
 
     assert "Last refusals" not in body and "model__split" not in body
+
+
+def test_a_short_panel_keeps_every_card_its_height() -> None:
+    css = (Path(__file__).parents[1] / "src/naos_web/static/naos.css").read_text()
+    body = re.search(r"\.run__body \{([^}]*)\}", css)
+
+    assert body and "grid-auto-rows: max-content;" in body.group(1)
 
 
 def test_the_runner_card_reads_where_the_runner_is(client: TestClient) -> None:

@@ -1200,6 +1200,8 @@ form {
 .run__body {
   display: grid;
   grid-template-columns: minmax(0, 656fr) minmax(0, 400fr);
+  /* A card clips its overflow, so an auto row would shrink under it in a short panel. */
+  grid-auto-rows: max-content;
   align-items: start;
   gap: 16px;
   padding: 20px 24px 24px;
