@@ -1,0 +1,198 @@
+{
+  "id": "f625cc22-592d-80fe-8009-0a9810869328",
+  "name": "note",
+  "type": "text",
+  "x": 11000,
+  "y": 1533,
+  "width": 488,
+  "height": 47,
+  "rotation": 0,
+  "selrect": {
+    "x": 11000,
+    "y": 1533,
+    "width": 488,
+    "height": 47,
+    "x1": 11000,
+    "y1": 1533,
+    "x2": 11488,
+    "y2": 1580
+  },
+  "points": [
+    {
+      "x": 11000,
+      "y": 1533
+    },
+    {
+      "x": 11488,
+      "y": 1533
+    },
+    {
+      "x": 11488,
+      "y": 1580
+    },
+    {
+      "x": 11000,
+      "y": 1580
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "f625cc22-592d-80fe-8009-0a9810869326",
+  "frameId": "f625cc22-592d-80fe-8009-0a9810869326",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "A key appears by the name of its secret only; its value never leaves the API. One model belongs to one provider. A subscription provider serves Runs on the claude harness only, and their mcp policy must grant its mounted token."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fill",
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 11000,
+      "y": 1546.6000002026558,
+      "width": 481.25,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 481.25,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "A key appears by the name of its secret only; its value never leaves the API. One model belongs to one "
+    },
+    {
+      "x": 11000,
+      "y": 1562,
+      "width": 469.26251220703125,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 469.26251220703125,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "provider. A subscription provider serves Runs on the claude harness only, and their mcp policy must "
+    },
+    {
+      "x": 11000,
+      "y": 1577.400001525879,
+      "width": 114.7750015258789,
+      "height": 12.80000114440918,
+      "x1": 0,
+      "y1": 31.600000381469727,
+      "x2": 114.7750015258789,
+      "y2": 44.400001525878906,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "grant its mounted token."
+    }
+  ]
+}

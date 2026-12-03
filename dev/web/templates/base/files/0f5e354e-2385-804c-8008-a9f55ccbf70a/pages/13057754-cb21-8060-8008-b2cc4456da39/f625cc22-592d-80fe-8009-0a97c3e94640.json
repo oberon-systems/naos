@@ -1,0 +1,147 @@
+{
+  "id": "f625cc22-592d-80fe-8009-0a97c3e94640",
+  "name": "Text",
+  "type": "text",
+  "x": 10248,
+  "y": 1707.5000000000002,
+  "width": 87,
+  "height": 17,
+  "rotation": 0,
+  "selrect": {
+    "x": 10248,
+    "y": 1707.5000000000002,
+    "width": 87,
+    "height": 17,
+    "x1": 10248,
+    "y1": 1707.5000000000002,
+    "x2": 10335,
+    "y2": 1724.5000000000002
+  },
+  "points": [
+    {
+      "x": 10248,
+      "y": 1707.5000000000002
+    },
+    {
+      "x": 10335,
+      "y": 1707.5000000000002
+    },
+    {
+      "x": 10335,
+      "y": 1724.5000000000002
+    },
+    {
+      "x": 10248,
+      "y": 1724.5000000000002
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "f625cc22-592d-80fe-8009-0a97c3e9463d",
+  "frameId": "f625cc22-592d-80fe-8009-0a97c3e9463d",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-jetbrains-mono",
+                "fontSize": "12",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#101828",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "JetBrains Mono",
+                "text": "subscription"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-jetbrains-mono",
+            "fontSize": "12",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#101828",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "JetBrains Mono"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 10248,
+      "y": 1723.5000000000002,
+      "width": 86.4124984741211,
+      "height": 16,
+      "x1": 0,
+      "y1": 0,
+      "x2": 86.4124984741211,
+      "y2": 16,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#101828",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"JetBrains Mono\"",
+      "text": "subscription"
+    }
+  ]
+}

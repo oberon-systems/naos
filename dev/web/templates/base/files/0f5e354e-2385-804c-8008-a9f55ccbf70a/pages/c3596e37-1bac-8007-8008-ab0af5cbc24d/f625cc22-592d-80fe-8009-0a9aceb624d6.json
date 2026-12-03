@@ -1,0 +1,122 @@
+{
+  "id": "f625cc22-592d-80fe-8009-0a9aceb624d6",
+  "name": "Card Agents",
+  "type": "frame",
+  "x": 1584,
+  "y": 962,
+  "width": 892,
+  "height": 430,
+  "rotation": 0,
+  "selrect": {
+    "x": 1584,
+    "y": 962,
+    "width": 892,
+    "height": 430,
+    "x1": 1584,
+    "y1": 962,
+    "x2": 2476,
+    "y2": 1392
+  },
+  "points": [
+    {
+      "x": 1584,
+      "y": 962
+    },
+    {
+      "x": 2476,
+      "y": 962
+    },
+    {
+      "x": 2476,
+      "y": 1392
+    },
+    {
+      "x": 1584,
+      "y": 1392
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "f625cc22-592d-80fe-8009-0a9aceb624d1",
+  "frameId": "f625cc22-592d-80fe-8009-0a9aceb624d1",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 10,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": -1,
+    "columnGap": 0
+  },
+  "pageId": "c3596e37-1bac-8007-8008-ab0af5cbc24d",
+  "layoutItemVSizing": "auto",
+  "r3": 10,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 10,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 10,
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "f625cc22-592d-80fe-8009-0a9acff6dd73",
+    "f625cc22-592d-80fe-8009-0a9acff37c40",
+    "f625cc22-592d-80fe-8009-0a9acfdac21a",
+    "f625cc22-592d-80fe-8009-0a9acfd77eb4",
+    "f625cc22-592d-80fe-8009-0a9acfae4cf8",
+    "f625cc22-592d-80fe-8009-0a9acfa9f52c",
+    "f625cc22-592d-80fe-8009-0a9acf90da86",
+    "f625cc22-592d-80fe-8009-0a9acf8d8b82",
+    "f625cc22-592d-80fe-8009-0a9acf75f568",
+    "f625cc22-592d-80fe-8009-0a9acf72a429",
+    "f625cc22-592d-80fe-8009-0a9acf59bfa6",
+    "f625cc22-592d-80fe-8009-0a9acf561463",
+    "f625cc22-592d-80fe-8009-0a9acf3cb7a8",
+    "f625cc22-592d-80fe-8009-0a9aceb624e0",
+    "f625cc22-592d-80fe-8009-0a9aceb624e1",
+    "f625cc22-592d-80fe-8009-0a9aceb624e2"
+  ]
+}

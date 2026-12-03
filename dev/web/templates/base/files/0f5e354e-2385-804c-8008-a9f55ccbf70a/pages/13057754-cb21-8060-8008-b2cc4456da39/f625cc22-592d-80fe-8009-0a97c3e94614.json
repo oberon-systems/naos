@@ -1,0 +1,116 @@
+{
+  "id": "f625cc22-592d-80fe-8009-0a97c3e94614",
+  "name": "Body",
+  "type": "frame",
+  "x": 10200,
+  "y": 1202,
+  "width": 640,
+  "height": 1143.0000000000005,
+  "rotation": 0,
+  "selrect": {
+    "x": 10200,
+    "y": 1202,
+    "width": 640,
+    "height": 1143.0000000000005,
+    "x1": 10200,
+    "y1": 1202,
+    "x2": 10840,
+    "y2": 2345.0000000000005
+  },
+  "points": [
+    {
+      "x": 10200,
+      "y": 1202
+    },
+    {
+      "x": 10840,
+      "y": 1202
+    },
+    {
+      "x": 10840,
+      "y": 2345.0000000000005
+    },
+    {
+      "x": 10200,
+      "y": 2345.0000000000005
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "f625cc22-592d-80fe-8009-0a97c3e94613",
+  "frameId": "f625cc22-592d-80fe-8009-0a97c3e94613",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 20,
+    "p2": 24,
+    "p3": 24,
+    "p4": 24
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "showContent": false,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 16,
+    "columnGap": 16
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "shadow": [],
+  "r4": 0,
+  "layoutItemMargin": {
+    "m1": 0,
+    "m2": 0,
+    "m3": 0,
+    "m4": 0
+  },
+  "fills": [],
+  "layoutItemZIndex": 0,
+  "shapes": [
+    "f625cc22-592d-80fe-8009-0a97c3e94617",
+    "f625cc22-592d-80fe-8009-0a97c3e94618",
+    "f625cc22-592d-80fe-8009-0a97c54d3de8",
+    "f625cc22-592d-80fe-8009-0a97c5149d27",
+    "f625cc22-592d-80fe-8009-0a97c4cae750",
+    "f625cc22-592d-80fe-8009-0a97c481fe86",
+    "f625cc22-592d-80fe-8009-0a97c43b91ce",
+    "f625cc22-592d-80fe-8009-0a97c430e219",
+    "f625cc22-592d-80fe-8009-0a97c3e94619",
+    "f625cc22-592d-80fe-8009-0a97c3e9461a",
+    "f625cc22-592d-80fe-8009-0a97c3e9461b",
+    "f625cc22-592d-80fe-8009-0a97c3e9461c",
+    "f625cc22-592d-80fe-8009-0a97c3e9461d"
+  ]
+}

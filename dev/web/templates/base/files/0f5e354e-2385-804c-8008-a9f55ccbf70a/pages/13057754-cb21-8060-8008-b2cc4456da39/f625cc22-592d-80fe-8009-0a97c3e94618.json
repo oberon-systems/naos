@@ -1,0 +1,147 @@
+{
+  "id": "f625cc22-592d-80fe-8009-0a97c3e94618",
+  "name": "hint",
+  "type": "text",
+  "x": 10224,
+  "y": 2254.000000000001,
+  "width": 548,
+  "height": 16,
+  "rotation": 0,
+  "selrect": {
+    "x": 10224,
+    "y": 2254.000000000001,
+    "width": 548,
+    "height": 16,
+    "x1": 10224,
+    "y1": 2254.000000000001,
+    "x2": 10772,
+    "y2": 2270.000000000001
+  },
+  "points": [
+    {
+      "x": 10224,
+      "y": 2254.000000000001
+    },
+    {
+      "x": 10772,
+      "y": 2254.000000000001
+    },
+    {
+      "x": 10772,
+      "y": 2270.000000000001
+    },
+    {
+      "x": 10224,
+      "y": 2270.000000000001
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "f625cc22-592d-80fe-8009-0a97c3e94614",
+  "frameId": "f625cc22-592d-80fe-8009-0a97c3e94614",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "Credential is the name of a secret, never its value. A model belongs to one provider. The budget is for one whole Run."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 10224,
+      "y": 2267.6000002026567,
+      "width": 547.4375,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 547.4375,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Credential is the name of a secret, never its value. A model belongs to one provider. The budget is for one whole Run."
+    }
+  ]
+}
