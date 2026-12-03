@@ -3830,6 +3830,33 @@ form {
   margin-left: auto;
 }
 
+.mcp__danger {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--red-dot);
+  border-radius: 6px;
+  background: var(--red-bg);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--red-text);
+  text-align: left;
+}
+
+.run__facts .mcp__danger--fact {
+  grid-column: 1 / -1;
+  margin: 2px 0 6px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--red-text);
+  text-align: left;
+}
+
+.profile__tag--danger {
+  background: var(--red-bg);
+  color: var(--red-text);
+}
+
 .mcp__warning--card {
   margin: 0 16px 14px;
 }

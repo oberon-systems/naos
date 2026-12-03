@@ -1,11 +1,13 @@
+import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 from naos_web import format
 from naos_web.client import Row
 from naos_web.new_run import FormError, short
-from naos_web.pages import STATUS_TONE, Summary, TileValue, Tone
+from naos_web.pages import PLAIN_NOTE, STATUS_TONE, Summary, TileValue, Tone
 from naos_web.policies import granted
 from naos_web.rows import Fact
 
@@ -124,6 +126,25 @@ class PolicyRef:
     label: str
     note: str = ""
     line: str = ""
+
+
+def plain(url: str) -> bool:
+    return url.startswith("http://")
+
+
+# The API takes plain http to a literal IP only; loopback never leaves the runner's host.
+def plain_note(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+        address = ipaddress.ip_address(parts.hostname or "")
+        port = parts.port or 80
+    except ValueError:
+        return ""
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    if parts.scheme != "http" or (mapped or address).is_loopback:
+        return ""
+    host = f"[{address}]" if address.version == 6 else str(address)
+    return PLAIN_NOTE.format(address=f"{host}:{port}")
 
 
 @dataclass(frozen=True)
@@ -248,6 +269,8 @@ class ServerDetail:
     runs: list[RunRef]
     calls: list[Fact]
     failure: LastFailure | None
+    plain: bool = False
+    plain_note: str = ""
 
 
 def _rule_line(rule: Row) -> str:
@@ -356,6 +379,8 @@ def server_detail(
             Fact("Last call", _last_call(calls)),
         ],
         failure=LastFailure(failure["id"], failure["category"]) if failure else None,
+        plain=plain(server.get("url") or ""),
+        plain_note=plain_note(server.get("url") or ""),
     )
 
 

@@ -43,10 +43,14 @@
                                    name="url"
                                    value="{{ form.url }}"
                                    placeholder="https://mcp.example.com/mcp"
+                                   hx-post="/mcp/_plain"
+                                   hx-trigger="change"
+                                   hx-target="#plain-http"
+                                   hx-swap="outerHTML"
                                    required>
                         </span>
                         <span class="field__error">required</span>
-                        <span class="field__hint">https and a hostname · no userinfo, query or fragment</span>
+                        <span class="field__hint">https and a hostname, or http and an IP · no userinfo, query or fragment</span>
                     </label>
                 </div>
                 <label class="field">
@@ -103,6 +107,7 @@
                         <span class="table__secondary">through the one server naos, and only what a rule of the Run's mcp policy allows</span>
                     </p>
                 </div>
+                {% include "partials/mcp_plain.html" %}
                 <p class="mcp__warning">{{ credential_note }}</p>
             </div>
             {% if notice %}<p class="dialog__error">{{ notice }}</p>{% endif %}

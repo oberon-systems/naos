@@ -310,6 +310,8 @@ name, `localhost` included.
 - Outside loopback the credential and everything the agent sends travel
   unencrypted. `http_request`, the model gateway and image downloads keep
   their own rules: none of them reaches such an address.
+- The web UI tags such a server `plain http` and, off loopback, warns that
+  its credential and calls travel unencrypted ([10](10-web-ui.md)).
 
 The agent is untrusted, and a code graph server holds records other sessions
 act on. Allow only the read tools the agent needs, pin the project with an

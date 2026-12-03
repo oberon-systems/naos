@@ -372,6 +372,11 @@ POLICY_FORM_HINTS = {
     "model": "Credential is the name of a secret, never its value. A model belongs to one "
     "provider. The budget is for one whole Run.",
 }
+PLAIN_NOTE = (
+    "The credential and every call travel unencrypted. {address} is off loopback: the runner "
+    "reaches it only while NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS lists it, and refuses the "
+    "call otherwise."
+)
 ACCESS_HINT = (
     "api key or subscription. A subscription signs Claude Code in with its own token: only "
     "api.anthropic.com, one provider per policy."

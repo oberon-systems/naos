@@ -2297,7 +2297,17 @@ async def _server_form(
         credentials=mcp_servers.credentials(secrets, form.credential, now),
         form_note=EDIT_NOTE if editing else REGISTER_NOTE,
         credential_note=CREDENTIAL_NOTE,
+        plain_warning=mcp_servers.plain_note(form.url),
         notice=notice,
+    )
+
+
+@router.post("/mcp/_plain", response_class=HTMLResponse)
+async def plain_warning(request: Request) -> HTMLResponse:
+    url = (await _form(request)).get("url", "")
+    templates: Jinja2Templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request, "partials/mcp_plain.html", {"plain_warning": mcp_servers.plain_note(url)}
     )
 
 

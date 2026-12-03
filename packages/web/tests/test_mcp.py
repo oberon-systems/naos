@@ -3,10 +3,14 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import stub_api
 from fastapi.testclient import TestClient
 from stub_api import MCPPOL, WRITES, policy_row
 
+from naos_web.servers import plain_note
+
 HX = {"HX-Request": "true"}
+PLAIN = "http://192.0.2.10:8765/mcp"
 ROW = '<tr class="runs-table__row"'
 
 
@@ -179,3 +183,75 @@ def test_a_server_names_its_policies_once(
 
     assert '<div class="run__strong">alpha-search</div>' in body
     assert "unnamed" not in body and f'class="table__id">{MCPPOL}' not in body
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        ("https://mcp.example.com/mcp", ""),
+        ("https://192.0.2.10:8443/mcp", ""),
+        ("http://127.0.0.1:8765/mcp", ""),
+        ("http://127.0.0.2:8765/mcp", ""),
+        ("http://[::1]:8765/mcp", ""),
+        ("http://[::ffff:127.0.0.1]:8765/mcp", ""),
+        ("http://mcp.example.com/mcp", ""),
+        ("not a url", ""),
+        (PLAIN, "192.0.2.10:8765"),
+        ("http://192.0.2.10/mcp", "192.0.2.10:80"),
+        ("http://[2001:db8::1]:9000/mcp", "[2001:db8::1]:9000"),
+    ],
+)
+def test_only_plain_http_off_loopback_is_warned(url: str, named: str) -> None:
+    note = plain_note(url)
+
+    if named:
+        assert f"{named} is off loopback" in note and "unencrypted" in note
+    else:
+        assert note == ""
+
+
+def test_the_url_field_asks_for_its_warning(client: TestClient) -> None:
+    form = client.get("/mcp/_new", headers=HX).text
+    warned = client.post("/mcp/_plain", data={"url": PLAIN}, headers=HX).text
+    quiet = client.post("/mcp/_plain", data={"url": "http://127.0.0.1:8765/mcp"}, headers=HX).text
+
+    assert 'hx-post="/mcp/_plain"' in form and 'id="plain-http"' in form
+    assert "unencrypted" not in form
+    assert "192.0.2.10:8765" in warned and "NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS" in warned
+    assert 'id="plain-http"' in quiet and "unencrypted" not in quiet
+
+
+def test_a_refused_plain_register_keeps_its_warning(client: TestClient) -> None:
+    fields = {"name": "alpha", "url": PLAIN, "timeout": "30", "calls": "60"}
+    body = client.post("/mcp/_new", data=fields, headers=HX).text
+
+    assert "mcp server alpha already exists" in body
+    assert "192.0.2.10:8765 is off loopback" in body
+
+
+def test_a_plain_server_registers(client: TestClient, writes: list[Any]) -> None:
+    fields = {"name": "delta", "url": PLAIN, "timeout": "20", "calls": "90"}
+    moved = client.post("/mcp/_new", data=fields, headers=HX)
+
+    assert moved.headers["HX-Redirect"] == "/mcp/delta"
+    assert writes[0][2]["url"] == PLAIN
+
+
+def test_the_panel_tags_plain_http_and_warns_off_loopback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = stub_api._servers
+    monkeypatch.setattr(
+        stub_api,
+        "_servers",
+        lambda: [row | {"url": PLAIN} if row["name"] == "alpha" else row for row in held()],
+    )
+    plain = flat(client.get("/mcp/alpha", headers=HX).text)
+    loopback = flat(client.get("/mcp/beta", headers=HX).text)
+    secure = flat(client.get("/mcp/gamma", headers=HX).text)
+    edit = flat(client.get("/mcp/alpha/edit", headers=HX).text)
+
+    assert ">plain http<" in plain and "192.0.2.10:8765 is off loopback" in plain
+    assert ">plain http<" in loopback and "unencrypted" not in loopback
+    assert "plain http" not in secure and "unencrypted" not in secure
+    assert "192.0.2.10:8765 is off loopback" in edit

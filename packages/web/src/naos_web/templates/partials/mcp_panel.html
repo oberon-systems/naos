@@ -10,6 +10,7 @@
             <h2 class="panel__name">{{ server.name }}</h2>
             {{ pill(server.pill, server.pill_tone) }}
             <span class="profile__tag">{{ "external" if server.external else "built-in" }}</span>
+            {% if server.plain %}<span class="profile__tag profile__tag--danger">plain http</span>{% endif %}
             <span class="table__secondary">mcp server</span>
             <div class="run__actions">
                 {% if server.external %}
@@ -53,6 +54,7 @@
                         <dd class="{{ "run__mono" if fact.mono }}">
                             {{ fact.value }}
                         </dd>
+                        {% if loop.first and server.plain_note %}<dd class="mcp__danger mcp__danger--fact">{{ server.plain_note }}</dd>{% endif %}
                         {% if loop.first and server.external %}
                             <dt>Credential</dt>
                             <dd>

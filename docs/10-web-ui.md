@@ -55,7 +55,10 @@ Views:
   url, credential name, limits, the policies that name them and the Runs that
   hold them; a server opens a popup with its entry, its policies and Runs and
   its calls of the day. An external server is registered, edited, disabled
-  after a confirm that names the Runs it leaves, and enabled again;
+  after a confirm that names the Runs it leaves, and enabled again. A plain
+  http url is tagged `plain http`, and one off loopback is warned about, in
+  the form as soon as the url changes and in the popup, as unencrypted and
+  reached only when the runner lists it;
 - `mcp` policies: the detail lists the rules by their index, the servers they
   name and the secrets granted to agents; the form edits the rules and the
   grants, each a secret by its exact name with an optional read budget, and

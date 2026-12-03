@@ -1169,8 +1169,8 @@ def register_mcp_server(body: Row) -> JSONResponse:
     WRITES.append(("POST", "/mcp-servers", body, None))
     if any(row["name"] == body["name"] for row in _servers()):
         return _refused(f"mcp server {body['name']} already exists", 409)
-    if not body["url"].startswith("https://"):
-        return _refused("server url must be https", 422)
+    if not body["url"].startswith(("https://", "http://")):
+        return _refused("server url must be https or http", 422)
     created = _server(body["name"], body["credential"], 30, 60, policies=[])
     return JSONResponse(created | body, 201)
 
