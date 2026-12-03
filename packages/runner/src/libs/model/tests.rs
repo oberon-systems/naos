@@ -209,6 +209,15 @@ async fn unknown_paths_models_and_dialects_never_reach_a_provider() {
         .is_empty());
 }
 
+#[test]
+fn a_policy_naming_start_models_is_served() {
+    let address: SocketAddr = "127.0.0.1:1".parse().expect("address");
+    let mut policy = document(address, (10, 10), 60);
+    policy["start"] = json!({"claude": "beta-large", "codex": "alpha-mini"});
+
+    assert!(ModelGate::local(&policy, vec![address.ip()]).is_ok());
+}
+
 #[tokio::test]
 async fn the_model_list_comes_from_the_policy() {
     let server = MockServer::start().await;

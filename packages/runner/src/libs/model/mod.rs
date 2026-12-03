@@ -95,6 +95,9 @@ struct PolicyDoc {
     providers: Vec<Value>,
     max_input_tokens: u64,
     max_output_tokens: u64,
+    // The start model of each agent orders the session's models; the gateway serves them all.
+    #[serde(default, rename = "start")]
+    _start: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]

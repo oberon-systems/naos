@@ -159,6 +159,9 @@ own pick.
   speak one of the agent's `apis`, as the manifest of the image states them
   ([03](03-api-design.md#agents-of-an-image)); otherwise 422. Codex speaks
   `openai` only, Gemini CLI `gemini` only and Claude Code `anthropic` only.
+- The runner puts the start model of the Run's agent first, so the agent
+  starts on it; Claude Code gets it as `ANTHROPIC_MODEL`
+  ([05](05-vm-and-qemu.md#start-model)).
 
 ### GLM and DeepSeek
 

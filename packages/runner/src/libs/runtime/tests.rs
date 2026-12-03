@@ -1272,6 +1272,43 @@ fn the_models_keep_the_order_of_the_policy() {
 }
 
 #[test]
+fn the_start_model_of_the_agent_goes_first() {
+    let mut run = run_of(IMAGE);
+    let policy = json!({"providers": [
+        {"api": "anthropic", "models": ["beta-max", "beta-mini"]},
+        {"api": "openai", "models": ["alpha", "alpha-mini"]},
+    ], "start": {"codex": "alpha-mini", "goose": "beta-mini", "pi": "gamma"}});
+    run.policies.insert("model".into(), Some(policy));
+    let names = |run: &DesiredRun| -> Vec<Value> {
+        models_of(run)
+            .iter()
+            .map(|model| model["name"].clone())
+            .collect()
+    };
+
+    run.spec.harness = "goose".into();
+    assert_eq!(
+        names(&run),
+        ["beta-mini", "beta-max", "alpha", "alpha-mini"]
+    );
+    assert_eq!(start_of(&run, &models_of(&run)), Some("beta-mini"));
+    run.spec.harness = "codex".into();
+    assert_eq!(
+        names(&run),
+        ["alpha-mini", "beta-max", "beta-mini", "alpha"]
+    );
+    // A model the policy does not serve, or no start model at all, keeps the order.
+    for harness in ["pi", "kimi"] {
+        run.spec.harness = harness.into();
+        assert_eq!(
+            names(&run),
+            ["beta-max", "beta-mini", "alpha", "alpha-mini"]
+        );
+        assert_eq!(start_of(&run, &models_of(&run)), None);
+    }
+}
+
+#[test]
 fn claude_finds_the_token_of_its_subscription_where_it_is_mounted() {
     let mut run = run_of(IMAGE);
     let policy = json!({"providers": [

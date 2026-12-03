@@ -42,6 +42,11 @@ share_model() {
     sed -n 's/.*"claude_token": *"\([^"]*\)".*/\1/p' "$session_config" > /run/naos/claude-token 2> /dev/null
     [ -n "$api" ] && [ -n "$model" ] || return 0
     printf "export GOOSE_PROVIDER='%s'\nexport GOOSE_MODEL='%s'\n" "$api" "$model" > /run/naos/agent.env
+    # Claude Code picks its own model unless the policy names the one it starts on.
+    start=$(sed -n 's/.*"start_model": *"\([A-Za-z0-9._:\/@-]*\)".*/\1/p' "$session_config" 2> /dev/null)
+    if [ "$agent" = claude ] && [ -n "$start" ]; then
+        printf "export ANTHROPIC_MODEL='%s'\n" "$start" >> /run/naos/agent.env
+    fi
     naos-models "$session_config" /run/naos || {
         ewarn "Codex, Gemini CLI, Kimi Code, OpenCode and Pi start without models"
         return 0

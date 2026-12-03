@@ -663,6 +663,7 @@ impl QemuRuntime {
             "agent": run.spec.harness,
             "model_api": models.first().map(|model| &model["api"]),
             "model": models.first().map(|model| &model["name"]),
+            "start_model": start_of(run, &models),
             "models": models,
             "workspace": workspace.map(|workspace| workspace.guest.as_str()),
             "workspace_mode": workspace.map(|workspace| mode_name(workspace.mode)),
@@ -1221,8 +1222,8 @@ fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
     }
 }
 
-/// The dialect and the model the agent starts on: the first of the Run's model policy.
-/// The models of the Run and the API each speaks to the guest, in the order of the policy.
+/// The models of the Run and the API each speaks to the guest, in the order of the policy,
+/// with the start model of the Run's agent first: each agent starts on the first it can use.
 fn models_of(run: &DesiredRun) -> Vec<Value> {
     let policy = run.policies.get("model").and_then(Option::as_ref);
     let providers = policy
@@ -1246,7 +1247,23 @@ fn models_of(run: &DesiredRun) -> Vec<Value> {
             models.push(model);
         }
     }
+    if let Some(first) = start_of(run, &models)
+        .and_then(|start| models.iter().position(|model| model["name"] == start))
+    {
+        let model = models.remove(first);
+        models.insert(0, model);
+    }
     models
+}
+
+/// The model the policy starts the Run's agent on, when one of the Run's models is it.
+fn start_of<'a>(run: &'a DesiredRun, models: &[Value]) -> Option<&'a str> {
+    let start = run.policies.get("model")?.as_ref()?.get("start")?;
+    let name = start.get(&run.spec.harness)?.as_str()?;
+    models
+        .iter()
+        .any(|model| model["name"] == name)
+        .then_some(name)
 }
 
 /// Where Claude Code finds the token of its subscription: the mount of the provider's credential.

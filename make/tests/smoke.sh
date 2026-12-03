@@ -1461,6 +1461,12 @@ agent_calls() {
         grep "\"provider\":\"$2\"" | grep -c "\"decision\":\"$3\"" || true
 }
 
+# The agent of the Run called the model its policy starts it on, not the first one by name.
+started_on() {
+    grep '"event":"model_call"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$1\"" |
+        grep '"decision":"allow"' | grep -q "\"model\":\"$2\""
+}
+
 # The session ran its agent, every message was answered through the gateway and none was refused.
 check_agent() {
     local run_id="$1" harness="$2" started="$3" name
@@ -1508,12 +1514,13 @@ check_agents() {
         acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
 {"kind": "model", "document": {"providers": [
   {"name": "anthropic", "api": "anthropic", "url": "https://anthropic.example.com:$stub_port",
-   "credential": "anthropic-key", "models": ["beta-large"]},
+   "credential": "anthropic-key", "models": ["beta-large", "beta-lite"]},
   {"name": "gemini", "api": "gemini", "url": "https://gemini.example.com:$stub_port/v1beta/openai",
    "credential": "openai-key", "models": ["gamma-pro"]},
   {"name": "openai", "api": "openai", "url": "https://openai.example.com:$stub_port/v1",
    "credential": "openai-key", "models": ["alpha-mini", "gpt-6-sol"]}
-], "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
+], "start": {"claude": "beta-lite", "goose": "alpha-mini"},
+ "max_input_tokens": 10000000, "max_output_tokens": 1000000}}
 EOF
     )"
     agents_gates="$(
@@ -1529,18 +1536,20 @@ EOF
     wait_for 300 side_booted "$first"
     wait_for 300 side_booted "$second"
     agent_guest "$first" goose \
-        "goose-anthropic=goose run --no-session -t hi" \
-        "goose-openai=env GOOSE_PROVIDER=openai GOOSE_MODEL=alpha-mini goose run --no-session -t hi" &
+        "goose-openai=goose run --no-session -t hi" \
+        "goose-anthropic=env GOOSE_PROVIDER=anthropic GOOSE_MODEL=beta-large goose run --no-session -t hi" &
     typing=$!
     # By default a single message can leave before Claude Code has connected its MCP server.
     # shellcheck disable=SC2016  # the guest shell expands it, not this one
     after='grep -q "hooks module flightdeck@naos loaded" /tmp/claude.log && echo "FLIGHTDECK-$((6 * 7))"' \
         agent_guest "$second" claude \
-        "claude-anthropic=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --model beta-large --debug-file /tmp/claude.log"
+        "claude-anthropic=env MCP_CONNECTION_NONBLOCKING=0 claude -p hi --debug-file /tmp/claude.log"
     wait "$typing"
     check_agent "$first" goose "goose session" goose-anthropic goose-openai
     check_agent "$second" claude claude claude-anthropic
     grep -q FLIGHTDECK-42 "$TEMP_DIR/agent-claude.log" || fail "Claude Code did not load Flightdeck"
+    started_on "$first" alpha-mini || fail "goose did not start on the start model of its policy"
+    started_on "$second" beta-lite || fail "Claude Code did not start on the start model of its policy"
     stop_agents "$first" "$second"
 
     first="$(agent_run opencode)"

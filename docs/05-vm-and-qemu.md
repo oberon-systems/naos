@@ -155,10 +155,12 @@ together.
 The guest reads `/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw` for
 its per-Run parameters: `run_id`, `vm_id`, `agent`, the [agent](#agent) to
 start, `models`, every model of the Run's model policy in the order the API
-stores it, sorted by provider and then by model name, with the
+stores it, sorted by provider and then by model name, with the start model of
+the agent moved first ([Start model](#start-model)), with the
 dialect the gateway serves (`openai` for a gemini provider, which also has
 `gemini` set to true, since Google's own API serves it too), `model_api` and
-`model`, the first of them, `workspace` with `workspace_mode` when there is one, and
+`model`, the first of them, `start_model` when the policy names one for the
+agent, `workspace` with `workspace_mode` when there is one, and
 `model_port` when the Run has a model policy. `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
 
@@ -174,7 +176,7 @@ fails the Run.
 | `harness` | Agent | Models it starts with |
 |---|---|---|
 | `goose` | Goose | the first model of the policy, from `GOOSE_PROVIDER` and `GOOSE_MODEL` |
-| `claude` | Claude Code | its own default, so the policy has to name that model or the user picks one with `/model` |
+| `claude` | Claude Code | the start model of the policy from `ANTHROPIC_MODEL`; without one its own default, so the policy has to name that model or the user picks one with `/model` |
 | `opencode` | OpenCode | every model of the policy, starting with the first |
 | `pi` | Pi | every model of the policy, starting with the first |
 | `codex` | Codex | the first model of the policy with the api `openai` that is not a gemini one; Codex speaks only the Responses API, which a `gemini` provider does not have |
@@ -188,6 +190,15 @@ Codex and Gemini CLI start with the one their settings name. So at boot
 `naos-session` copies the last two to `~/.codex/config.toml` and
 `~/.kimi-code/config.toml`, unless the file is already there. A later change
 of the model policy rewrites none of them.
+
+### Start model
+
+The `start` of the model policy names the model an agent starts on
+([12](12-model-gateway.md#start-model)). The runner moves the start model of
+the Run's agent to the front of `models`, so `model_api` and `model` name it,
+and every agent in the table above starts on it: each takes the first model it
+can use. `naos-session` also exports it as `ANTHROPIC_MODEL` for Claude Code.
+Without a start model the order and the agents' picks stay as they were.
 
 A `gemini` provider counts as `openai` here, except for Codex, which cannot
 use its models, and Gemini CLI, which uses only them. Kimi Code is told that
