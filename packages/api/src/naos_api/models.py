@@ -231,6 +231,16 @@ class Image(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# An agent an image carries, as its build manifest states it; written once with the image.
+class ImageHarness(SQLModel, table=True):
+    __tablename__ = "image_harnesses"
+
+    image_id: str = Field(primary_key=True)
+    name: str = Field(primary_key=True)
+    spec: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    created_at: int = Field(default_factory=now_ts)
+
+
 # The operator's credential generation: one row, bumped by a logout to end every credential.
 class OperatorCredential(SQLModel, table=True):
     __tablename__ = "operator_credentials"

@@ -50,6 +50,8 @@ make -C packer build
 
 The artifacts land in `build/<image>/naos-<image>-<version>.qcow2`, next to a `manifest.json`, where `<version>` is `commitizen.version` in `packer/.cz.yaml`. Both `build/` and `.packer/` are gitignored.
 
+The agents build also writes `build/agents/naos-agents-<version>.json`: the `sha256` of the qcow2 and the agents of `packer/agents/agents.json`, each with the apis it speaks. The build fails when one of them is not installed in the image.
+
 Boot a throwaway copy the way the runner does: no network, the console on this terminal, the probes in `build/agents-boot.log`. Quit QEMU with `Ctrl-a x`; the disk is attached with `snapshot=on`, so the artifact never changes.
 
 ```bash
@@ -68,7 +70,7 @@ The test passes when both VMs boot, `boot.log` shows `naos-ready` and `naos-prob
 
 ## Publish a release
 
-The image version lives only in `packer/.cz.yaml`; Alpine, goose and Flightdeck are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2` and its `SHA256SUMS`.
+The image version lives only in `packer/.cz.yaml`; Alpine, goose and Flightdeck are pinned in the `pins.auto.pkrvars.hcl` next to each template, which packer loads by itself, Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi in `agents/files/npm/package-lock.json`, the QEMU plugin exactly in both templates, packer itself in `packer/Makefile` and in the workflow's container tag. Dependabot proposes the npm updates and the `pins` workflow the rest, each 14 days after its upstream release. Bump the image version with [commitizen](https://commitizen-tools.github.io/commitizen/), which rewrites the file, adds the release to `packer/CHANGELOG.md` from the commits that touch `packer/` only, and creates the `image-<version>` tag. Bump on a clean tree: the bump commit takes every modified file. Push the tag: the workflow checks it against `.cz.yaml`, builds both images in the `hashicorp/packer` container of the pinned version with `/dev/kvm` and creates a GitHub release holding `naos-agents-<version>.qcow2`, its `SHA256SUMS` and the agents manifest `naos-agents-<version>.json`.
 
 ```bash
 cz --config packer/.cz.yaml bump
@@ -92,6 +94,16 @@ curl -X POST https://api.example.com/api/v1/images \
   -H 'Authorization: Bearer <operator token>' \
   -H 'Content-Type: application/json' \
   -d '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2"}'
+```
+
+To state which agents the image carries, add the release's `naos-agents-<version>.json` as `manifest`; the API then refuses a Run of an agent the image lacks ([03 - API Design](../docs/03-api-design.md#agents-of-an-image)):
+
+```bash
+curl -fsSL -o manifest.json https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.json
+jq -n --slurpfile manifest manifest.json '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2", "manifest": $manifest[0]}' |
+  curl -X POST https://api.example.com/api/v1/images \
+    -H 'Authorization: Bearer <operator token>' \
+    -H 'Content-Type: application/json' -d @-
 ```
 
 A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](../docs/05-vm-and-qemu.md) covers what happens next. `make smoke` walks the whole path in a temporary directory for the version in `packer/.cz.yaml`, which must already be released.

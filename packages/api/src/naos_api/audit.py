@@ -54,7 +54,7 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "policy_named": frozenset({"policy_id", "kind", "name"}),
     "policy_deleted": frozenset({"policy_id", "kind", "name"}),
     "policy_changed": frozenset({"kind", "from", "to", "digest"}),
-    "image_registered": frozenset({"image_id", "version", "digest"}),
+    "image_registered": frozenset({"image_id", "version", "digest", "agents"}),
     "image_deleted": frozenset({"image_id", "version", "digest"}),
     "secret_created": frozenset({"name"}),
     "secret_rotated": frozenset({"name"}),

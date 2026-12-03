@@ -67,6 +67,8 @@ locals {
   version          = yamldecode(file("${path.root}/../.cz.yaml")).commitizen.version
   base_image       = abspath("${path.root}/../../build/base/naos-base-${local.version}.qcow2")
   output_directory = abspath("${path.root}/../../build/agents")
+  # What a Run can choose; the build checks each is installed and states them in the manifest.
+  agents = jsondecode(file("${path.root}/agents.json"))
 }
 
 source "qemu" "agents" {
@@ -126,11 +128,22 @@ build {
   }
 
   provisioner "shell" {
+    inline = [for agent in local.agents : "test -x /usr/local/bin/${agent.name}"]
+  }
+
+  provisioner "shell" {
     script = "${path.root}/files/seal.sh"
   }
 
   post-processor "manifest" {
     output     = "${local.output_directory}/manifest.json"
     strip_path = true
+  }
+
+  # Registering the image with this file tells the api which agents it carries.
+  post-processor "shell-local" {
+    inline = [
+      "cd ${local.output_directory} && printf '{\"sha256\": \"%s\", \"agents\": %s}\\n' \"$(sha256sum naos-agents-${local.version}.qcow2 | cut -d' ' -f1)\" '${jsonencode(local.agents)}' > naos-agents-${local.version}.json",
+    ]
   }
 }

@@ -2,9 +2,11 @@ from typing import Annotated, Self
 
 from fastapi import APIRouter, Response
 from pydantic import AnyUrl, BaseModel, Field, UrlConstraints, field_validator
+from sqlmodel import Session
 
 from naos_api.errors import PolicyError
 from naos_api.images import service as images
+from naos_api.images.agents import Agent, Manifest
 from naos_api.models import MAX_INT, Image
 from naos_api.network import resolve_host
 from naos_api.routes.deps import SessionDep
@@ -23,6 +25,8 @@ class ImageCreate(StrictModel):
     name: Name | None = None
     size_bytes: Annotated[int, Field(ge=1, le=2**63 - 1)] | None = None
     built_at: Annotated[int, Field(ge=0, le=MAX_INT)] | None = None
+    # Without one the agents of the image are not stated, and Runs on it are not checked.
+    manifest: Manifest | None = None
 
     @field_validator("url")
     @classmethod
@@ -47,9 +51,10 @@ class ImageRead(BaseModel):
     created_at: int
     runs_open: int
     runs_total: int
+    agents: list[Agent] | None
 
     @classmethod
-    def of(cls, image: Image, usage: images.Usage) -> Self:
+    def of(cls, image: Image, usage: images.Usage, agents: list[Agent] | None) -> Self:
         return cls(
             id=image.id,
             version=image.version,
@@ -61,6 +66,7 @@ class ImageRead(BaseModel):
             created_at=image.created_at,
             runs_open=usage.open,
             runs_total=usage.total,
+            agents=agents,
         )
 
 
@@ -69,26 +75,37 @@ router = APIRouter()
 
 @router.post("/images", status_code=201)
 def create_image(body: ImageCreate, session: SessionDep, response: Response) -> ImageRead:
-    entry = Image(**body.model_dump(exclude={"url"}), url=str(body.url))
-    image, created = images.register_image(session, entry)
+    if body.manifest is not None and f"sha256:{body.manifest.sha256}" != body.digest:
+        raise PolicyError(
+            "the manifest was written for another image: its sha256 is not the digest"
+        )
+    entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
+    agents = body.manifest.sorted_agents() if body.manifest else None
+    image, created = images.register_image(session, entry, agents)
     if not created:
         response.status_code = 200
-    return ImageRead.of(image, images.usage(session).get(image.id, images.Usage()))
+    return _read(session, image)
+
+
+def _read(session: Session, image: Image) -> ImageRead:
+    usage = images.usage(session).get(image.id, images.Usage())
+    return ImageRead.of(image, usage, images.agents_of(session, [image.id]).get(image.id))
 
 
 @router.get("/images")
 def list_images(session: SessionDep) -> list[ImageRead]:
     usage = images.usage(session)
+    catalog = images.list_images(session)
+    agents = images.agents_of(session, [image.id for image in catalog])
     return [
-        ImageRead.of(image, usage.get(image.id, images.Usage()))
-        for image in images.list_images(session)
+        ImageRead.of(image, usage.get(image.id, images.Usage()), agents.get(image.id))
+        for image in catalog
     ]
 
 
 @router.get("/images/{image_id}")
 def get_image(image_id: str, session: SessionDep) -> ImageRead:
-    image = images.get_image(session, image_id)
-    return ImageRead.of(image, images.usage(session).get(image.id, images.Usage()))
+    return _read(session, images.get_image(session, image_id))
 
 
 @router.delete("/images/{image_id}", status_code=204)

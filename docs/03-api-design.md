@@ -540,7 +540,8 @@ started Run.
 `pi`, `codex` or `kimi`, and `goose` when it is not set. The default is left out of the stored
 spec and of every answer, so a spec stored before the choice keeps its digest,
 and naming `goose` is the same as naming nothing. Any other name is 422. The
-image and the runner have to know the agent ([05](05-vm-and-qemu.md#agent)). A runner or an
+image and the runner have to know the agent ([05](05-vm-and-qemu.md#agent)); a Run on an
+image whose manifest leaves the agent out is refused ([Agents of an image](#agents-of-an-image)). A runner or an
 image older than the choice ignores it and starts goose, so upgrade the API,
 the runner and the image together.
 
@@ -741,6 +742,27 @@ from anyone.
   of them.
 - `POST /runs` requires a registered image with the same `id` and `digest`,
   otherwise it returns 422.
+
+### Agents of an image
+
+The image build writes `naos-agents-<version>.json` next to the qcow2: the
+`sha256` of the qcow2 and the `agents` it installed, each with `name`,
+`title`, `apis` (the dialects of the providers whose models it can start on)
+and `subscription`. The release publishes the file with the image.
+
+- `POST /images` takes that file as an optional `manifest`. Its `sha256` must
+  be the digest of the image and each agent is named once, otherwise 422.
+- The API keeps the agents in the table `image_harnesses`, one row per image
+  and agent, written with the image and never changed. A delete of the image
+  removes its rows in the same transaction. The same image with other agents
+  gets 409, like any other fact.
+- Every image answer carries `agents`, sorted by name, or null when the image
+  was registered without a manifest.
+- `POST /runs` and a change of the model policy of a started Run refuse with
+  422 an agent the image does not list, and a start model
+  ([12](12-model-gateway.md#start-model)) whose provider speaks no api of the
+  agent. An image without a manifest is not checked: the VM refuses an agent
+  it lacks when it boots.
 
 ## Merge
 

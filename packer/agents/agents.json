@@ -1,0 +1,9 @@
+[
+  {"name": "claude", "title": "Claude Code", "apis": ["anthropic"], "subscription": true},
+  {"name": "codex", "title": "Codex", "apis": ["openai"]},
+  {"name": "gemini", "title": "Gemini CLI", "apis": ["gemini"]},
+  {"name": "goose", "title": "Goose", "apis": ["anthropic", "gemini", "openai"]},
+  {"name": "kimi", "title": "Kimi Code", "apis": ["anthropic", "gemini", "openai"]},
+  {"name": "opencode", "title": "OpenCode", "apis": ["anthropic", "gemini", "openai"]},
+  {"name": "pi", "title": "Pi", "apis": ["anthropic", "gemini", "openai"]}
+]

@@ -1705,6 +1705,18 @@ check_image_source() {
         fail "the downloaded image does not match the digest of the api"
 }
 
+# The image states the agents its build installed, each with the apis it speaks.
+check_image_agents() {
+    acurl -fsS "$api/api/v1/images/naos-agents" | "$VENV/bin/python" -c '
+import json, sys
+agents = {agent["name"]: agent for agent in json.load(sys.stdin)["agents"] or []}
+if sorted(agents) != ["claude", "codex", "gemini", "goose", "kimi", "opencode", "pi"]:
+    sys.exit(f"the image does not state its seven agents: {sorted(agents)}")
+if agents["codex"]["apis"] != ["openai"] or not agents["claude"]["subscription"]:
+    sys.exit(f"the manifest misstates codex or claude: {agents}")
+' || fail "the registered image does not carry the agents of its manifest"
+}
+
 image_status() {
     acurl -s -o /dev/null -w '%{http_code}' "$@"
 }
@@ -1714,10 +1726,21 @@ check_image_delete() {
     local spare="$api/api/v1/images/naos-spare"
     [ "$(image_status -X DELETE "$api/api/v1/images/naos-agents")" = 409 ] ||
         fail "an image in use was deleted"
+    local sum refused
+    sum="$(printf 'spare' | sha256sum | cut -d' ' -f1)"
     acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
-{"id": "naos-spare", "version": "0.0.0", "digest": "sha256:$(printf 'spare' | sha256sum | cut -d' ' -f1)",
- "url": "https://images.example.com/naos-spare.qcow2"}
+{"id": "naos-spare", "version": "0.0.0", "digest": "sha256:$sum",
+ "url": "https://images.example.com/naos-spare.qcow2",
+ "manifest": {"sha256": "$sum", "agents": [{"name": "goose", "title": "Goose", "apis": ["openai"]}]}}
 EOF
+    refused="$(
+        acurl -s -H "Idempotency-Key: spare-claude" "$api/api/v1/runs" -d @- <<EOF
+{"harness": "claude", "image": {"id": "naos-spare", "digest": "sha256:$sum"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"}}
+EOF
+    )"
+    grep -q "image naos-spare has no agent claude" <<<"$refused" ||
+        fail "the api took a run of an agent its image does not carry: $refused"
     [ "$(image_status -X DELETE "$spare")" = 204 ] || fail "an unused image was not deleted"
     [ "$(image_status "$spare")" = 404 ] || fail "a deleted image is still in the catalog"
     acurl -fsS "$api/api/v1/audit?event=image_deleted" | grep -q '"image_id": *"naos-spare"' ||
@@ -1942,9 +1965,18 @@ if any(set(row["data"]) - {"view"} for row in rows):
 }
 
 echo "registering the image and creating a run..."
+# The build writes the agents of the image next to it; without that file they stay unstated.
+if [ -n "$local_image" ]; then
+    manifest="$(cat "${local_image%.qcow2}.json" 2>/dev/null || true)"
+else
+    manifest="$(curl -fsSL "$release/${image%.qcow2}.json" 2>/dev/null || true)"
+fi
+stated=""
+[ -z "$manifest" ] || stated=", \"manifest\": $manifest"
 acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
-{"id": "naos-agents", "version": "$version", "digest": "$digest", "url": "$image_url"}
+{"id": "naos-agents", "version": "$version", "digest": "$digest", "url": "$image_url"$stated}
 EOF
+[ -z "$manifest" ] || check_image_agents
 network_policy="$(
     acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
 {"kind": "network", "document": {"allow": [{"protocol": "https", "host": "www.google.com"}]}}

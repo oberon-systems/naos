@@ -6,11 +6,15 @@ from sqlmodel import Session, case, col, delete, func, select
 
 from naos_api import audit
 from naos_api.errors import ImageBusyError, ImageConflictError, NotFoundError, PolicyError
+from naos_api.images.agents import Agent
 from naos_api.lifecycle import TERMINAL, RunStatus
-from naos_api.models import Image, Run
+from naos_api.model import start_provider
+from naos_api.models import Image, ImageHarness, Run
 from naos_api.spec import ImageRef
 
 FIELDS = ("id", "version", "digest", "url", "name", "size_bytes", "built_at")
+# Every table that names an image by a plain column; a delete of the image walks them.
+DEPENDENTS: tuple[tuple[type[Any], str], ...] = ((ImageHarness, "image_id"),)
 
 
 @dataclass(frozen=True)
@@ -24,28 +28,31 @@ def _find(session: Session, image_id: str, digest: str) -> Image | None:
     return by_digest or session.get(Image, image_id)
 
 
-def _replay(image: Image, entry: Image) -> Image:
-    if any(getattr(image, name) != getattr(entry, name) for name in FIELDS):
+def _replay(session: Session, image: Image, entry: Image, agents: list[Agent] | None) -> Image:
+    if any(getattr(image, name) != getattr(entry, name) for name in FIELDS) or (
+        agents_of(session, [image.id]).get(image.id) != agents
+    ):
         raise ImageConflictError(
             f"image {image.id} is already registered with another version, digest, url or facts"
         )
     return image
 
 
-def register_image(session: Session, entry: Image) -> tuple[Image, bool]:
+def register_image(
+    session: Session, entry: Image, agents: list[Agent] | None = None
+) -> tuple[Image, bool]:
     existing = _find(session, entry.id, entry.digest)
     if existing is not None:
-        return _replay(existing, entry), False
+        return _replay(session, existing, entry, agents), False
 
     session.add(entry)
-    audit.record(
-        session,
-        "image_registered",
-        actor="operator",
-        image_id=entry.id,
-        version=entry.version,
-        digest=entry.digest,
-    )
+    for agent in agents or []:
+        spec = agent.model_dump(mode="json", exclude={"name"})
+        session.add(ImageHarness(image_id=entry.id, name=agent.name, spec=spec))
+    data: dict[str, Any] = {"image_id": entry.id, "version": entry.version, "digest": entry.digest}
+    if agents:
+        data["agents"] = [agent.name for agent in agents]
+    audit.record(session, "image_registered", actor="operator", **data)
     try:
         session.commit()
     except Exception:
@@ -53,8 +60,17 @@ def register_image(session: Session, entry: Image) -> tuple[Image, bool]:
         existing = _find(session, entry.id, entry.digest)
         if existing is None:
             raise
-        return _replay(existing, entry), False
+        return _replay(session, existing, entry, agents), False
     return entry, True
+
+
+def agents_of(session: Session, image_ids: Sequence[str]) -> dict[str, list[Agent]]:
+    """The stated agents of each image, by name; an image without a manifest is left out."""
+    statement = select(ImageHarness).where(col(ImageHarness.image_id).in_(image_ids))
+    found: dict[str, list[Agent]] = {}
+    for row in session.exec(statement.order_by(col(ImageHarness.name))).all():
+        found.setdefault(row.image_id, []).append(Agent(name=row.name, **row.spec))
+    return found
 
 
 def list_images(session: Session) -> Sequence[Image]:
@@ -100,6 +116,8 @@ def delete_image(session: Session, image_id: str) -> None:
     busy = select(Run.id).where(booted_image() == image_id, col(Run.status).not_in(TERMINAL))
     result = session.exec(delete(Image).where(col(Image.id) == image_id, ~busy.exists()))
     if result.rowcount == 1:
+        for model, column in DEPENDENTS:
+            session.exec(delete(model).where(col(getattr(model, column)) == image_id))
         audit.record(
             session,
             "image_deleted",
@@ -118,3 +136,20 @@ def check_image(session: Session, ref: ImageRef) -> Image:
     if image is None or image.digest != ref.digest:
         raise PolicyError(f"image {ref.id} with digest {ref.digest} is not a registered image")
     return image
+
+
+def check_agent(
+    session: Session, image_id: str, harness: str, model: dict[str, Any] | None
+) -> None:
+    """An image that states its agents boots only those, on a start model they can speak to."""
+    stated = agents_of(session, [image_id]).get(image_id)
+    if stated is None:
+        return
+    agent = next((agent for agent in stated if agent.name == harness), None)
+    if agent is None:
+        raise PolicyError(f"image {image_id} has no agent {harness}")
+    provider = start_provider(model, harness) if model else None
+    if provider is not None and provider["api"] not in agent.apis:
+        raise PolicyError(
+            f"agent {harness} of image {image_id} speaks no api of provider {provider['name']}"
+        )

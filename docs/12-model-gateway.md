@@ -141,9 +141,24 @@ like the others ([03](03-api-design.md#policies)):
 | `provider_tools` | optional, `web_search` or `web_fetch` as in [Allowed requests](#allowed-requests), default none; left out of the stored document when empty |
 | `subscription` | optional, `true` for Claude Code on a Claude subscription ([Subscription](#subscription)); only for an anthropic provider at `https://api.anthropic.com`, at most one per policy, and left out of the stored document when `false` |
 | `max_input_tokens`, `max_output_tokens` | the budget of the whole Run, required |
+| `start` | optional, the model each agent starts on ([Start model](#start-model)); left out of the stored document when empty |
 
 Each provider gets its own network gate that allows https to its host and
 nothing else ([06](06-network-gate.md)).
+
+### Start model
+
+The API stores providers and their models sorted by name, so the order of a
+form is lost. `start` names the model an agent starts on instead, for example
+`{"codex": "alpha-mini", "claude": "beta-pro"}`; an agent left out keeps its
+own pick.
+
+- Each key is an agent a Run can choose, and each model is served by a
+  provider of the policy, otherwise 422. The keys are stored sorted.
+- At `POST /runs` the provider of the start model of the Run's agent must
+  speak one of the agent's `apis`, as the manifest of the image states them
+  ([03](03-api-design.md#agents-of-an-image)); otherwise 422. Codex speaks
+  `openai` only, Gemini CLI `gemini` only and Claude Code `anthropic` only.
 
 ### GLM and DeepSeek
 

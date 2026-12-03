@@ -15,7 +15,7 @@ from naos_api.errors import (
     NotFoundError,
     PolicyError,
 )
-from naos_api.images.service import booted_image, check_image
+from naos_api.images.service import booted_image, check_agent, check_image
 from naos_api.lifecycle import ACTIVE, TERMINAL, RunStatus, ensure_transition
 from naos_api.mcp import McpPolicyIn, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
@@ -180,6 +180,7 @@ def create_run(
     mcp_document = mcp_servers.snapshot(session, mcp.document) if mcp else None
     model = session.get(Policy, refs[PolicyKind.MODEL])
     check_grants(mcp_document, model.document if model else None, spec.harness)
+    check_agent(session, spec.image.id, spec.harness, model.document if model else None)
     subscriptions = subscription_names(model.document if model else None)
     if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
         raise PolicyError(f"the secret {unmounted[0]} of the subscription has no mount path")
@@ -514,6 +515,7 @@ def change_policy(
         current = held_document(session, run, kind)
         if kind is PolicyKind.MODEL:
             check_grants(run.mcp_document, document, harness)
+            check_agent(session, run.spec["image"]["id"], harness, document)
     previous = getattr(run, f"{kind}_policy_id")
     if edited is not None and save:
         policy_id = values[f"{kind}_policy_id"] = _saved(session, edited, save_as)
