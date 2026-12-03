@@ -208,6 +208,9 @@ Run's agent holds it as well.
   `api.anthropic.com`; any other value is 401 before anything leaves the host.
   It sets no `x-api-key`, and models, budget, rate, the allowed requests and
   the redactor apply as for any provider.
+- In the web, an anthropic provider picks the access `subscription`, and the
+  policy view tags it and shows its token as mounted
+  ([10](10-web-ui.md)).
 - Every Run on one subscription, and every other session of its owner, share
   its limits; the budget of naos stays per Run. A `.credentials.json` login is
   not supported: separate copies cannot share a refresh, and neither the

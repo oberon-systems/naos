@@ -524,7 +524,65 @@ def test_a_subscription_survives_the_edit_form(client: TestClient, writes: list[
     assert response.headers["HX-Redirect"] == "/policies/modelpol_new001"
     assert writes[0][2]["document"]["providers"][0]["subscription"] is True
     shown = client.post("/policies/new", data=form | {"max_input": "plenty"}, headers=HX).text
-    assert re.search(r'name="providers\.0\.subscription"\s+value="yes"', shown)
+    assert re.search(r'<option value="yes"\s+selected>subscription</option>', shown)
+
+
+def _anthropic(**fields: str) -> dict[str, str]:
+    return {
+        "kind": "model",
+        "max_input": "2000000",
+        "providers.0.name": "claude",
+        "providers.0.api": "anthropic",
+        "providers.0.url": "https://api.anthropic.com",
+        "providers.0.models": "delta-max",
+        "providers.0.credential": "gamma-key",
+    } | fields
+
+
+def test_only_an_anthropic_provider_offers_a_subscription(client: TestClient) -> None:
+    offered = client.post("/policies/new", data=_anthropic(step="access:providers:0"), headers=HX)
+    openai = _anthropic(**{"providers.0.api": "openai", "step": "access:providers:0"})
+    plain = client.post("/policies/new", data=openai, headers=HX).text
+
+    assert re.search(r'<select[^>]*name="providers\.0\.subscription"', offered.text)
+    assert re.search(r'<option value=""\s+selected>api key</option>', offered.text)
+    assert "claude setup-token" not in offered.text
+    assert "providers.0.subscription" not in plain
+
+
+def test_a_chosen_subscription_explains_its_token(client: TestClient) -> None:
+    chosen = _anthropic(step="access:providers:0", **{"providers.0.subscription": "yes"})
+    body = client.post("/policies/new", data=chosen, headers=HX).text
+
+    assert re.search(r'<option value="yes"\s+selected>subscription</option>', body)
+    assert "claude setup-token" in body and "claude harness" in body
+    assert WRITES == []
+
+
+def test_the_model_document_shows_a_subscription(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = policy_row(MODELPOL)["document"]["providers"][0] | {
+        "name": "claude",
+        "api": "anthropic",
+        "url": "https://api.anthropic.com",
+        "credential": "gamma-key",
+        "subscription": True,
+    }
+    document = policy_row(MODELPOL)["document"] | {"providers": [provider]}
+    monkeypatch.setitem(policy_row(MODELPOL), "document", document)
+
+    body = client.get(f"/policies/{MODELPOL}", headers=HX).text
+
+    assert '<code class="profile__tag">subscription</code>' in body
+    assert "access subscription" in body and "claude harness" in body
+    assert "mounted \u00b7 no expiry" in body
+
+
+def test_a_plain_model_document_names_no_subscription(client: TestClient) -> None:
+    body = client.get(f"/policies/{MODELPOL}", headers=HX).text
+
+    assert "subscription" not in body and "mounted" not in body
 
 
 def test_a_model_budget_must_be_a_number(client: TestClient, writes: list[Any]) -> None:

@@ -372,6 +372,15 @@ POLICY_FORM_HINTS = {
     "model": "Credential is the name of a secret, never its value. A model belongs to one "
     "provider. The budget is for one whole Run.",
 }
+ACCESS_HINT = (
+    "api key or subscription. A subscription signs Claude Code in with its own token: only "
+    "api.anthropic.com, one provider per policy."
+)
+SUBSCRIPTION_HINT = (
+    "The credential is the token of claude setup-token, kept as a mounted secret. A Run with "
+    "this policy must use the claude harness, and its mcp policy must grant that secret; naos "
+    "never shows its value."
+)
 WORKSPACE_HINT = (
     "Mounted at /naos/<last segment of the host path> and used as the workdir. rw writes land "
     "on the upper disk and reach the host only through a merge."

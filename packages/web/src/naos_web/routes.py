@@ -33,6 +33,7 @@ from naos_web.clock import NowDep
 from naos_web.format import ago
 from naos_web.harness import harness_name
 from naos_web.pages import (
+    ACCESS_HINT,
     BUDGET_NOTE,
     CALLS_NOTE,
     COPY_NOTE,
@@ -88,6 +89,7 @@ from naos_web.pages import (
     SERVERS_NOTE,
     SOURCE_NOTE,
     STATUS_TONE,
+    SUBSCRIPTION_HINT,
     TYPED_ONCE_NOTE,
     USED_NOTE,
     WORKSPACE_HINT,
@@ -1743,6 +1745,8 @@ async def _policy_form(
         form_note=POLICY_FORM_NOTE,
         form_hint=POLICY_FORM_HINTS[form.kind],
         workspace_hint=WORKSPACE_HINT,
+        access_hint=ACCESS_HINT,
+        subscription_hint=SUBSCRIPTION_HINT,
         notice=notice,
         **choices,
     )

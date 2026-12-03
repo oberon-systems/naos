@@ -3096,6 +3096,17 @@ form {
   color: var(--faint);
 }
 
+.policy__provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.policy__access {
+  align-self: center;
+}
+
 .policy__suggest {
   display: flex;
   flex-wrap: wrap;

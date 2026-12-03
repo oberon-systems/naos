@@ -179,18 +179,36 @@
                                     {% endfor %}
                                 </div>
                             {% endif %}
+                            {% if item.api == "anthropic" %}
+                                <div class="dialog__grid">
+                                    <label class="field">
+                                        <span class="field__label">Access</span>
+                                        <select class="field__box field__select"
+                                                name="{{ at }}subscription"
+                                                hx-post="/policies/new"
+                                                hx-trigger="change"
+                                                hx-target="#overlay"
+                                                hx-vals='{"step": "access:providers:{{ loop.index0 }}"}'
+                                                aria-label="Access">
+                                            <option value=""
+                                                    {% if item.subscription != "yes" %}selected{% endif %}>api key</option>
+                                            <option value="yes"
+                                                    {% if item.subscription == "yes" %}selected{% endif %}>subscription</option>
+                                        </select>
+                                    </label>
+                                    <span class="field__hint policy__access">{{ access_hint }}</span>
+                                </div>
+                            {% endif %}
                             <div class="policy__server-row policy__server-row--limits">
                                 {{ credential(at ~ "credential", item.credential) }}
                                 {{ input(at ~ "timeout", item.timeout, "Timeout, s") }}
                                 {{ input(at ~ "requests", item.requests, "Requests / min") }}
                             </div>
+                            {% if item.api == "anthropic" and item.subscription == "yes" %}
+                                <span class="field__hint">{{ subscription_hint }}</span>
+                            {% endif %}
                             {{ input(at ~ "tools", item.tools, "Provider tools", "none, or web_search, web_fetch", mono=true) }}
                             <span class="field__hint">the provider runs these itself, past the network policy</span>
-                            {% if item.subscription %}
-                                <input type="hidden"
-                                       name="{{ at }}subscription"
-                                       value="{{ item.subscription }}">
-                            {% endif %}
                         </div>
                     {% endfor %}
                     {% if not form.full("providers") %}{{ step('add:providers', '+ Add provider') }}{% endif %}

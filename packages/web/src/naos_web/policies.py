@@ -295,6 +295,7 @@ class Provider:
     credential: str
     limits: str
     tools: str
+    subscription: bool
 
 
 @dataclass(frozen=True)
@@ -500,6 +501,7 @@ def _providers(document: Row) -> list[Provider]:
                 f"{provider['max_requests_per_minute']} requests/min"
             ),
             tools=", ".join(provider.get("provider_tools", [])),
+            subscription=bool(provider.get("subscription")),
         )
         for provider in document["providers"]
     ]
@@ -557,6 +559,11 @@ def _expiry(secret: Row | None, now: int) -> str:
     if secret["expires_at"] <= now:
         return "expired"
     return f"expires in {format.coarse(secret['expires_at'] - now)}"
+
+
+def _held(secret: Row | None, now: int) -> str:
+    expiry = _expiry(secret, now)
+    return f"mounted \u00b7 {expiry}" if secret and secret.get("mount") else expiry
 
 
 def _state(secret: Row | None, now: int) -> str:
@@ -628,7 +635,7 @@ def policy_detail(policy: Row, secrets: dict[str, Row | None], now: int) -> Poli
         identity=identity,
         enforcement=enforcement,
         enforcement_note=enforcement_note,
-        secrets=[Fact(name, _expiry(secrets.get(name), now)) for name in secret_names(policy)],
+        secrets=[Fact(name, _held(secrets.get(name), now)) for name in secret_names(policy)],
     )
 
 

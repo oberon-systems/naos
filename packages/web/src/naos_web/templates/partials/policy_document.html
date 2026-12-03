@@ -84,11 +84,13 @@
                 <ul class="policy__servers">
                     {% for provider in policy.providers %}
                         <li class="policy__server">
-                            <div>
+                            <div class="policy__provider">
                                 <strong class="run__mono">{{ provider.name }}</strong>
                                 <span class="run__mono table__secondary">{{ provider.url }}</span>
+                                {% if provider.subscription %}<code class="profile__tag">subscription</code>{% endif %}
                             </div>
                             <div>api {{ provider.api }}</div>
+                            {% if provider.subscription %}<div>access subscription · Claude Code signs in with the token</div>{% endif %}
                             <div>models {{ provider.models }}</div>
                             <div class="table__secondary">
                                 credential
@@ -103,6 +105,7 @@
                 </ul>
                 <p class="image__hint table__secondary">
                     A key appears by the name of its secret only; its value never leaves the API. One model belongs to one provider.
+                    {% if policy.providers | selectattr("subscription") | list %}A subscription provider serves Runs on the claude harness only, and their mcp policy must grant its mounted token.{% endif %}
                 </p>
             </section>
         {% endif %}
