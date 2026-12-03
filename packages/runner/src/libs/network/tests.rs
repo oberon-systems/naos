@@ -502,3 +502,128 @@ fn translated_and_relay_addresses_are_forbidden() {
     }
     assert!(!forbidden(PUBLIC));
 }
+
+fn unsecured(allowed: &str, naos: &[&str]) -> Arc<Unsecured> {
+    let urls: Vec<Url> = naos
+        .iter()
+        .map(|url| Url::parse(url).expect("url"))
+        .collect();
+    let urls: Vec<&Url> = urls.iter().collect();
+    Arc::new(Unsecured::parse(Some(allowed), &urls).expect("settings"))
+}
+
+fn plain(url: &str, reach: Arc<Unsecured>) -> Result<NetworkGate, AgentError> {
+    NetworkGate::unsecured("run_a", &Url::parse(url).expect("url"), reach)
+}
+
+#[test]
+fn only_literal_usable_addresses_with_a_port_can_be_listed() {
+    let listed = unsecured(" 127.0.0.1:8080, [::1]:9000,,203.0.113.10:80 ", &[]);
+    assert_eq!(listed.allowed.len(), 3);
+    for entry in [
+        "mcp.example.com:80",
+        "203.0.113.10",
+        "203.0.113.10:0",
+        "169.254.169.254:80",
+        "[::ffff:169.254.169.254]:80",
+        "[fe80::1]:80",
+        "0.0.0.0:80",
+        "[::]:80",
+        "224.0.0.1:80",
+        "255.255.255.255:80",
+        "*:80",
+    ] {
+        assert!(Unsecured::parse(Some(entry), &[]).is_err(), "{entry}");
+    }
+}
+
+#[test]
+fn plain_http_needs_a_literal_usable_address() {
+    let reach = unsecured("", &[]);
+    assert!(plain("http://127.0.0.1:8080/mcp", Arc::clone(&reach)).is_ok());
+    assert!(plain("http://[::1]/mcp", Arc::clone(&reach)).is_ok());
+    for url in [
+        "http://localhost:8080/mcp",
+        "http://mcp.example.com/mcp",
+        "https://127.0.0.1/mcp",
+        "http://169.254.169.254/latest",
+        "http://[::ffff:169.254.169.254]/latest",
+        "http://0.0.0.0:8080/mcp",
+        "http://224.0.0.1/mcp",
+    ] {
+        assert!(plain(url, Arc::clone(&reach)).is_err(), "{url}");
+    }
+}
+
+#[tokio::test]
+async fn loopback_and_listed_addresses_pass_and_others_do_not() {
+    let reach = unsecured("203.0.113.10:8080", &[]);
+    for (target, allowed) in [
+        ("127.0.0.1:8080", true),
+        ("127.0.0.2:9000", true),
+        ("[::1]:8080", true),
+        ("203.0.113.10:8080", true),
+        ("203.0.113.10:8081", false),
+        ("203.0.113.11:8080", false),
+        ("192.168.1.10:8080", false),
+    ] {
+        let address: SocketAddr = target.parse().expect("address");
+        assert_eq!(reach.decide(address).await.is_ok(), allowed, "{target}");
+    }
+}
+
+#[tokio::test]
+async fn a_service_of_naos_is_never_a_destination() {
+    let reach = unsecured(
+        "203.0.113.10:8080, 203.0.113.20:8000",
+        &["http://127.0.0.1:8000/", "http://203.0.113.10:8080/"],
+    );
+    for (target, allowed) in [
+        ("127.0.0.1:8000", false),
+        ("[::1]:8000", false),
+        ("127.0.0.5:8000", false),
+        ("203.0.113.20:8000", false),
+        ("203.0.113.10:8080", false),
+        ("127.0.0.1:8080", false),
+        ("127.0.0.1:9000", true),
+    ] {
+        let address: SocketAddr = target.parse().expect("address");
+        assert_eq!(reach.decide(address).await.is_ok(), allowed, "{target}");
+    }
+}
+
+#[tokio::test]
+async fn a_local_server_is_reached_over_plain_http_without_a_redirect() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/mcp"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let address = server.address();
+    let url = format!("http://{address}/mcp");
+    let gate = plain(&url, unsecured("", &[])).expect("gate");
+
+    assert_eq!(gate.send(get(&url)).await.expect("answer").status, 302);
+    let other = format!("http://127.0.0.2:{}/mcp", address.port());
+    assert!(gate.send(get(&other)).await.is_err());
+    let named = format!("http://localhost:{}/mcp", address.port());
+    assert!(gate.send(get(&named)).await.is_err());
+}
+
+#[tokio::test]
+async fn the_network_policy_still_refuses_a_literal_loopback_address() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let gate = gate(json!({"allow": [{"protocol": "http"}, {"ip": "127.0.0.1"}]}));
+
+    assert!(gate
+        .send(get(&format!("http://{}/mcp", server.address())))
+        .await
+        .is_err());
+}

@@ -580,7 +580,9 @@ the url, the credential and the limits live on the registry entry
 - `POST /api/v1/mcp-servers` registers an external server: `name`, `url`,
   optional `credential`, `timeout_seconds` and `max_calls_per_minute`. It
   answers 201, 409 for a name that is taken and 422 for a field that breaks
-  the rules of [08](08-mcp-gate.md#external-servers).
+  the rules of [08](08-mcp-gate.md#external-servers). The url is https to a
+  hostname, or plain http to a literal address, which the runner decides on
+  ([08](08-mcp-gate.md#local-servers)).
 - `GET /api/v1/mcp-servers` pages like `GET /policies` (`limit`, `offset`) and lists the external servers newest first, then
   the built-in ones. `GET /api/v1/mcp-servers/{name}` answers one or 404.
 - `PATCH /api/v1/mcp-servers/{name}` takes any of `url`, `credential`,

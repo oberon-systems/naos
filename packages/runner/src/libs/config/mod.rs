@@ -4,11 +4,13 @@ mod tools;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use url::{Host, Url};
 
 use crate::libs::error::AgentError;
+use crate::libs::network::Unsecured;
 
 pub const MAX_CAPACITY: u32 = 64;
 const DEFAULT_CAPACITY: u32 = 1;
@@ -43,6 +45,7 @@ pub struct RuntimeConfig {
     pub git_binary: PathBuf,
     pub virtiofsd_binary: PathBuf,
     pub image_max_bytes: u64,
+    pub unsecured: Arc<Unsecured>,
 }
 
 /// The environment as read, before any of it is checked.
@@ -55,6 +58,8 @@ pub struct RawConfig {
     pub labels: Option<String>,
     pub state_dir: PathBuf,
     pub enrollment_token_file: PathBuf,
+    pub web_url: Option<String>,
+    pub allowed_unsecured_connections: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -92,8 +97,22 @@ impl Config {
         raw: RawConfig,
         runtime: impl FnOnce() -> Result<RuntimeConfig, AgentError>,
     ) -> Result<Self, AgentError> {
+        let api_url = parse_api_url(&raw.api_url)?;
+        let web_url = raw
+            .web_url
+            .as_deref()
+            .filter(|url| !url.is_empty())
+            .map(parse_web_url)
+            .transpose()?;
+        let naos: Vec<&Url> = [Some(&api_url), web_url.as_ref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let unsecured = Unsecured::parse(raw.allowed_unsecured_connections.as_deref(), &naos)?;
+        let mut runtime = runtime()?;
+        runtime.unsecured = Arc::new(unsecured);
         Ok(Self {
-            api_url: parse_api_url(&raw.api_url)?,
+            api_url,
             name: parse_name(&raw.name)?,
             capacity: raw.capacity.map_or(Ok(DEFAULT_CAPACITY), check_capacity)?,
             zone: raw
@@ -104,7 +123,7 @@ impl Config {
             labels: raw.labels.as_deref().map_or(Ok(Vec::new()), parse_labels)?,
             state_dir: raw.state_dir,
             enrollment_token_file: raw.enrollment_token_file,
-            runtime: runtime()?,
+            runtime,
         })
     }
 
@@ -152,6 +171,7 @@ impl RuntimeConfig {
                     .unwrap_or_else(|| DEFAULT_VIRTIOFSD_BINARY.into()),
             )?,
             image_max_bytes,
+            unsecured: Arc::default(),
         })
     }
 }
@@ -255,6 +275,14 @@ pub fn parse_api_url(raw: &str) -> Result<Url, AgentError> {
         url.set_path(&path);
     }
     Ok(url)
+}
+
+/// Only its host and port count: a plain http MCP server there is refused like the API.
+pub fn parse_web_url(raw: &str) -> Result<Url, AgentError> {
+    Url::parse(raw)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
+        .ok_or_else(|| AgentError::Config(format!("NAOS_AGENT_WEB_URL {raw:?} is not an http URL")))
 }
 
 pub fn parse_name(raw: &str) -> Result<String, AgentError> {

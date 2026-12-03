@@ -185,7 +185,7 @@ def server_rows(
                 if disabled
                 else f"enabled \u00b7 {format.ago(server['created_at'], now)}"
             )
-            url_note = "https \u00b7 Streamable HTTP"
+            url_note = f"{server['url'].split(':', 1)[0]} \u00b7 Streamable HTTP"
             if disabled:
                 url_note = "new Runs naming it are refused"
             limits = f"{server['timeout_seconds']}s \u00b7 {server['max_calls_per_minute']}/min"

@@ -23,6 +23,7 @@ fn config(dir: &TempDir, qemu_binary: &str, qemu_img: PathBuf) -> RuntimeConfig 
         git_binary: "/usr/bin/git".into(),
         virtiofsd_binary: "/nonexistent/virtiofsd".into(),
         image_max_bytes: 1024 * 1024,
+        unsecured: Default::default(),
     }
 }
 

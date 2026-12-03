@@ -65,6 +65,8 @@ without them.
 | `NAOS_AGENT_GIT_BINARY` | `git` for the shell gate, default `/usr/bin/git` |
 | `NAOS_AGENT_VIRTIOFSD_BINARY` | virtiofsd 1.13 or newer for workspaces, default `/usr/libexec/virtiofsd` |
 | `NAOS_AGENT_IMAGE_MAX_BYTES` | Largest image the agent downloads, default `8589934592` |
+| `NAOS_AGENT_WEB_URL` | Optional URL of the naos web UI; like the API, no Run reaches it as a plain http MCP server ([08](08-mcp-gate.md#local-servers)) |
+| `NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS` | Optional comma list of `IP:port`, IPv6 in brackets, that plain http MCP servers may use besides loopback; no names, link-local, multicast or unspecified addresses |
 
 Registration and every heartbeat carry the agent's placement: the host name,
 the zone and labels above, the platform as `linux/amd64` followed by the

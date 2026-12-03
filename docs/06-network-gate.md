@@ -70,6 +70,11 @@ request, and it does not even see the tool listed.
 An `mcp` rule can only narrow what this policy allows, never widen it: a URL
 the network policy denies stays denied whatever the rule says.
 
+A registered MCP server gets a gate of its own that takes no rule of this
+policy. Over plain http to a literal address the runner's settings decide
+instead ([08](08-mcp-gate.md#local-servers)); `http_request` still refuses
+every address literal.
+
 ## Enforcement point
 
 The VM has no network device at all: the QEMU command line carries `-nic none`

@@ -263,7 +263,7 @@ later, until an operator changes the policy of the Run
 | Field | Set by | Rule |
 |---|---|---|
 | `name` | registry | `^[a-z0-9][a-z0-9-]{0,31}$`, unique, not `shell`, `network` or `secrets`; it prefixes the tool names |
-| `url` | registry | https, a hostname, no userinfo, query or fragment |
+| `url` | registry | https to a hostname, or plain http to a literal address ([Local servers](#local-servers)); no userinfo, query or fragment |
 | `credential` | registry | the name of a secret, or `null` |
 | `timeout_seconds` | registry | 1 to 45, default 30 |
 | `max_calls_per_minute` | registry | 1 to 600, default 60, for `tools/call` and `resources/read` |
@@ -279,10 +279,43 @@ URI routes to at most one server.
 
 The broker speaks Streamable HTTP only. Each server gets its own network gate
 built from its URL, which allows https to that host and nothing else
-([06](06-network-gate.md)). The session opens on first use with `initialize`
+([06](06-network-gate.md)), or plain http to that one address
+([Local servers](#local-servers)). The session opens on first use with `initialize`
 and `notifications/initialized`, carries `Mcp-Session-Id` and
 `MCP-Protocol-Version` afterwards, and opens again once when the server
 answers 404. A JSON or `text/event-stream` answer is accepted.
+
+### Local servers
+
+An MCP server on the runner's own host, such as a code graph, rarely has
+https or a domain. A server url may therefore be plain http to a literal
+address: `http://127.0.0.1:8765/mcp` or `http://[::1]:8765/mcp`, never a
+name, `localhost` included.
+
+- The API takes any such address except link-local, multicast, unspecified
+  and broadcast ones; it cannot know the runner, so it decides nothing more.
+- The runner decides on every call, from its own settings
+  ([04](04-runner-design.md#configuration)): loopback (`127.0.0.0/8`, `::1`)
+  always, another address only when `NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS`
+  lists exactly that `IP:port`. The API cannot widen it.
+- The API and the web UI of naos are refused whatever the list says: their
+  `host:port` from `NAOS_AGENT_API_URL` and `NAOS_AGENT_WEB_URL`, and their
+  ports on any loopback address. A naos service reached at another address of
+  its host is not recognized, so do not list one.
+- Redirects are not followed, the environment's proxy is ignored, and the
+  answer has the limits of any server. The audit names the target as
+  `IP:port` under the rule `unsecured`, or the reason it was refused.
+- Loopback means the host of the runner that claims the Run, so a Run that
+  calls one should name its `runner` ([03](03-api-design.md#profiles)).
+- Outside loopback the credential and everything the agent sends travel
+  unencrypted. `http_request`, the model gateway and image downloads keep
+  their own rules: none of them reaches such an address.
+
+The agent is untrusted, and a code graph server holds records other sessions
+act on. Allow only the read tools the agent needs, pin the project with an
+argument rule where the server takes one (and check what a call without that
+argument does), and never grant tools that save or drop memories, plans or
+prompts.
 
 A session belongs to one Run. Two Runs that name the same server open two
 sessions, and the broker closes the sessions of a Run with an HTTP `DELETE`
@@ -468,6 +501,9 @@ The broker tests in `packages/runner/src/libs/mcp/tests.rs` verify that:
 - a slow destination times out and an unreachable one is a tool error;
 - an allowed upstream tool is listed and answers over JSON and event streams,
   with the Bearer credential and the session header;
+- a server on the runner's loopback answers over plain http, one at an
+  address of naos is never called, and plain http to a name, a link-local
+  address or with userinfo is an invalid policy;
 - a tool or server outside the policy, and a missing or expired credential,
   never reach the server;
 - a credential the server echoes is redacted;

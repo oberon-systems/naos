@@ -91,8 +91,11 @@ directory inside it, so the binaries live in `/usr/local/libexec/naos-runner`.
 An upgrade removes the old `/opt/naos/runner-bin`.
 
 The other flags are `--name`, `--capacity`, `--zone`, `--labels`,
+`--web-url`, `--allowed-unsecured-connections`,
 `--systemd`/`--no-systemd`, `--linger`/`--no-linger`, `--release` and `--yes`;
-`--help` lists them. The settings land in `runner.env`, which the unit hands
+`--help` lists them. Give `--web-url` when the web UI runs where a Run's MCP
+server could reach it, on this host above all
+([08](08-mcp-gate.md#local-servers)). The settings land in `runner.env`, which the unit hands
 to the runner through `NAOS_AGENT_ENV_FILE`.
 
 ## Upgrade

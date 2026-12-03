@@ -30,6 +30,7 @@ fn setup(runtime: FakeRuntime) -> (TempDir, Agent<FakeApi, FakeRuntime>) {
             git_binary: "/bin/false".into(),
             virtiofsd_binary: "/bin/false".into(),
             image_max_bytes: 1024,
+            unsecured: Default::default(),
         },
     };
     let images = Box::new(FakeSource::new(b"qcow2-alpha"));

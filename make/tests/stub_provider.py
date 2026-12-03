@@ -198,7 +198,39 @@ class Provider(BaseHTTPRequestHandler):
         self._send(200, body.encode(), "text/event-stream")
 
 
+class Mcp(BaseHTTPRequestHandler):
+    """An MCP server on the runner's host, over plain http, as a code graph would be."""
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length", "0"))
+        message = json.loads(self.rfile.read(length) or b"{}")
+        if "id" not in message:
+            self.send_response(202)
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return
+        results: dict[str, object] = {
+            "initialize": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "local", "version": "1"},
+            },
+            "tools/list": {"tools": [{"name": "search", "inputSchema": {"type": "object"}}]},
+            "tools/call": {"content": [{"type": "text", "text": "local-found"}], "isError": False},
+        }
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": results.get(message["method"])}
+        body = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 def main() -> None:
+    if sys.argv[1] == "mcp":
+        ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Mcp).serve_forever()
+        return
     port, cert, key = int(sys.argv[1]), sys.argv[2], sys.argv[3]
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)

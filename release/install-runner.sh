@@ -26,6 +26,9 @@ asked on the terminal; --yes, or no terminal, turns a missing value into an erro
   --capacity N                Runs at once (default 1)
   --zone ZONE                 zone label
   --labels A,B                labels
+  --web-url URL               the naos web ui, which no Run may reach as an MCP server
+  --allowed-unsecured-connections IP:PORT,...
+                              plain http MCP servers off this host the runner may reach
   --systemd | --no-systemd    install the systemd unit (default: yes)
   --linger | --no-linger      keep the user unit running without a login (xdg)
   --yes                       never ask
@@ -92,6 +95,8 @@ token_file=''
 capacity=''
 zone=''
 labels=''
+web_url=''
+unsecured=''
 systemd=''
 linger=''
 yes=''
@@ -107,6 +112,8 @@ while [ $# -gt 0 ]; do
     --capacity) need_value "$1" $# && capacity="$2" && shift ;;
     --zone) need_value "$1" $# && zone="$2" && shift ;;
     --labels) need_value "$1" $# && labels="$2" && shift ;;
+    --web-url) need_value "$1" $# && web_url="$2" && shift ;;
+    --allowed-unsecured-connections) need_value "$1" $# && unsecured="$2" && shift ;;
     --systemd) systemd=yes ;;
     --no-systemd) systemd=no ;;
     --linger) linger=yes ;;
@@ -324,6 +331,8 @@ configure() {
         [ -z "$capacity" ] || echo "NAOS_AGENT_CAPACITY=$capacity"
         [ -z "$zone" ] || echo "NAOS_AGENT_ZONE=$zone"
         [ -z "$labels" ] || echo "NAOS_AGENT_LABELS=$labels"
+        [ -z "$web_url" ] || echo "NAOS_AGENT_WEB_URL=$web_url"
+        [ -z "$unsecured" ] || echo "NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS=$unsecured"
     } >"$env_file.new"
     chmod 0600 "$env_file.new"
     mv "$env_file.new" "$env_file"
@@ -494,6 +503,8 @@ name="${name:-$(setting NAOS_AGENT_NAME)}"
 capacity="${capacity:-$(setting NAOS_AGENT_CAPACITY)}"
 zone="${zone:-$(setting NAOS_AGENT_ZONE)}"
 labels="${labels:-$(setting NAOS_AGENT_LABELS)}"
+web_url="${web_url:-$(setting NAOS_AGENT_WEB_URL)}"
+unsecured="${unsecured:-$(setting NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS)}"
 ask api_url "naos api url" "" --api-url
 ask name "runner name" "$(uname -n)" --name
 if [ ! -f "$env_file" ]; then

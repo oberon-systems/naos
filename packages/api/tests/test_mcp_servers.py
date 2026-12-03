@@ -317,3 +317,51 @@ def test_the_registry_needs_an_operator(raw_client: TestClient) -> None:
     assert raw_client.post("/api/v1/mcp-servers", json={}).status_code == 401
     assert raw_client.patch("/api/v1/mcp-servers/alpha", json={}).status_code == 401
     assert raw_client.post("/api/v1/mcp-servers/alpha/disable").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("url", "stored"),
+    [
+        ("http://127.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"),
+        ("http://[::1]:9000/mcp", "http://[::1]:9000/mcp"),
+        ("http://[0:0:0:0:0:0:0:1]:9000", "http://[::1]:9000/"),
+        ("http://203.0.113.10:80/mcp", "http://203.0.113.10/mcp"),
+        ("http://[::ffff:127.0.0.1]:8080/mcp", "http://127.0.0.1:8080/mcp"),
+    ],
+)
+def test_a_server_at_a_literal_address_takes_plain_http(
+    client: TestClient, url: str, stored: str
+) -> None:
+    created = client.post("/api/v1/mcp-servers", json={"name": "alpha", "url": url})
+
+    assert created.status_code == 201, created.text
+    assert created.json()["url"] == stored
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8080/mcp",
+        "http://127.1:8080/mcp",
+        "http://127.000.000.001:8080/mcp",
+        "http://[127.0.0.1]:8080/mcp",
+        "http://127.0.0.1:0/mcp",
+        "http://127.0.0.1:65536/mcp",
+        "http://user@127.0.0.1/mcp",
+        "http://127.0.0.1/mcp?token=alpha",
+        "http://127.0.0.1/mcp#alpha",
+        "http://169.254.169.254/latest",
+        "http://[::ffff:169.254.169.254]/latest",
+        "http://[fe80::1]/mcp",
+        "http://0.0.0.0:8080/mcp",
+        "http://[::]:8080/mcp",
+        "http://224.0.0.1/mcp",
+        "http://255.255.255.255/mcp",
+    ],
+)
+def test_plain_http_never_takes_a_name_or_an_address_naos_never_reaches(
+    client: TestClient, url: str
+) -> None:
+    assert client.post("/api/v1/mcp-servers", json={"name": "alpha", "url": url}).status_code == 422
+    _server(client)
+    assert client.patch("/api/v1/mcp-servers/alpha", json={"url": url}).status_code == 422

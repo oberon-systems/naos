@@ -1139,7 +1139,7 @@ def _servers() -> list[Row]:
     ]
     return [
         _server("alpha", "alpha-token", 30, 60, runs=[HELD, PENDING], updated_at=NOW - 600),
-        _server("beta", None, 15, 120),
+        _server("beta", None, 15, 120, url="http://127.0.0.1:8765/mcp"),
         _server("gamma", None, 30, 60, policies=[], disabled_at=NOW - 7200),
         *built_in,
     ]

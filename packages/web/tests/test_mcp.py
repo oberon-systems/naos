@@ -47,6 +47,8 @@ def test_a_row_names_the_entry_its_policies_and_runs(client: TestClient) -> None
 
     assert body.count(ROW) == 6
     assert "https://alpha.example.com/mcp" in body
+    assert "https \u00b7 Streamable HTTP" in body
+    assert "http \u00b7 Streamable HTTP" in body
     assert 'href="/secrets/alpha-token"' in body
     assert "30s \u00b7 60/min" in body
     assert f'href="/policies/{MCPPOL}"' in body
@@ -63,7 +65,7 @@ def test_a_row_names_the_entry_its_policies_and_runs(client: TestClient) -> None
         ({"state": "built-in"}, ["shell", "network", "secrets"]),
         ({"state": "unused"}, ["gamma", "network"]),
         ({"q": "alpha-token"}, ["alpha"]),
-        ({"q": "BETA.example"}, ["beta"]),
+        ({"q": "127.0.0.1:8765"}, ["beta"]),
     ],
 )
 def test_search_and_filters_narrow_the_table(

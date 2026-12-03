@@ -1,5 +1,6 @@
 import json
 import re
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, StrictInt
@@ -49,6 +50,7 @@ _BOUNDS = ("minimum", "maximum")
 _UNSHARED = ("(?=", "(?!", "(?<=", "(?<!", "(?P=", "(?(", "(?>")
 
 _URL = re.compile(r"https://([^/:?#@\[\]]+)(?::([0-9]{1,5}))?(/[\x21-\x7e]*)?")
+_PLAIN = re.compile(r"http://([0-9.]+|\[[0-9A-Fa-f:.]+\])(?::([0-9]{1,5}))?(/[\x21-\x7e]*)?")
 
 
 class ConstraintIn(StrictModel):
@@ -85,6 +87,41 @@ def https_url(raw: str, what: str = "server") -> str:
         raise PolicyError(f"{what} url {raw!r} has an invalid port")
     authority = resolve_host(host) + (f":{int(port)}" if port and int(port) != 443 else "")
     return f"https://{authority}{path or '/'}"
+
+
+def server_url(raw: str) -> str:
+    """https to a hostname, or plain http to a literal address the runner decides on."""
+    if not raw.startswith("http://"):
+        return https_url(raw)
+    refused = PolicyError(
+        f"server url {raw!r} over plain http must name a literal address, "
+        "without userinfo, query or fragment"
+    )
+    match = _PLAIN.fullmatch(raw)
+    if match is None or "?" in raw or "#" in raw:
+        raise refused
+    host, port, path = match.groups()
+    try:
+        address = ip_address(host.removeprefix("[").removesuffix("]"))
+    except ValueError:
+        raise refused from None
+    if (address.version == 6) != host.startswith("[") or (
+        port is not None and not 0 < int(port) < 65536
+    ):
+        raise refused
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    # Link-local holds a cloud's metadata service; the others are no single host at all.
+    if (
+        address.is_unspecified
+        or address.is_multicast
+        or address.is_link_local
+        or address == IPv4Address("255.255.255.255")
+    ):
+        raise PolicyError(f"server url {raw!r} names an address naos never reaches")
+    shown = f"[{address}]" if address.version == 6 else str(address)
+    authority = shown + (f":{int(port)}" if port and int(port) != 80 else "")
+    return f"http://{authority}{path or '/'}"
 
 
 def _shared_regex(pattern: str, what: str) -> None:

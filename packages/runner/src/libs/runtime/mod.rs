@@ -31,7 +31,7 @@ use crate::libs::ids::random_hex;
 use crate::libs::image::{ImageCache, ImageSource};
 use crate::libs::mcp::{self, McpGate};
 use crate::libs::model::{self, ModelGate};
-use crate::libs::network::NetworkGate;
+use crate::libs::network::{NetworkGate, Unsecured};
 use crate::libs::overlay::merge::{Decision, Outcome};
 use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
@@ -180,6 +180,7 @@ pub struct QemuRuntime {
     qemu_img: PathBuf,
     git_binary: PathBuf,
     virtiofsd_binary: PathBuf,
+    unsecured: Arc<Unsecured>,
     /// This program, which also serves the secret mounts.
     own_binary: PathBuf,
     mount_links: Mutex<HashMap<String, MountLink>>,
@@ -203,6 +204,7 @@ impl QemuRuntime {
             qemu_img: config.qemu_img.clone(),
             git_binary: config.git_binary.clone(),
             virtiofsd_binary: config.virtiofsd_binary.clone(),
+            unsecured: Arc::clone(&config.unsecured),
             own_binary: std::env::current_exe()?,
             mount_links: Mutex::new(HashMap::new()),
             gates: Mutex::new(HashMap::new()),
@@ -223,7 +225,7 @@ impl QemuRuntime {
                 policy("mount"),
                 &self.git_binary,
             )?,
-            mcp: McpGate::from_snapshot(&run.id, policy("mcp"))?,
+            mcp: McpGate::reaching(&run.id, policy("mcp"), Arc::clone(&self.unsecured))?,
             model: ModelGate::from_snapshot(&run.id, policy("model"))?,
         };
         let granted: Vec<&str> = run

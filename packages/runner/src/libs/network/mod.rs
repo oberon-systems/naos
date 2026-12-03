@@ -11,6 +11,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
+use url::Host;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BODY: usize = 8 * 1024 * 1024;
@@ -134,6 +135,7 @@ pub struct NetworkGate {
     changes: watch::Sender<()>,
     window: Mutex<(Instant, u32)>,
     forbidden: fn(IpAddr) -> bool,
+    plain: Option<(SocketAddr, Arc<Unsecured>)>,
     #[cfg(any(test, feature = "smoke-stubs"))]
     resolved: Option<Vec<IpAddr>>,
     #[cfg(any(test, feature = "smoke-stubs"))]
@@ -148,11 +150,30 @@ impl NetworkGate {
             changes: watch::channel(()).0,
             window: Mutex::new((Instant::now(), 0)),
             forbidden,
+            plain: None,
             #[cfg(any(test, feature = "smoke-stubs"))]
             resolved: None,
             #[cfg(any(test, feature = "smoke-stubs"))]
             roots: Vec::new(),
         })
+    }
+
+    /// Plain http to one literal address of an MCP server, decided by the runner's own settings
+    /// on every call; it never takes a rule of the Run's network policy.
+    pub fn unsecured(run_id: &str, url: &Url, reach: Arc<Unsecured>) -> Result<Self, AgentError> {
+        let ip = match url.host() {
+            Some(Host::Ipv4(ip)) => IpAddr::V4(ip),
+            Some(Host::Ipv6(ip)) => IpAddr::V6(ip),
+            _ => return Err(invalid("plain http needs a literal address")),
+        }
+        .to_canonical();
+        let port = url
+            .port_or_known_default()
+            .filter(|_| url.scheme() == "http" && usable(ip))
+            .ok_or_else(|| invalid(&format!("{ip} cannot be reached over plain http")))?;
+        let mut gate = Self::from_snapshot(run_id, None)?;
+        gate.plain = Some((SocketAddr::new(ip, port), reach));
+        Ok(gate)
     }
 
     pub fn allows_any(&self) -> bool {
@@ -335,6 +356,9 @@ impl NetworkGate {
     /// Resolution is pinned, redirects are disabled so each Location is re-authorized, and the
     /// environment's proxy settings are ignored so neither can be routed around.
     async fn client_for(&self, url: &Url, timeout: Duration) -> Result<Client, AgentError> {
+        if let Some((address, reach)) = &self.plain {
+            return self.plain_client(url, *address, reach, timeout).await;
+        }
         let host = url
             .host_str()
             .ok_or_else(|| AgentError::Runtime("network deny: URL has no hostname".into()))?;
@@ -357,6 +381,39 @@ impl NetworkGate {
         #[cfg(any(test, feature = "smoke-stubs"))]
         let builder = builder.tls_certs_merge(self.roots.clone());
         builder
+            .build()
+            .map_err(|err| failure("client_setup_failed", err))
+    }
+
+    async fn plain_client(
+        &self,
+        url: &Url,
+        address: SocketAddr,
+        reach: &Unsecured,
+        timeout: Duration,
+    ) -> Result<Client, AgentError> {
+        let target = address.to_string();
+        let asked = match url.host() {
+            Some(Host::Ipv4(ip)) => Some(IpAddr::V4(ip)),
+            Some(Host::Ipv6(ip)) => Some(IpAddr::V6(ip)),
+            _ => None,
+        };
+        let same = url.scheme() == "http"
+            && asked.map(|ip| ip.to_canonical()) == Some(address.ip())
+            && url.port_or_known_default() == Some(address.port());
+        let decision = match same {
+            true => reach.decide(address).await,
+            false => Err("not the address of the server"),
+        };
+        if let Err(reason) = decision {
+            audit::network_denied(&self.run_id, "http", &target, NO_RULE, reason);
+            return Err(AgentError::Runtime(format!("network deny: {reason}")));
+        }
+        audit::network_allowed(&self.run_id, "http", &target, "unsecured");
+        Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .timeout(timeout)
             .build()
             .map_err(|err| failure("client_setup_failed", err))
     }
@@ -397,6 +454,96 @@ impl NetworkGate {
         gate.resolved = Some(ips);
         gate.roots = roots;
         Ok(gate)
+    }
+}
+
+/// What a runner lets an MCP server be reached at over plain http: loopback and the addresses its
+/// owner listed, never a service of naos itself.
+#[derive(Debug, Default)]
+pub struct Unsecured {
+    allowed: Vec<SocketAddr>,
+    naos: Vec<(String, u16)>,
+}
+
+impl Unsecured {
+    /// `allowed` is a comma list of `IP:port`, an IPv6 address in brackets; names are refused,
+    /// since DNS would decide where they lead.
+    pub fn parse(allowed: Option<&str>, naos: &[&Url]) -> Result<Self, AgentError> {
+        let reject = |entry: &str| {
+            AgentError::Config(format!(
+                "NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS: {entry:?} is not a usable IP:port"
+            ))
+        };
+        let mut addresses = Vec::new();
+        for entry in allowed.unwrap_or_default().split(',').map(str::trim) {
+            if entry.is_empty() {
+                continue;
+            }
+            let address: SocketAddr = entry.parse().map_err(|_| reject(entry))?;
+            let ip = address.ip().to_canonical();
+            if address.port() == 0 || !usable(ip) {
+                return Err(reject(entry));
+            }
+            addresses.push(SocketAddr::new(ip, address.port()));
+        }
+        let naos = naos
+            .iter()
+            .filter_map(|url| {
+                let host = match url.host()? {
+                    Host::Domain(name) => name.to_owned(),
+                    Host::Ipv4(ip) => ip.to_string(),
+                    Host::Ipv6(ip) => ip.to_string(),
+                };
+                Some((host, url.port_or_known_default()?))
+            })
+            .collect();
+        Ok(Self {
+            allowed: addresses,
+            naos,
+        })
+    }
+
+    // The API or the web may listen on every address of its host, so the same port on a loopback
+    // address counts as theirs too.
+    pub(crate) async fn decide(&self, address: SocketAddr) -> Result<(), &'static str> {
+        let ip = address.ip();
+        if !ip.is_loopback() && !self.allowed.contains(&address) {
+            return Err("not allowed by this runner");
+        }
+        for (host, port) in &self.naos {
+            if *port != address.port() {
+                continue;
+            }
+            let found: Vec<IpAddr> = match host.parse::<IpAddr>() {
+                Ok(own) => vec![own],
+                Err(_) => tokio::net::lookup_host((host.as_str(), *port))
+                    .await
+                    .map_err(|_| "an address of naos did not resolve")?
+                    .map(|own| own.ip())
+                    .collect(),
+            };
+            let taken = |own: &IpAddr| {
+                let own = own.to_canonical();
+                own == ip || own.is_loopback() || own.is_unspecified() || ip.is_loopback()
+            };
+            if found.iter().any(taken) {
+                return Err("a service of naos");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Never a destination over plain http: unspecified, multicast, broadcast and link-local, where a
+/// cloud keeps its metadata service.
+fn usable(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            !(v.is_unspecified() || v.is_multicast() || v.is_broadcast() || v.is_link_local())
+        }
+        IpAddr::V6(v) => {
+            !(v.is_unspecified() || v.is_multicast() || (v.segments()[0] & 0xffc0) == 0xfe80)
+        }
     }
 }
 

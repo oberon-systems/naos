@@ -14,7 +14,7 @@ from naos_api.mcp import (
     ServerName,
     external_servers,
     granted_secrets,
-    https_url,
+    server_url,
 )
 from naos_api.models import AuditEvent, McpServer, Policy, Run
 from naos_api.secrets import SecretName
@@ -214,7 +214,7 @@ def register_server(session: Session, body: ServerCreate) -> McpServer:
     server = McpServer(
         id=f"mcpsrv_{uuid4().hex}",
         name=body.name,
-        url=https_url(body.url),
+        url=server_url(body.url),
         credential=body.credential,
         timeout_seconds=body.timeout_seconds,
         max_calls_per_minute=body.max_calls_per_minute,
@@ -240,7 +240,7 @@ def patch_server(session: Session, name: str, body: ServerPatch, now: int) -> Mc
         value = getattr(body, field)
         if value is None and field != "credential":
             raise PolicyError(f"{field} cannot be null")
-        setattr(server, field, https_url(value) if field == "url" else value)
+        setattr(server, field, server_url(value) if field == "url" else value)
     server.updated_at = now
     session.add(server)
     audit.record(session, "mcp_server_updated", actor="operator", name=name, fields=fields)

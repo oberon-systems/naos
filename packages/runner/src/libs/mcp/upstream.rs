@@ -17,7 +17,7 @@ use super::{CALL_TIMEOUT, PROTOCOL_VERSIONS};
 use crate::libs::api::RunCredential;
 use crate::libs::audit;
 use crate::libs::error::{unparsed, AgentError};
-use crate::libs::network::{GateRequest, NetworkGate};
+use crate::libs::network::{GateRequest, NetworkGate, Unsecured};
 
 const WINDOW: Duration = Duration::from_secs(60);
 const MAX_PAGES: usize = 10;
@@ -27,7 +27,7 @@ const REDACTED: &str = "<redacted>";
 const MAX_REASON: usize = 200;
 const CLOSE_POLL: Duration = Duration::from_millis(50);
 
-type GateFactory = Box<dyn Fn(&str, &Value) -> Result<NetworkGate, AgentError> + Send + Sync>;
+type GateFactory = Box<dyn Fn(&str, &Url) -> Result<NetworkGate, AgentError> + Send + Sync>;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,26 +98,15 @@ pub struct Upstream {
 }
 
 impl Upstream {
-    fn parse(
-        run_id: &str,
-        doc: ServerDoc,
-        scheme: &str,
-        gate: &GateFactory,
-    ) -> Result<Self, AgentError> {
+    fn parse(run_id: &str, doc: ServerDoc, gate: &GateFactory) -> Result<Self, AgentError> {
         let url = Url::parse(&doc.url).map_err(|err| invalid(&format!("{}: {err}", doc.name)))?;
-        let host = url
-            .host_str()
-            .filter(|_| {
-                url.scheme() == scheme && url.username().is_empty() && url.password().is_none()
-            })
-            .ok_or_else(|| invalid(&format!("{} must be reached over {scheme}", doc.name)))?;
+        if url.host().is_none() || !url.username().is_empty() || url.password().is_some() {
+            return Err(invalid(&format!("{} has no usable host", doc.name)));
+        }
         if doc.name.contains("__") || doc.timeout_seconds == 0 || doc.max_calls_per_minute == 0 {
             return Err(invalid(&format!("server {:?} is malformed", doc.name)));
         }
-        let network = gate(
-            run_id,
-            &json!({ "allow": [{ "protocol": scheme, "host": host }] }),
-        )?;
+        let network = gate(run_id, &url)?;
         Ok(Self {
             name: doc.name,
             timeout: Duration::from_secs(doc.timeout_seconds),
@@ -192,7 +181,6 @@ impl Policy {
     fn build(
         run_id: &str,
         document: Option<&Value>,
-        scheme: &str,
         gate: &GateFactory,
         kept: &Self,
     ) -> Result<Self, AgentError> {
@@ -207,7 +195,7 @@ impl Policy {
             .map(
                 |server| match kept.servers.iter().find(|held| held.same(&server)) {
                     Some(held) => Ok(Arc::clone(held)),
-                    None => Upstream::parse(run_id, server, scheme, gate).map(Arc::new),
+                    None => Upstream::parse(run_id, server, gate).map(Arc::new),
                 },
             )
             .collect::<Result<_, AgentError>>()?;
@@ -260,7 +248,6 @@ impl Policy {
 /// The mcp policy one Run holds now and the credentials the API last issued for it.
 pub struct McpGate {
     run_id: String,
-    scheme: &'static str,
     gate: GateFactory,
     policy: Mutex<Arc<Policy>>,
     changes: watch::Sender<()>,
@@ -278,21 +265,37 @@ impl fmt::Debug for McpGate {
 }
 
 impl McpGate {
+    #[cfg(test)]
     pub fn from_snapshot(run_id: &str, document: Option<&Value>) -> Result<Self, AgentError> {
-        let gate = |run_id: &str, policy: &Value| NetworkGate::from_snapshot(run_id, Some(policy));
-        Self::build(run_id, document, "https", Box::new(gate))
+        Self::reaching(run_id, document, Arc::default())
+    }
+
+    /// Each server gets a gate of its own: https to its host only, or plain http to its literal
+    /// address when this runner allows it.
+    pub fn reaching(
+        run_id: &str,
+        document: Option<&Value>,
+        unsecured: Arc<Unsecured>,
+    ) -> Result<Self, AgentError> {
+        let gate = move |run_id: &str, url: &Url| match url.scheme() {
+            "https" => {
+                let host = url.host_str().unwrap_or_default();
+                let policy = json!({ "allow": [{ "protocol": "https", "host": host }] });
+                NetworkGate::from_snapshot(run_id, Some(&policy))
+            }
+            _ => NetworkGate::unsecured(run_id, url, Arc::clone(&unsecured)),
+        };
+        Self::build(run_id, document, Box::new(gate))
     }
 
     fn build(
         run_id: &str,
         document: Option<&Value>,
-        scheme: &'static str,
         gate: GateFactory,
     ) -> Result<Self, AgentError> {
-        let policy = Policy::build(run_id, document, scheme, &gate, &Policy::default())?;
+        let policy = Policy::build(run_id, document, &gate, &Policy::default())?;
         Ok(Self {
             run_id: run_id.to_owned(),
-            scheme,
             gate,
             policy: Mutex::new(Arc::new(policy)),
             changes: watch::channel(()).0,
@@ -316,7 +319,7 @@ impl McpGate {
         if held.document.as_ref() == document {
             return;
         }
-        let built = Policy::build(&self.run_id, document, self.scheme, &self.gate, &held);
+        let built = Policy::build(&self.run_id, document, &self.gate, &held);
         let next = match built {
             Ok(next) => {
                 audit::mcp_policy_configured(&self.run_id);
@@ -752,8 +755,11 @@ impl McpGate {
         document: &Value,
         ips: Vec<std::net::IpAddr>,
     ) -> Result<Self, AgentError> {
-        let gate = move |_: &str, policy: &Value| NetworkGate::local(policy, ips.clone());
-        Self::build(run_id, Some(document), "http", Box::new(gate))
+        let gate = move |_: &str, url: &Url| {
+            let rule = json!({ "protocol": url.scheme(), "host": url.host_str() });
+            NetworkGate::local(&json!({ "allow": [rule] }), ips.clone())
+        };
+        Self::build(run_id, Some(document), Box::new(gate))
     }
 
     pub(crate) fn secret_names(&self) -> Vec<String> {

@@ -1809,3 +1809,75 @@ fn a_secret_is_mounted_only_while_granted_allowed_and_issued() {
     gate.refresh(&issued, &BTreeMap::new());
     assert!(mounted().is_empty());
 }
+
+fn local_server_gates(url: &str, unsecured: &str, naos: &[&str]) -> Result<RunGates, AgentError> {
+    let urls: Vec<url::Url> = naos.iter().map(|url| url.parse().expect("url")).collect();
+    let urls: Vec<&url::Url> = urls.iter().collect();
+    let reach = crate::libs::network::Unsecured::parse(Some(unsecured), &urls).expect("settings");
+    let document = json!({
+        "servers": [{
+            "name": "alpha", "url": url, "credential": null,
+            "timeout_seconds": 30, "max_calls_per_minute": 60,
+        }],
+        "rules": [{"server": "alpha", "tool": "search", "effect": "allow"}],
+    });
+    Ok(RunGates {
+        network: NetworkGate::from_snapshot("run_a", None).expect("policy"),
+        shell: no_shell(),
+        mcp: McpGate::reaching("run_a", Some(&document), Arc::new(reach))?,
+        model: no_model(),
+    })
+}
+
+#[tokio::test]
+async fn a_server_on_the_runners_loopback_answers_over_plain_http() {
+    let server = upstream(answers, false).await;
+    let url = format!("http://{}/mcp", server.address());
+    let gates = local_server_gates(&url, "", &[]).expect("policy");
+
+    let (outcome, replies) = exchange(
+        &gates,
+        call(1, "alpha__search", json!({"query": "beta"})).as_bytes(),
+    )
+    .await;
+
+    assert!(outcome.is_ok());
+    assert_eq!(tool_text(&replies[0]), (false, "found".to_owned()));
+}
+
+#[tokio::test]
+async fn a_server_at_the_address_of_naos_is_never_called() {
+    let server = upstream(answers, false).await;
+    let url = format!("http://{}/mcp", server.address());
+    let api = format!("http://127.0.0.1:{}/", server.address().port());
+    let gates = local_server_gates(&url, "", &[&api]).expect("policy");
+
+    let (outcome, replies) = exchange(
+        &gates,
+        call(1, "alpha__search", json!({"query": "beta"})).as_bytes(),
+    )
+    .await;
+
+    assert!(outcome.is_ok());
+    let (failed, text) = tool_text(&replies[0]);
+    assert!(failed && text.contains("a service of naos"), "{text}");
+    assert!(server
+        .received_requests()
+        .await
+        .expect("recording")
+        .is_empty());
+}
+
+#[test]
+fn plain_http_to_a_name_or_a_link_local_address_is_an_invalid_policy() {
+    for url in [
+        "http://mcp.example.com/mcp",
+        "http://localhost:8080/mcp",
+        "http://169.254.169.254/mcp",
+        "ftp://127.0.0.1/mcp",
+        "http://user@127.0.0.1/mcp",
+    ] {
+        assert!(local_server_gates(url, "", &[]).is_err(), "{url}");
+    }
+    assert!(local_server_gates("https://mcp.example.com/mcp", "", &[]).is_ok());
+}

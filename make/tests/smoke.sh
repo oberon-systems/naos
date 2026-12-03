@@ -1587,6 +1587,9 @@ EOF
     echo "logging Claude Code in with the token of a subscription..."
     check_subscription
 
+    echo "calling an MCP server on the runner's host over plain http..."
+    check_local_mcp
+
     echo "booting the image without an agent it has..."
     check_unknown_agent
 }
@@ -1594,7 +1597,7 @@ EOF
 # Claude Code logs in with the mounted token of a subscription, which the gateway passes on as it
 # is and refuses in any other form.
 check_subscription() {
-    local run_id
+    local run_id agents_policy agents_gates
     acurl -fsS "$api/api/v1/secrets" -o /dev/null -d @- <<EOF
 {"name": "claude-token", "value": "$subscription_token", "mount": "/run/secrets/claude-token"}
 EOF
@@ -1629,6 +1632,51 @@ EOF
     ! grep -qF -- "$subscription_token" "$TEMP_DIR/agent.log" "$TEMP_DIR/api.log" ||
         fail "the token of the subscription reached a log"
     stop_agents "$run_id"
+}
+
+# A server on the runner's loopback answers over plain http; naos's own API and web never do.
+check_local_mcp() {
+    local run_id name agents_gates
+    local mcp_port
+    mcp_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" mcp "$mcp_port" >>"$TEMP_DIR/stub.log" 2>&1 &
+    local_mcp=$!
+    for name in "local=http://127.0.0.1:$mcp_port/mcp" "naosapi=$api/mcp" "naosweb=$web/mcp"; do
+        acurl -fsS "$api/api/v1/mcp-servers" -o /dev/null \
+            -d "{\"name\": \"${name%%=*}\", \"url\": \"${name#*=}\"}"
+    done
+    agents_gates="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mcp", "document": {"rules": [
+  {"server": "local", "tool": "search", "effect": "allow"},
+  {"server": "naosapi", "tool": "search", "effect": "allow"},
+  {"server": "naosweb", "tool": "search", "effect": "allow"}
+]}}
+EOF
+    )"
+    run_id="$(agent_run goose local)"
+    wait_for 300 side_booted "$run_id"
+    run="$run_id" console_log="$TEMP_DIR/local-mcp.log" guest \
+        "cat > /tmp/rpc <<'JSON'" \
+        '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"local__search","arguments":{}}}' \
+        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"naosapi__search","arguments":{}}}' \
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"naosweb__search","arguments":{}}}' \
+        "JSON" \
+        "{ cat /tmp/rpc; sleep 10; } | naos-mcp"
+    grep -q '"id":2,.*local-found' "$TEMP_DIR/local-mcp.log" ||
+        fail "the server on the runner's loopback did not answer"
+    for name in naosapi naosweb; do
+        grep '"event":"mcp_call"' "$TEMP_DIR/agent.log" | grep -q "\"server\":\"$name\",\"tool\":\"search\"" ||
+            fail "the runner logged no call of $name"
+    done
+    [ "$(grep '"event":"network_denied"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep -c 'a service of naos')" -ge 2 ] || fail "the runner did not refuse the api and the web"
+    grep '"event":"network_allowed"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep -q "\"host\":\"127.0.0.1:$mcp_port\".*\"rule\":\"unsecured\"" ||
+        fail "the call of the local server was not audited"
+    ! grep -q '"POST /mcp HTTP' "$TEMP_DIR/api.log" "$TEMP_DIR/web.log" || fail "a Run reached the api or the web"
+    stop_agents "$run_id"
+    kill "$local_mcp" 2>/dev/null || true
 }
 
 run_completed() {
@@ -1700,6 +1748,7 @@ start_agent() {
         NAOS_AGENT_ENROLLMENT_TOKEN_FILE="$TEMP_DIR/enrollment" \
         NAOS_AGENT_VM_DIR="$TEMP_DIR/runs" \
         NAOS_AGENT_SMOKE_CA_FILE="$TEMP_DIR/ca.crt" \
+        NAOS_AGENT_WEB_URL="$web" \
         setsid cargo run -q -p naos-runner --features smoke-stubs >>"$TEMP_DIR/agent.log" 2>&1 &
     agent=$!
 }

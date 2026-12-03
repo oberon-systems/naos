@@ -20,6 +20,8 @@ fn raw() -> RawConfig {
         labels: None,
         state_dir: STATE_DIR.into(),
         enrollment_token_file: TOKEN_FILE.into(),
+        web_url: None,
+        allowed_unsecured_connections: None,
     }
 }
 
@@ -49,6 +51,8 @@ fn full_env(env: &mut EnvSetter) {
     env.del("NAOS_AGENT_ZONE");
     env.del("NAOS_AGENT_LABELS");
     env.del("NAOS_AGENT_ENV_FILE");
+    env.del("NAOS_AGENT_WEB_URL");
+    env.del("NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS");
 }
 
 fn runtime() -> RuntimeConfig {
@@ -312,4 +316,51 @@ fn labels_outside_the_alphabet_or_too_many_are_refused() {
     assert!(parse_labels("-leading").is_err());
     assert!(parse_labels(&"x,".repeat(17)).is_err());
     assert!(parse_labels(&"a".repeat(33)).is_err());
+}
+
+#[test]
+fn the_web_url_and_the_unsecured_list_are_checked_when_the_runner_starts() {
+    let with = |web: Option<&str>, allowed: Option<&str>| {
+        let raw = RawConfig {
+            web_url: web.map(Into::into),
+            allowed_unsecured_connections: allowed.map(Into::into),
+            ..raw()
+        };
+        Config::parse(raw, || Ok(runtime()))
+    };
+
+    assert!(with(None, None).is_ok());
+    assert!(with(Some(""), Some("")).is_ok());
+    assert!(with(Some("https://naos.example.com"), Some("203.0.113.10:8080")).is_ok());
+    for web in ["naos.example.com", "ftp://naos.example.com", "http://"] {
+        assert!(with(Some(web), None).is_err(), "{web}");
+    }
+    for allowed in ["mcp.example.com:80", "169.254.169.254:80", "203.0.113.10"] {
+        assert!(with(None, Some(allowed)).is_err(), "{allowed}");
+    }
+}
+
+#[tokio::test]
+async fn the_api_and_the_web_are_never_reached_over_plain_http() {
+    let raw = RawConfig {
+        api_url: "http://127.0.0.1:8000".into(),
+        web_url: Some("http://127.0.0.1:8080/".into()),
+        ..raw()
+    };
+    let config = Config::parse(raw, || Ok(runtime())).expect("config");
+    let unsecured = &config.runtime.unsecured;
+
+    for refused in ["127.0.0.1:8000", "127.0.0.1:8080"] {
+        assert!(
+            unsecured
+                .decide(refused.parse().expect("address"))
+                .await
+                .is_err(),
+            "{refused}"
+        );
+    }
+    assert!(unsecured
+        .decide("127.0.0.1:9000".parse().expect("address"))
+        .await
+        .is_ok());
 }
