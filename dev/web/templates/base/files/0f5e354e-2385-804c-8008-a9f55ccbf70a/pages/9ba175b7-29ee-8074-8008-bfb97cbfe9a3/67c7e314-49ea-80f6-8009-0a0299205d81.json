@@ -1,0 +1,173 @@
+{
+  "id": "67c7e314-49ea-80f6-8009-0a0299205d81",
+  "name": "Text",
+  "type": "text",
+  "x": 1410,
+  "y": 1555.0000000000002,
+  "width": 554,
+  "height": 31,
+  "rotation": 0,
+  "selrect": {
+    "x": 1410,
+    "y": 1555.0000000000002,
+    "width": 554,
+    "height": 31,
+    "x1": 1410,
+    "y1": 1555.0000000000002,
+    "x2": 1964,
+    "y2": 1586.0000000000002
+  },
+  "points": [
+    {
+      "x": 1410,
+      "y": 1555.0000000000002
+    },
+    {
+      "x": 1964,
+      "y": 1555.0000000000002
+    },
+    {
+      "x": 1964,
+      "y": 1586.0000000000002
+    },
+    {
+      "x": 1410,
+      "y": 1586.0000000000002
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "67c7e314-49ea-80f6-8009-0a0299205d76",
+  "frameId": "67c7e314-49ea-80f6-8009-0a0299205d76",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#93370d",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "The credential is naos's access to the server. The broker sends it as a Bearer header from the host; an agent never lists or receives it. A secret an agent may read is granted in an mcp policy instead."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#93370d",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fill",
+  "pageId": "9ba175b7-29ee-8074-8008-bfb97cbfe9a3",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 1410,
+      "y": 1568.600000202656,
+      "width": 539.1124877929688,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 539.1124877929688,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#93370d",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "The credential is naos's access to the server. The broker sends it as a Bearer header from the host; an agent never "
+    },
+    {
+      "x": 1410,
+      "y": 1584.0000000000002,
+      "width": 382.13751220703125,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 382.13751220703125,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#93370d",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "lists or receives it. A secret an agent may read is granted in an mcp policy instead."
+    }
+  ]
+}

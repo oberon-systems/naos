@@ -1,0 +1,108 @@
+{
+  "id": "67c7e314-49ea-80f6-8009-0a01ab2b31ee",
+  "name": "provider alpha",
+  "type": "frame",
+  "x": 4424,
+  "y": 1508,
+  "width": 592,
+  "height": 342.0000000000007,
+  "rotation": 0,
+  "selrect": {
+    "x": 4424,
+    "y": 1508,
+    "width": 592,
+    "height": 342.0000000000007,
+    "x1": 4424,
+    "y1": 1508,
+    "x2": 5016,
+    "y2": 1850.0000000000007
+  },
+  "points": [
+    {
+      "x": 4424,
+      "y": 1508.0000000000002
+    },
+    {
+      "x": 5016,
+      "y": 1508.0000000000002
+    },
+    {
+      "x": 5016,
+      "y": 1850.000000000001
+    },
+    {
+      "x": 4424,
+      "y": 1850.000000000001
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "67c7e314-49ea-80f6-8009-0a01ab2b31e3",
+  "frameId": "67c7e314-49ea-80f6-8009-0a01ab2b31e3",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 12,
+    "p2": 12,
+    "p3": 12,
+    "p4": 12
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 8,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 10,
+    "columnGap": 10
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 8,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 8,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 8,
+  "fills": [],
+  "shapes": [
+    "67c7e314-49ea-80f6-8009-0a01de765ae5",
+    "67c7e314-49ea-80f6-8009-0a01ab2b31f0",
+    "67c7e314-49ea-80f6-8009-0a01bbc6ee0b",
+    "67c7e314-49ea-80f6-8009-0a01ab2b31f1",
+    "67c7e314-49ea-80f6-8009-0a01ab2b31f2",
+    "67c7e314-49ea-80f6-8009-0a01ab2b31f3",
+    "67c7e314-49ea-80f6-8009-0a01ab2b31f4"
+  ]
+}

@@ -7,11 +7,11 @@
     "components/v2",
     "fdata/shape-data-type"
   ],
-  "teamId": "a3b5ce91-99e0-81a7-8009-064e758c2a5e",
+  "teamId": "f95686fb-890b-812a-8009-0a00f34de340",
   "hasMediaTrimmed": false,
   "name": "base",
-  "revn": 447,
-  "modifiedAt": "2026-11-30T11:41:54.205717Z",
+  "revn": 456,
+  "modifiedAt": "2026-12-03T08:18:57.048313Z",
   "vern": 0,
   "id": "0f5e354e-2385-804c-8008-a9f55ccbf70a",
   "isShared": false,
@@ -102,6 +102,6 @@
     "0024b-fix-stroke-cap-placement"
   ],
   "version": 67,
-  "projectId": "a3b5ce91-99e0-81a7-8009-064e758f313f",
-  "createdAt": "2026-11-30T11:14:13.204098Z"
+  "projectId": "f95686fb-890b-812a-8009-0a00f350606a",
+  "createdAt": "2026-12-03T08:09:23.551046Z"
 }

@@ -1,0 +1,173 @@
+{
+  "id": "67c7e314-49ea-80f6-8009-0a01de765ae5",
+  "name": "subscription note",
+  "type": "text",
+  "x": 4436,
+  "y": 1807.0000000000007,
+  "width": 568,
+  "height": 31,
+  "rotation": 0,
+  "selrect": {
+    "x": 4436,
+    "y": 1807.0000000000007,
+    "width": 568,
+    "height": 31,
+    "x1": 4436,
+    "y1": 1807.0000000000007,
+    "x2": 5004,
+    "y2": 1838.0000000000007
+  },
+  "points": [
+    {
+      "x": 4436,
+      "y": 1807.0000000000007
+    },
+    {
+      "x": 5004,
+      "y": 1807.0000000000007
+    },
+    {
+      "x": 5004,
+      "y": 1838.0000000000007
+    },
+    {
+      "x": 4436,
+      "y": 1838.0000000000007
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "67c7e314-49ea-80f6-8009-0a01ab2b31ee",
+  "frameId": "67c7e314-49ea-80f6-8009-0a01ab2b31ee",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "The credential is the token of claude setup-token, kept as a mounted secret. A Run with this policy must use the claude harness, and its mcp policy must grant that secret; naos never shows its value."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fill",
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 4436,
+      "y": 1820.6000002026565,
+      "width": 560.9625244140625,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 560.9625244140625,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "The credential is the token of claude setup-token, kept as a mounted secret. A Run with this policy must use the claude "
+    },
+    {
+      "x": 4436,
+      "y": 1836.0000000000007,
+      "width": 368.51251220703125,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 368.51251220703125,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "harness, and its mcp policy must grant that secret; naos never shows its value."
+    }
+  ]
+}

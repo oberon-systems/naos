@@ -1,0 +1,198 @@
+{
+  "id": "67c7e314-49ea-80f6-8009-0a02d1812e42",
+  "name": "Text",
+  "type": "text",
+  "x": 1410,
+  "y": 1472,
+  "width": 554,
+  "height": 47,
+  "rotation": 0,
+  "selrect": {
+    "x": 1410,
+    "y": 1472,
+    "width": 554,
+    "height": 47,
+    "x1": 1410,
+    "y1": 1472,
+    "x2": 1964,
+    "y2": 1519
+  },
+  "points": [
+    {
+      "x": 1410,
+      "y": 1472
+    },
+    {
+      "x": 1964,
+      "y": 1472
+    },
+    {
+      "x": 1964,
+      "y": 1519
+    },
+    {
+      "x": 1410,
+      "y": 1519
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "67c7e314-49ea-80f6-8009-0a02d1812e41",
+  "frameId": "67c7e314-49ea-80f6-8009-0a02d1812e41",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#b42318",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "Plain http: the credential and every call travel unencrypted. Loopback stays on the runner's host; any other IP:port is reached only when the runner lists it in NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS. The API and the web of naos are never reached."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#b42318",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fill",
+  "pageId": "9ba175b7-29ee-8074-8008-bfb97cbfe9a3",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 1410,
+      "y": 1485.6000002026558,
+      "width": 545.3125,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 545.3125,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#b42318",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Plain http: the credential and every call travel unencrypted. Loopback stays on the runner's host; any other IP:port is "
+    },
+    {
+      "x": 1410,
+      "y": 1501,
+      "width": 532.5375366210938,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 532.5375366210938,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#b42318",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "reached only when the runner lists it in NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS. The API and the "
+    },
+    {
+      "x": 1410,
+      "y": 1516.400001525879,
+      "width": 148.1875,
+      "height": 12.80000114440918,
+      "x1": 0,
+      "y1": 31.600000381469727,
+      "x2": 148.1875,
+      "y2": 44.400001525878906,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#b42318",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "web of naos are never reached."
+    }
+  ]
+}

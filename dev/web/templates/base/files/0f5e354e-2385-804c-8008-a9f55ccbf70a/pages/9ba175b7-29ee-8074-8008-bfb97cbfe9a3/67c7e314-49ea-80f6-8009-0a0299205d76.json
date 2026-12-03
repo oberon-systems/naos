@@ -1,0 +1,108 @@
+{
+  "id": "67c7e314-49ea-80f6-8009-0a0299205d76",
+  "name": "warning",
+  "type": "frame",
+  "x": 1384,
+  "y": 1545.0000000000002,
+  "width": 592,
+  "height": 51,
+  "rotation": 0,
+  "selrect": {
+    "x": 1384,
+    "y": 1545.0000000000002,
+    "width": 592,
+    "height": 51,
+    "x1": 1384,
+    "y1": 1545.0000000000002,
+    "x2": 1976,
+    "y2": 1596.0000000000002
+  },
+  "points": [
+    {
+      "x": 1384,
+      "y": 1545.0000000000002
+    },
+    {
+      "x": 1976,
+      "y": 1545.0000000000002
+    },
+    {
+      "x": 1976,
+      "y": 1596.0000000000002
+    },
+    {
+      "x": 1384,
+      "y": 1596.0000000000002
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "67c7e314-49ea-80f6-8009-0a0299205d72",
+  "frameId": "67c7e314-49ea-80f6-8009-0a0299205d72",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 10,
+    "p2": 12,
+    "p3": 10,
+    "p4": 12
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 8,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 8,
+    "columnGap": 8
+  },
+  "pageId": "9ba175b7-29ee-8074-8008-bfb97cbfe9a3",
+  "layoutItemVSizing": "auto",
+  "r3": 8,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 8,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#fedf89",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 8,
+  "fills": [
+    {
+      "fillColor": "#fffaeb",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "67c7e314-49ea-80f6-8009-0a0299205d81",
+    "67c7e314-49ea-80f6-8009-0a0299205d82"
+  ]
+}
