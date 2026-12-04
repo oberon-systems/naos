@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs the naos runner of a naos release and its systemd unit:
+# Installs the naos runner of a naos release, or of a naos checkout, and its systemd unit:
 #   curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh -s -- --help
+#   release/install-runner.sh --from-local
 set -eu
 
 stamped_release=
@@ -19,6 +20,8 @@ Without a command it installs or upgrades the runner; uninstall removes all of i
 asked on the terminal; --yes, or no terminal, turns a missing value into an error.
 
   --release X.Y.Z             naos release to install (default: the latest)
+  --from-local [DIR]          build and install the runner of the checkout in DIR instead of a release
+                              (default: the checkout holding this script; needs cargo)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos/runner
   --api-url URL               naos api the runner leases from
   --name NAME                 runner name (default: the host name)
@@ -76,18 +79,24 @@ delegate() {
 }
 
 wanted=
+local_mode=
 previous=
 for arg in "$@"; do
     [ "$previous" != --release ] || wanted="$arg"
+    [ "$arg" != --from-local ] || local_mode=yes
     previous="$arg"
 done
 for tool in curl sha256sum; do
     command -v "$tool" >/dev/null || fail "$tool is required"
 done
-target="${wanted:-$(latest_release)}"
-[ "$target" = "$stamped_release" ] || delegate "$target" "$@"
+[ -z "$local_mode" ] || [ -z "$wanted" ] || fail "--release and --from-local exclude each other"
+if [ -z "$local_mode" ]; then
+    target="${wanted:-$(latest_release)}"
+    [ "$target" = "$stamped_release" ] || delegate "$target" "$@"
+fi
 
 command=install
+source_dir=''
 layout=''
 api_url=''
 name=''
@@ -105,6 +114,12 @@ while [ $# -gt 0 ]; do
     case "$1" in
     doctor | uninstall) command="$1" ;;
     --release) need_value "$1" $# && shift ;;
+    --from-local)
+        case "${2:-}" in
+        '' | -* | doctor | uninstall) ;;
+        *) source_dir="$2" && shift ;;
+        esac
+        ;;
     --layout) need_value "$1" $# && layout="$2" && shift ;;
     --api-url) need_value "$1" $# && api_url="$2" && shift ;;
     --name) need_value "$1" $# && name="$2" && shift ;;
@@ -278,6 +293,9 @@ doctor() {
     if [ "$systemd" = yes ]; then
         command -v systemctl >/dev/null || problem "no systemctl" "pass --no-systemd and start the runner yourself"
     fi
+    if [ -n "$local_mode" ]; then
+        command -v cargo >/dev/null || problem "no cargo to build the runner" "install Rust: https://rustup.rs"
+    fi
     if [ "$layout" = system ] && [ "$(id -u)" != 0 ]; then
         command -v sudo >/dev/null || problem "the system layout needs sudo" "install sudo or use --layout xdg"
     fi
@@ -286,6 +304,26 @@ doctor() {
         return 1
     fi
     say "doctor: the host can run the runner"
+}
+
+# The checkout, and the label of what it holds: a tree with uncommitted changes is no commit.
+local_source() {
+    command -v git >/dev/null || fail "git is required with --from-local"
+    source_dir="${source_dir:-$(dirname "$0")/..}"
+    source_dir="$(cd "$source_dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" ||
+        fail "--from-local needs a naos checkout"
+    [ -f "$source_dir/packages/runner/Cargo.toml" ] || fail "$source_dir is not a naos checkout"
+    stamped_runner="local-$(git -C "$source_dir" rev-parse --short HEAD)"
+    [ -z "$(git -C "$source_dir" status --porcelain)" ] || stamped_runner="$stamped_runner-dirty"
+    stamped_release="$stamped_runner"
+}
+
+# The release build, without the stubs the smoke test builds in.
+build_local() {
+    say "building the runner $stamped_runner from $source_dir"
+    (cd "$source_dir" && cargo build --release --locked --quiet -p naos-runner) ||
+        fail "could not build the runner in $source_dir"
+    install_binary "$source_dir/target/release/naos-runner"
 }
 
 download() {
@@ -297,9 +335,13 @@ download() {
     curl -fsSL -o "$tmp/$asset" "$url/$asset" || fail "cannot download $asset"
     (cd "$tmp" && printf '%s  %s\n' "$stamped_runner_sha256" "$asset" | sha256sum -c - >/dev/null) ||
         fail "$asset does not match the checksum of release $stamped_release"
-    put install -d -m 0755 "$bin_dir"
-    put install -m 0755 "$tmp/$asset" "$bin_dir/runner-$stamped_runner"
+    install_binary "$tmp/$asset"
     rm -rf "$tmp"
+}
+
+install_binary() {
+    put install -d -m 0755 "$bin_dir"
+    put install -m 0755 "$1" "$bin_dir/runner-$stamped_runner"
     if [ "$layout" = system ]; then
         as_root ln -sfn "$bin_dir/runner-$stamped_runner" "$bin_dir/runner"
         as_root ln -sfn "$bin_dir/runner" "$link"
@@ -495,6 +537,7 @@ if [ "$command" = uninstall ]; then
     exit 0
 fi
 
+[ -z "$local_mode" ] || local_source
 choose_layout
 paths
 
@@ -518,8 +561,14 @@ fi
 
 doctor || exit 1
 
-download
+if [ -n "$local_mode" ]; then
+    build_local
+    from="$source_dir"
+else
+    download
+    from="naos $stamped_release"
+fi
 configure
 install_unit
-say "runner $stamped_runner of naos $stamped_release installed, $link"
+say "runner $stamped_runner of $from installed, $link"
 [ "$systemd" = yes ] || say "start it with: NAOS_AGENT_ENV_FILE=$env_file $link"
