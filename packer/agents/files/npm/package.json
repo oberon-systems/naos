@@ -6,7 +6,7 @@
     "@anthropic-ai/claude-code": "2.1.329",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@google/gemini-cli": "0.70.0",
-    "@moonshot-ai/kimi-code": "2.7.1",
+    "@moonshot-ai/kimi-code": "2.7.2",
     "@openai/codex": "0.171.0",
     "opencode-ai": "1.19.6"
   }
