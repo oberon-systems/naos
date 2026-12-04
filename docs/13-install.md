@@ -8,6 +8,7 @@ tagged. This document installs, upgrades and checks a stack and its runners.
 
 - [Install the stack](#install-the-stack)
 - [Install a runner](#install-a-runner)
+- [Install from a checkout](#install-from-a-checkout)
 - [Upgrade](#upgrade)
 - [Uninstall](#uninstall)
 - [Check a host](#check-a-host)
@@ -51,7 +52,8 @@ The installer runs the doctor first and stops on any problem. Then it downloads
 the release files, checks them against `SHA256SUMS`, writes `.env`, with the
 master key that signs operator credentials, and the two tokens under `secrets/`
 when they do not exist yet, pulls the images, starts the
-unit and registers the VM image of the release. It prints the web and api urls,
+unit and registers the VM image of the release with its agents manifest, so
+the web UI and the api know which agents the image holds. It prints the web and api urls,
 the token files and the command that installs a runner. A user unit needs
 linger to outlive your login, and the installer asks for it.
 
@@ -97,6 +99,33 @@ The other flags are `--name`, `--capacity`, `--zone`, `--labels`,
 server could reach it, on this host above all
 ([08](08-mcp-gate.md#local-servers)). The settings land in `runner.env`, which the unit hands
 to the runner through `NAOS_AGENT_ENV_FILE`.
+
+## Install from a checkout
+
+`--from-local` installs the code of a naos checkout instead of a release, to
+try it before it is released. Both installers take the checkout as `DIR`, or
+the one they are in when it is left out, and ask the same questions as for a
+release.
+
+```bash
+release/install-stack.sh --from-local
+release/install-runner.sh --from-local --api-url http://127.0.0.1:8080 \
+  --enrollment-token-file ~/.config/naos/stack/secrets/enrollment
+```
+
+The stack builds the api and web images from `docker/` and tags them
+`local-<commit>`, with `-dirty` when the tree holds uncommitted changes. It
+takes `compose.yaml` and `.env.example` from the checkout and pulls only the
+database and the cache. The VM image is not built: the installer registers the
+newest `image-*` release, or the one `--image X.Y.Z` names, checked against the
+`SHA256SUMS` of that release. The runner is built with
+`cargo build --release --locked` and installed as `runner-local-<commit>`, so
+the doctor also asks for `cargo`.
+
+A checkout install upgrades like a release, and a release install over it, or
+the other way round, is an ordinary upgrade. Run the installer again after a
+`git pull` to install the new commit. Pass `--from-local` to `doctor` and
+`uninstall` as well: without it the script of the latest release runs them.
 
 ## Upgrade
 
