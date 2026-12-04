@@ -350,7 +350,7 @@ dependencies = [
  "mio 0.8.11",
  "nix 0.24.3",
  "radix_trie",
- "virtio-queue",
+ "virtio-queue 0.17.0",
  "vm-memory 0.17.1",
  "vmm-sys-util",
 ]
@@ -936,10 +936,10 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "vhost 0.18.1",
+ "vhost",
  "vhost-user-backend",
  "virtio-bindings",
- "virtio-queue",
+ "virtio-queue 0.17.0",
  "vm-memory 0.18.0",
  "vmm-sys-util",
  "wiremock",
@@ -1980,9 +1980,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.3",
- "js-sys",
  "rand",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -1990,19 +1988,6 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
-name = "vhost"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c76d90ce3c6b37d610a5304c9a445cfff580cf8b4b9fd02fb256aaf68552c28a"
-dependencies = [
- "bitflags 2.13.2",
- "libc",
- "uuid",
- "vm-memory 0.17.1",
- "vmm-sys-util",
-]
 
 [[package]]
 name = "vhost"
@@ -2019,16 +2004,16 @@ dependencies = [
 
 [[package]]
 name = "vhost-user-backend"
-version = "0.21.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "783587813a59c42c36519a6e12bb31eb2d7fa517377428252ba4cc2312584243"
+checksum = "f990acd1cc109fe2d1b7fdb14e85a0015da07a27fa7b3832241382acfb3e1633"
 dependencies = [
  "libc",
  "log",
- "vhost 0.15.0",
+ "vhost",
  "virtio-bindings",
- "virtio-queue",
- "vm-memory 0.17.1",
+ "virtio-queue 0.18.0",
+ "vm-memory 0.18.0",
  "vmm-sys-util",
 ]
 
@@ -2052,12 +2037,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "virtio-queue"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f631bfd09362a9b17f0cfd5ca3b0a1b179d153fa276f9ce86919d560891e61d6"
+dependencies = [
+ "libc",
+ "log",
+ "virtio-bindings",
+ "vm-memory 0.18.0",
+ "vmm-sys-util",
+]
+
+[[package]]
 name = "vm-memory"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f39348a049689cabd3377cdd9182bf526ec76a6f823b79903896452e9d7a7380"
 dependencies = [
- "arc-swap",
  "libc",
  "thiserror",
  "winapi",
