@@ -102,14 +102,14 @@ to the runner through `NAOS_AGENT_ENV_FILE`.
 
 ## Install from a checkout
 
-`--from-local` installs the code of a naos checkout instead of a release, to
+`--from-source` installs the code of a naos checkout instead of a release, to
 try it before it is released. Both installers take the checkout as `DIR`, or
 the one they are in when it is left out, and ask the same questions as for a
 release.
 
 ```bash
-release/install-stack.sh --from-local
-release/install-runner.sh --from-local --api-url http://127.0.0.1:8080 \
+release/install-stack.sh --from-source
+release/install-runner.sh --from-source --api-url http://127.0.0.1:8080 \
   --enrollment-token-file ~/.config/naos/stack/secrets/enrollment
 ```
 
@@ -124,7 +124,7 @@ the doctor also asks for `cargo`.
 
 A checkout install upgrades like a release, and a release install over it, or
 the other way round, is an ordinary upgrade. Run the installer again after a
-`git pull` to install the new commit. Pass `--from-local` to `doctor` and
+`git pull` to install the new commit. Pass `--from-source` to `doctor` and
 `uninstall` as well: without it the script of the latest release runs them.
 
 ## Upgrade

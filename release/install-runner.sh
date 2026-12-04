@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the naos runner of a naos release, or of a naos checkout, and its systemd unit:
 #   curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh -s -- --help
-#   release/install-runner.sh --from-local
+#   release/install-runner.sh --from-source
 set -eu
 
 stamped_release=
@@ -20,7 +20,7 @@ Without a command it installs or upgrades the runner; uninstall removes all of i
 asked on the terminal; --yes, or no terminal, turns a missing value into an error.
 
   --release X.Y.Z             naos release to install (default: the latest)
-  --from-local [DIR]          build and install the runner of the checkout in DIR instead of a release
+  --from-source [DIR]         build and install the runner of the checkout in DIR instead of a release
                               (default: the checkout holding this script; needs cargo)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos/runner
   --api-url URL               naos api the runner leases from
@@ -79,18 +79,18 @@ delegate() {
 }
 
 wanted=
-local_mode=
+source_mode=
 previous=
 for arg in "$@"; do
     [ "$previous" != --release ] || wanted="$arg"
-    [ "$arg" != --from-local ] || local_mode=yes
+    [ "$arg" != --from-source ] || source_mode=yes
     previous="$arg"
 done
 for tool in curl sha256sum; do
     command -v "$tool" >/dev/null || fail "$tool is required"
 done
-[ -z "$local_mode" ] || [ -z "$wanted" ] || fail "--release and --from-local exclude each other"
-if [ -z "$local_mode" ]; then
+[ -z "$source_mode" ] || [ -z "$wanted" ] || fail "--release and --from-source exclude each other"
+if [ -z "$source_mode" ]; then
     target="${wanted:-$(latest_release)}"
     [ "$target" = "$stamped_release" ] || delegate "$target" "$@"
 fi
@@ -114,7 +114,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
     doctor | uninstall) command="$1" ;;
     --release) need_value "$1" $# && shift ;;
-    --from-local)
+    --from-source)
         case "${2:-}" in
         '' | -* | doctor | uninstall) ;;
         *) source_dir="$2" && shift ;;
@@ -293,7 +293,7 @@ doctor() {
     if [ "$systemd" = yes ]; then
         command -v systemctl >/dev/null || problem "no systemctl" "pass --no-systemd and start the runner yourself"
     fi
-    if [ -n "$local_mode" ]; then
+    if [ -n "$source_mode" ]; then
         command -v cargo >/dev/null || problem "no cargo to build the runner" "install Rust: https://rustup.rs"
     fi
     if [ "$layout" = system ] && [ "$(id -u)" != 0 ]; then
@@ -308,10 +308,10 @@ doctor() {
 
 # The checkout, and the label of what it holds: a tree with uncommitted changes is no commit.
 local_source() {
-    command -v git >/dev/null || fail "git is required with --from-local"
+    command -v git >/dev/null || fail "git is required with --from-source"
     source_dir="${source_dir:-$(dirname "$0")/..}"
     source_dir="$(cd "$source_dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" ||
-        fail "--from-local needs a naos checkout"
+        fail "--from-source needs a naos checkout"
     [ -f "$source_dir/packages/runner/Cargo.toml" ] || fail "$source_dir is not a naos checkout"
     stamped_runner="local-$(git -C "$source_dir" rev-parse --short HEAD)"
     [ -z "$(git -C "$source_dir" status --porcelain)" ] || stamped_runner="$stamped_runner-dirty"
@@ -537,7 +537,7 @@ if [ "$command" = uninstall ]; then
     exit 0
 fi
 
-[ -z "$local_mode" ] || local_source
+[ -z "$source_mode" ] || local_source
 choose_layout
 paths
 
@@ -561,7 +561,7 @@ fi
 
 doctor || exit 1
 
-if [ -n "$local_mode" ]; then
+if [ -n "$source_mode" ]; then
     build_local
     from="$source_dir"
 else

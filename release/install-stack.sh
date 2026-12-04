@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs or upgrades the naos stack of a naos release, or of a naos checkout: compose, its .env, a systemd unit:
 #   curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh -s -- --help
-#   release/install-stack.sh --from-local
+#   release/install-stack.sh --from-source
 set -eu
 
 stamped_release=
@@ -20,9 +20,9 @@ Without a command it installs or upgrades the stack; uninstall removes all of it
 asked on the terminal; --yes, or no terminal, takes the defaults.
 
   --release X.Y.Z             naos release to install (default: the latest)
-  --from-local [DIR]          install the checkout in DIR instead of a release: api and web are built
+  --from-source [DIR]         install the checkout in DIR instead of a release: api and web are built
                               here (default: the checkout holding this script)
-  --image X.Y.Z               with --from-local: the image release to register (default: the newest)
+  --image X.Y.Z               with --from-source: the image release to register (default: the newest)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos
   --bind ADDRESS              address both ports are published on (default 127.0.0.1)
   --expose                    accept a non-loopback --bind: the web ui acts as the operator
@@ -76,18 +76,18 @@ delegate() {
 }
 
 wanted=
-local_mode=
+source_mode=
 previous=
 for arg in "$@"; do
     [ "$previous" != --release ] || wanted="$arg"
-    [ "$arg" != --from-local ] || local_mode=yes
+    [ "$arg" != --from-source ] || source_mode=yes
     previous="$arg"
 done
 for tool in curl sha256sum; do
     command -v "$tool" >/dev/null || fail "$tool is required"
 done
-[ -z "$local_mode" ] || [ -z "$wanted" ] || fail "--release and --from-local exclude each other"
-if [ -z "$local_mode" ]; then
+[ -z "$source_mode" ] || [ -z "$wanted" ] || fail "--release and --from-source exclude each other"
+if [ -z "$source_mode" ]; then
     target="${wanted:-$(latest_release)}"
     [ "$target" = "$stamped_release" ] || delegate "$target" "$@"
 fi
@@ -110,7 +110,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
     doctor | uninstall) command="$1" ;;
     --release) need_value "$1" $# && shift ;;
-    --from-local)
+    --from-source)
         case "${2:-}" in
         '' | -* | doctor | uninstall) ;;
         *) source_dir="$2" && shift ;;
@@ -135,7 +135,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-[ -z "$image" ] || [ -n "$local_mode" ] || fail "--image goes with --from-local; a release names its own image"
+[ -z "$image" ] || [ -n "$source_mode" ] || fail "--image goes with --from-source; a release names its own image"
 
 interactive() {
     [ -z "$yes" ] && (: </dev/tty) 2>/dev/null
@@ -362,10 +362,10 @@ make_dirs() {
 
 # The checkout, and the label of what it holds: a tree with uncommitted changes is no commit.
 local_source() {
-    command -v git >/dev/null || fail "git is required with --from-local"
+    command -v git >/dev/null || fail "git is required with --from-source"
     source_dir="${source_dir:-$(dirname "$0")/..}"
     source_dir="$(cd "$source_dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" ||
-        fail "--from-local needs a naos checkout"
+        fail "--from-source needs a naos checkout"
     { [ -f "$source_dir/docker/compose.yaml" ] && [ -f "$source_dir/docker/api/Dockerfile" ]; } ||
         fail "$source_dir is not a naos checkout"
     label="local-$(git -C "$source_dir" rev-parse --short HEAD)"
@@ -662,7 +662,7 @@ if [ "$command" = doctor ]; then
 fi
 
 say "every question has a flag, --help lists them"
-if [ -n "$local_mode" ]; then
+if [ -n "$source_mode" ]; then
     local_source
     image_sums
 fi
@@ -720,7 +720,7 @@ api="http://$host:$api_port"
 
 doctor || exit 1
 
-if [ -n "$local_mode" ]; then
+if [ -n "$source_mode" ]; then
     build_local
 else
     fetch
@@ -729,7 +729,7 @@ write_env
 store_mount_roots
 store_allowed_hosts
 store_secret_key
-if [ -n "$local_mode" ]; then
+if [ -n "$source_mode" ]; then
     compose pull --quiet db cache
 else
     compose pull --quiet
@@ -767,8 +767,8 @@ naos $stamped_release is up.
 Install a runner on this host with:
 
 EOF
-if [ -n "$local_mode" ]; then
-    echo "  $source_dir/release/install-runner.sh --from-local $source_dir \\"
+if [ -n "$source_mode" ]; then
+    echo "  $source_dir/release/install-runner.sh --from-source $source_dir \\"
 else
     echo "  curl -fsSL https://github.com/$repo/releases/download/$stamped_release/install-runner.sh | sh -s -- \\"
 fi
