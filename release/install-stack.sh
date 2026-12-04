@@ -333,6 +333,12 @@ doctor() {
     say "doctor: the host can run the stack"
 }
 
+# Once the database ran, its container owns the directory, and only root could hand it back.
+make_dirs() {
+    put install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$dir"
+    [ -d "$db" ] || put install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" "$db"
+}
+
 fetch() {
     tmp="$(mktemp -d)"
     base="https://github.com/$repo/releases/download/$stamped_release"
@@ -341,8 +347,7 @@ fetch() {
     done
     (cd "$tmp" && grep -E ' (compose\.yaml|env\.example)$' SHA256SUMS | sha256sum -c - >/dev/null) ||
         fail "the files of $stamped_release do not match their SHA256SUMS"
-    put install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$dir"
-    put install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" "$db"
+    make_dirs
     [ ! -f "$dir/compose.yaml" ] || cp "$dir/compose.yaml" "$dir/compose.yaml.prev"
     cp "$tmp/compose.yaml" "$dir/compose.yaml"
     cp "$tmp/env.example" "$dir/.env.example"
