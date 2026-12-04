@@ -22,6 +22,7 @@ from naos_api.errors import (
     PolicyNameError,
     ProfileBusyError,
     ProfileConflictError,
+    RefusalError,
     SecretBusyError,
     SecretConflictError,
     SecretKeyError,
@@ -82,6 +83,10 @@ _ERROR_STATUS: dict[type[Exception], int] = {
 
 
 def domain_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, RefusalError):
+        error_id = uuid4().hex
+        log.info("refused %s %s: %s", error_id, exc.code, exc)
+        return JSONResponse({"error": exc.code, "error_id": error_id}, status_code=422)
     return JSONResponse({"detail": str(exc)}, status_code=_ERROR_STATUS.get(type(exc), 400))
 
 

@@ -10,10 +10,13 @@ from naos_api import audit, mcp_servers
 from naos_api.audit import Actor
 from naos_api.clock import now_ts
 from naos_api.errors import (
+    CredentialGrantError,
     IdempotencyConflictError,
     InvalidTransitionError,
     NotFoundError,
     PolicyError,
+    SubscriptionHarnessError,
+    SubscriptionMountError,
 )
 from naos_api.images.service import booted_image, check_agent, check_image
 from naos_api.lifecycle import ACTIVE, TERMINAL, RunStatus, ensure_transition
@@ -143,18 +146,15 @@ def subscription_names(model: dict[str, Any] | None) -> set[str]:
 def check_grants(
     mcp: dict[str, Any] | None, model: dict[str, Any] | None, harness: str | None
 ) -> None:
-    """A secret naos uses itself is never also handed to the agent, but for a subscription."""
+    """A secret naos uses itself is never also handed to the agent, but for a subscription,
+    whose token the agent holds through its secret's mount rather than an mcp grant."""
     granted = set((mcp or {}).get("secrets", []))
     subscriptions = subscription_names(model)
     shared = sorted(granted & (credential_names(mcp, model) - subscriptions))
     if shared:
-        raise PolicyError(f"the mcp policy grants {shared[0]}, a credential naos uses itself")
+        raise CredentialGrantError(f"the mcp policy grants {shared[0]}, a credential naos uses")
     if subscriptions and harness != "claude":
-        raise PolicyError("only the claude harness can use a claude subscription")
-    if missing := sorted(subscriptions - granted):
-        raise PolicyError(
-            f"the mcp policy must grant {missing[0]}, the token of the subscription, to mount it"
-        )
+        raise SubscriptionHarnessError("only the claude harness can use a claude subscription")
 
 
 def create_run(
@@ -183,7 +183,7 @@ def create_run(
     check_agent(session, spec.image.id, spec.harness, model.document if model else None)
     subscriptions = subscription_names(model.document if model else None)
     if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
-        raise PolicyError(f"the secret {unmounted[0]} of the subscription has no mount path")
+        raise SubscriptionMountError(f"the secret {unmounted[0]} of the subscription has no mount")
     profile = session.get(Profile, profile_id) if profile_id else None
     created = {
         "workspace": _workspace(session, refs[PolicyKind.MOUNT]),

@@ -18,6 +18,24 @@ class PolicyError(DomainError):
     """The submitted policy is invalid or does not resolve to a policy."""
 
 
+class RefusalError(PolicyError):
+    """A refusal the web words itself: the answer carries its code, only the log its text."""
+
+    code = "refused"
+
+
+class SubscriptionHarnessError(RefusalError):
+    code = "subscription_needs_claude"
+
+
+class SubscriptionMountError(RefusalError):
+    code = "subscription_token_not_mounted"
+
+
+class CredentialGrantError(RefusalError):
+    code = "secret_granted_to_naos"
+
+
 class PolicyNameError(DomainError):
     """The policy name is taken, or the document is already stored under another name."""
 

@@ -328,7 +328,7 @@ def test_a_run_cannot_grant_a_credential_naos_uses_itself(
     refused = client.post("/api/v1/runs", json=spec_body, headers={"Idempotency-Key": "key-1"})
 
     assert refused.status_code == 422
-    assert name in refused.json()["detail"]
+    assert refused.json()["error"] == "secret_granted_to_naos"
 
 
 @pytest.mark.parametrize("value", ["canary-alpha\u0001", "canary-alpha-" + "x" * 8192])

@@ -403,4 +403,4 @@ def test_a_change_cannot_grant_a_credential_naos_uses_itself(
         refused = _change(client, run_id, policy_id)
 
         assert refused.status_code == 422
-        assert name in refused.json()["detail"]
+        assert refused.json()["error"] == "secret_granted_to_naos"

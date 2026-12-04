@@ -1,5 +1,7 @@
 """Claude Code on a subscription: the provider's credential is also the agent's mounted token."""
 
+import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -105,18 +107,28 @@ def test_a_port_of_the_anthropic_host_is_allowed() -> None:
     assert resolve_model_policy(chosen).providers[0].url == "https://api.anthropic.com:8443"
 
 
-def test_claude_gets_the_token_as_a_credential_and_as_its_mounted_secret(
-    client: TestClient, register: Register, spec_body: dict[str, Any]
-) -> None:
-    _secrets(client)
-    created = _run(client, spec_body, [NAME])
-    assert created.status_code == 201, created.text
+def _runner(client: TestClient, register: Register) -> tuple[str, dict[str, str], str]:
     runner = register()
     bearer = {"Authorization": f"Bearer {runner['token']}"}
     path = f"/api/v1/runners/{runner['runner_id']}"
     client.post(f"{path}/heartbeat", json={"capacity": 1}, headers=bearer)
+    return path, bearer, runner["lease_id"]
 
+
+def _issued(client: TestClient, path: str, bearer: dict[str, str]) -> dict[str, Any]:
     [run] = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+    return dict(run)
+
+
+@pytest.mark.parametrize("grants", [[], [NAME]])
+def test_claude_gets_the_token_mounted_by_its_secret_with_or_without_a_grant(
+    client: TestClient, register: Register, spec_body: dict[str, Any], grants: list[str]
+) -> None:
+    _secrets(client)
+    created = _run(client, spec_body, grants)
+    assert created.status_code == 201, created.text
+
+    run = _issued(client, *_runner(client, register)[:2])
 
     assert set(run["credentials"]) == {NAME, "gamma-key"}
     assert set(run["secrets"]) == {NAME}
@@ -124,29 +136,33 @@ def test_claude_gets_the_token_as_a_credential_and_as_its_mounted_secret(
 
 
 @pytest.mark.parametrize(
-    ("grants", "harness", "mount", "named"),
+    ("grants", "harness", "mount", "code"),
     [
-        ([], "claude", MOUNT, NAME),
-        ([NAME, "gamma-key"], "claude", MOUNT, "gamma-key"),
-        ([NAME], "goose", MOUNT, "claude"),
-        ([NAME], "codex", MOUNT, "claude"),
-        ([NAME], "claude", None, NAME),
+        ([NAME, "gamma-key"], "claude", MOUNT, "secret_granted_to_naos"),
+        ([], "goose", MOUNT, "subscription_needs_claude"),
+        ([], "codex", MOUNT, "subscription_needs_claude"),
+        ([], "claude", None, "subscription_token_not_mounted"),
     ],
 )
-def test_a_subscription_needs_claude_and_its_granted_mounted_token(
+def test_a_refusal_names_its_code_and_an_id_the_log_explains(
     client: TestClient,
     spec_body: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
     grants: list[str],
     harness: str,
     mount: str | None,
-    named: str,
+    code: str,
 ) -> None:
     _secrets(client, mount)
 
-    refused = _run(client, spec_body, grants, harness)
+    with caplog.at_level(logging.INFO, logger="naos_api"):
+        refused = _run(client, spec_body, grants, harness)
 
     assert refused.status_code == 422, refused.text
-    assert named in refused.json()["detail"]
+    body = refused.json()
+    assert set(body) == {"error", "error_id"} and body["error"] == code
+    assert re.fullmatch(r"[0-9a-f]{32}", body["error_id"])
+    assert f"refused {body['error_id']} {code}: " in caplog.text
 
 
 def test_without_a_subscription_the_old_rule_stays(
@@ -157,30 +173,29 @@ def test_without_a_subscription_the_old_rule_stays(
     refused = _run(client, spec_body, [NAME], providers=[_subscription(subscription=False)])
 
     assert refused.status_code == 422
-    assert "naos uses itself" in refused.json()["detail"]
+    assert refused.json()["error"] == "secret_granted_to_naos"
 
 
-def test_a_started_run_keeps_its_token_granted(
+def test_a_started_run_keeps_its_token_mounted_without_a_grant(
     client: TestClient, register: Register, spec_body: dict[str, Any]
 ) -> None:
     _secrets(client)
     run_id = _run(client, spec_body, [NAME]).json()["id"]
-    runner = register()
-    bearer = {"Authorization": f"Bearer {runner['token']}"}
-    path = f"/api/v1/runners/{runner['runner_id']}"
-    client.post(f"{path}/heartbeat", json={"capacity": 1}, headers=bearer)
-    client.get(f"{path}/runs", headers=bearer)
+    path, bearer, lease_id = _runner(client, register)
+    _issued(client, path, bearer)
     for expected, target in (("PENDING", "STARTING"), ("STARTING", "STARTED")):
         client.post(
             f"{path}/runs/{run_id}/transition",
-            json={"lease_id": runner["lease_id"], "expected": expected, "target": target},
+            json={"lease_id": lease_id, "expected": expected, "target": target},
             headers=bearer,
         )
     ungranted = _policy(client, "mcp", {"rules": [LIST]})
 
-    refused = client.post(
+    changed = client.post(
         f"/api/v1/runs/{run_id}/policies", json={"kind": "mcp", "policy_id": ungranted}
     )
 
-    assert refused.status_code == 422
-    assert NAME in refused.json()["detail"]
+    assert changed.status_code == 200, changed.text
+    run = _issued(client, path, bearer)
+    assert set(run["secrets"]) == {NAME}
+    assert run["mounts"] == {NAME: MOUNT}
