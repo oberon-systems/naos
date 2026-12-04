@@ -1,3 +1,27 @@
+## image-0.6.0 (2026-12-04)
+
+### Features
+
+- **runner**: start each agent on the start model of its policy
+- **api**: keep the agents of an image and a start model per agent
+- **model**: run Claude Code on a subscription
+- **image**: add Flightdeck to Claude Code
+- **harness**: let Gemini CLI reach its models
+- **harness**: add Codex and Kimi Code
+- **image**: share the MCP gate port between agents
+- **harness**: choose the agent of a run
+- **runner**: mount granted secrets in the VM from memory
+
+### Bug Fixes
+
+- **image**: point goose's anthropic provider at the model gateway
+
+### Build
+
+- **image**: Bump @moonshot-ai/kimi-code
+- **image**: Bump the agents group across 1 directory with 5 updates
+- **image**: Bump minimatch and @earendil-works/pi-coding-agent
+
 ## image-0.5.2 (2026-11-29)
 
 ### Bug Fixes
