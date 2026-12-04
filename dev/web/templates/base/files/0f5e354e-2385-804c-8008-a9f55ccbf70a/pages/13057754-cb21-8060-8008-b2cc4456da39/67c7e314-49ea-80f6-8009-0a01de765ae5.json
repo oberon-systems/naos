@@ -87,7 +87,7 @@
                   }
                 ],
                 "fontFamily": "Inter Tight",
-                "text": "The credential is the token of claude setup-token, kept as a mounted secret. A Run with this policy must use the claude harness, and its mcp policy must grant that secret; naos never shows its value."
+                "text": "The credential is the token of claude setup-token, a secret with Mount: only mounted secrets are offered here. Claude Code reads it from that file in a Run on the claude harness; naos never shows its value."
               }
             ],
             "typographyRefId": null,
@@ -122,11 +122,11 @@
     {
       "x": 4436,
       "y": 1820.6000002026565,
-      "width": 560.9625244140625,
+      "width": 555.2999877929688,
       "height": 12.800000190734863,
       "x1": 0,
       "y1": 0.800000011920929,
-      "x2": 560.9625244140625,
+      "x2": 555.2999877929688,
       "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -142,16 +142,16 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "The credential is the token of claude setup-token, kept as a mounted secret. A Run with this policy must use the claude "
+      "text": "The credential is the token of claude setup-token, a secret with Mount: only mounted secrets are offered here. Claude "
     },
     {
       "x": 4436,
       "y": 1836.0000000000007,
-      "width": 368.51251220703125,
+      "width": 405.01251220703125,
       "height": 12.799999237060547,
       "x1": 0,
       "y1": 16.200000762939453,
-      "x2": 368.51251220703125,
+      "x2": 405.01251220703125,
       "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -167,7 +167,7 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "harness, and its mcp policy must grant that secret; naos never shows its value."
+      "text": "Code reads it from that file in a Run on the claude harness; naos never shows its value."
     }
   ]
 }

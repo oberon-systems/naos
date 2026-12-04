@@ -3,36 +3,36 @@
   "name": "note",
   "type": "text",
   "x": 11000,
-  "y": 1533,
+  "y": 1550,
   "width": 488,
   "height": 47,
   "rotation": 0,
   "selrect": {
     "x": 11000,
-    "y": 1533,
+    "y": 1550,
     "width": 488,
     "height": 47,
     "x1": 11000,
-    "y1": 1533,
+    "y1": 1550,
     "x2": 11488,
-    "y2": 1580
+    "y2": 1597
   },
   "points": [
     {
       "x": 11000,
-      "y": 1533
+      "y": 1550
     },
     {
       "x": 11488,
-      "y": 1533
+      "y": 1550
     },
     {
       "x": 11488,
-      "y": 1580
+      "y": 1597
     },
     {
       "x": 11000,
-      "y": 1580
+      "y": 1597
     }
   ],
   "transform": {
@@ -87,7 +87,7 @@
                   }
                 ],
                 "fontFamily": "Inter Tight",
-                "text": "A key appears by the name of its secret only; its value never leaves the API. One model belongs to one provider. A subscription provider serves Runs on the claude harness only, and their mcp policy must grant its mounted token."
+                "text": "A key appears by the name of its secret only; its value never leaves the API. One model belongs to one provider. A subscription provider serves Runs on the claude harness only, and Claude Code reads its token from the file the secret mounts."
               }
             ],
             "typographyRefId": null,
@@ -121,7 +121,7 @@
   "positionData": [
     {
       "x": 11000,
-      "y": 1546.6000002026558,
+      "y": 1563.6000002026558,
       "width": 481.25,
       "height": 12.800000190734863,
       "x1": 0,
@@ -146,12 +146,12 @@
     },
     {
       "x": 11000,
-      "y": 1562,
-      "width": 469.26251220703125,
+      "y": 1579,
+      "width": 471.95001220703125,
       "height": 12.799999237060547,
       "x1": 0,
       "y1": 16.200000762939453,
-      "x2": 469.26251220703125,
+      "x2": 471.95001220703125,
       "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -167,16 +167,16 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "provider. A subscription provider serves Runs on the claude harness only, and their mcp policy must "
+      "text": "provider. A subscription provider serves Runs on the claude harness only, and Claude Code reads its "
     },
     {
       "x": 11000,
-      "y": 1577.400001525879,
-      "width": 114.7750015258789,
+      "y": 1594.400001525879,
+      "width": 175.96250915527344,
       "height": 12.80000114440918,
       "x1": 0,
       "y1": 31.600000381469727,
-      "x2": 114.7750015258789,
+      "x2": 175.96250915527344,
       "y2": 44.400001525878906,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -192,7 +192,7 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "grant its mounted token."
+      "text": "token from the file the secret mounts."
     }
   ]
 }

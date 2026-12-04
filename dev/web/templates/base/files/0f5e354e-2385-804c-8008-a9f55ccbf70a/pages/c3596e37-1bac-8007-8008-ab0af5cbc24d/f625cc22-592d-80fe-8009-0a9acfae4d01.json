@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 1990,
       "y": 1278.3000001907349,
-      "width": 120.5625,
-      "height": 12.800000190734863,
-      "x1": 0,
-      "y1": 0,
-      "x2": 120.5625,
-      "y2": 12.800000190734863,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 0,
+      "width": 120.5625,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 1990,
+      "x1": 0,
+      "y2": 12.800000190734863,
       "fills": [
         {
           "fillColor": "#98a2b3",
           "fillOpacity": 1
         }
       ],
+      "x2": 120.5625,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.800000190734863,
       "text": "a Run naming it is refused"
     }
   ]

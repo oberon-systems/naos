@@ -4,17 +4,17 @@
   "type": "text",
   "x": 10248,
   "y": 1772.5000000000005,
-  "width": 145,
+  "width": 159,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 10248,
     "y": 1772.5000000000005,
-    "width": 145,
+    "width": 159,
     "height": 17,
     "x1": 10248,
     "y1": 1772.5000000000005,
-    "x2": 10393,
+    "x2": 10407,
     "y2": 1789.5000000000005
   },
   "points": [
@@ -23,11 +23,11 @@
       "y": 1772.5000000000005
     },
     {
-      "x": 10393,
+      "x": 10407,
       "y": 1772.5000000000005
     },
     {
-      "x": 10393,
+      "x": 10407,
       "y": 1789.5000000000005
     },
     {
@@ -87,7 +87,7 @@
                   }
                 ],
                 "fontFamily": "JetBrains Mono",
-                "text": "claude-token \u00b7 valid"
+                "text": "claude-token \u00b7 mounted"
               }
             ],
             "typographyRefId": null,
@@ -121,11 +121,11 @@
     {
       "x": 10248,
       "y": 1788.5000000000005,
-      "width": 144.0124969482422,
+      "width": 158.41250610351562,
       "height": 16,
       "x1": 0,
       "y1": 0,
-      "x2": 144.0124969482422,
+      "x2": 158.41250610351562,
       "y2": 16,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -141,7 +141,7 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"JetBrains Mono\"",
-      "text": "claude-token \u00b7 valid"
+      "text": "claude-token \u00b7 mounted"
     }
   ]
 }

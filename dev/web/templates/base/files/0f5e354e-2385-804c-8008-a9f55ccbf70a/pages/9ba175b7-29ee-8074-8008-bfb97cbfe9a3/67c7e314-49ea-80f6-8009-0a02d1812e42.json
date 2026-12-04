@@ -120,78 +120,78 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 1410,
       "y": 1485.6000002026558,
-      "width": 545.3125,
-      "height": 12.800000190734863,
-      "x1": 0,
-      "y1": 0.800000011920929,
-      "x2": 545.3125,
-      "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 0.800000011920929,
+      "width": 545.3125,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 1410,
+      "x1": 0,
+      "y2": 13.600000202655792,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 545.3125,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.800000190734863,
       "text": "Plain http: the credential and every call travel unencrypted. Loopback stays on the runner's host; any other IP:port is "
     },
     {
-      "x": 1410,
       "y": 1501,
-      "width": 532.5375366210938,
-      "height": 12.799999237060547,
-      "x1": 0,
-      "y1": 16.200000762939453,
-      "x2": 532.5375366210938,
-      "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 16.200000762939453,
+      "width": 532.5375366210938,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 1410,
+      "x1": 0,
+      "y2": 29,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 532.5375366210938,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.799999237060547,
       "text": "reached only when the runner lists it in NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS. The API and the "
     },
     {
-      "x": 1410,
       "y": 1516.400001525879,
-      "width": 148.1875,
-      "height": 12.80000114440918,
-      "x1": 0,
-      "y1": 31.600000381469727,
-      "x2": 148.1875,
-      "y2": 44.400001525878906,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 31.600000381469727,
+      "width": 148.1875,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 1410,
+      "x1": 0,
+      "y2": 44.400001525878906,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 148.1875,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.80000114440918,
       "text": "web of naos are never reached."
     }
   ]

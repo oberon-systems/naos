@@ -120,78 +120,78 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 2686,
       "y": 208.6000002026558,
-      "width": 431.13751220703125,
-      "height": 12.800000190734863,
-      "x1": 0,
-      "y1": 0.800000011920929,
-      "x2": 431.13751220703125,
-      "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 0.800000011920929,
+      "width": 431.13751220703125,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 2686,
+      "x1": 0,
+      "y2": 13.600000202655792,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 431.13751220703125,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.800000190734863,
       "text": "The credential and every call travel unencrypted. 192.0.2.10:8765 is off loopback: the runner "
     },
     {
-      "x": 2686,
       "y": 224,
-      "width": 418.8125,
-      "height": 12.799999237060547,
-      "x1": 0,
-      "y1": 16.200000762939453,
-      "x2": 418.8125,
-      "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 16.200000762939453,
+      "width": 418.8125,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 2686,
+      "x1": 0,
+      "y2": 29,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 418.8125,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.799999237060547,
       "text": "reaches it only while NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS lists it, and "
     },
     {
-      "x": 2686,
       "y": 239.4000015258789,
-      "width": 123.0625,
-      "height": 12.80000114440918,
-      "x1": 0,
-      "y1": 31.600000381469727,
-      "x2": 123.0625,
-      "y2": 44.400001525878906,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 31.600000381469727,
+      "width": 123.0625,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 2686,
+      "x1": 0,
+      "y2": 44.400001525878906,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 123.0625,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.80000114440918,
       "text": "refuses the call otherwise."
     }
   ]
