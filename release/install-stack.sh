@@ -79,6 +79,7 @@ wanted=
 source_mode=
 previous=
 for arg in "$@"; do
+    case "$arg" in -h | --help) usage && exit 0 ;; esac
     [ "$previous" != --release ] || wanted="$arg"
     [ "$arg" != --from-source ] || source_mode=yes
     previous="$arg"
