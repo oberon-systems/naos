@@ -75,7 +75,7 @@ jobs:
           (cd packer/agents && packer init . && packer build -force .)
       - name: Checksums
         working-directory: build/agents
-        run: sha256sum naos-agents-*.qcow2 > SHA256SUMS
+        run: sha256sum naos-agents-*.qcow2 naos-agents-*.json > SHA256SUMS
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
