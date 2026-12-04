@@ -54,6 +54,16 @@ updates:
     groups:
       cargo:
         update-types: [minor, patch]
+    # fuse-backend-rs pins vm-memory and virtio-queue; the rust-vmm crates move with it by hand.
+    ignore:
+      - dependency-name: vm-memory
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: virtio-queue
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: vhost
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: vhost-user-backend
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: docker
     directories:
