@@ -124,11 +124,16 @@ def test_the_catalog_lists_registered_images_only(client: TestClient) -> None:
     assert "auto" not in body.lower().replace("autocomplete", "")
 
 
-def test_the_popup_has_three_tabs_and_copies_the_url(client: TestClient) -> None:
+def test_the_popup_has_four_tabs_and_copies_the_url(client: TestClient) -> None:
     body = client.get(f"/images/{AGENTS}", headers=HX).text
 
     tabs = re.findall(r'class="run__tab[^"]*"\s+href="([^"]+)"', body)
-    assert tabs == [f"/images/{AGENTS}", f"/images/{AGENTS}/runs", f"/images/{AGENTS}/audit"]
+    assert tabs == [
+        f"/images/{AGENTS}",
+        f"/images/{AGENTS}/agents",
+        f"/images/{AGENTS}/runs",
+        f"/images/{AGENTS}/audit",
+    ]
     assert 'data-copy="https://images.example.com/a.qcow2"' in body
     assert ">agents</h2>" in body
 

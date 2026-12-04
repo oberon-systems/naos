@@ -2674,7 +2674,41 @@ form {
 .image-runs th:nth-child(6),
 .image-runs td:nth-child(6) { width: 110px; }
 
+.image-agents th:nth-child(1),
+.image-agents td:nth-child(1) { width: 120px; }
+
+.image-agents th:nth-child(2),
+.image-agents td:nth-child(2) { width: 150px; }
+
+.image-agents th:nth-child(3),
+.image-agents td:nth-child(3) { width: 170px; }
+
+.image-agents th:nth-child(5),
+.image-agents td:nth-child(5),
+.image-agents th:nth-child(6),
+.image-agents td:nth-child(6) { width: 110px; }
+
+.image-agents__row--missing td { color: var(--faint); }
+
 /* register image dialog */
+
+.manifest__box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 3px;
+}
+
+.manifest__name { font-family: var(--font-mono); }
+
+.manifest__name--empty { color: var(--faint); font-family: inherit; }
+
+.manifest__choose { position: relative; height: 26px; padding: 0 12px; }
+
+.manifest__file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+.manifest__read { color: #067647; }
 
 .panel--register {
   width: min(640px, calc(100vw - 48px));

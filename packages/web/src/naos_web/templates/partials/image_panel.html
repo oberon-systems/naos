@@ -28,14 +28,16 @@
         </p>
     </header>
     <nav class="run__tabs">
-        {% for key, label, href in (("overview", "Overview", ""), ("runs", "Runs", "/runs"), ("audit", "Audit", "/audit")) %}
+        {% for key, label, href in (("overview", "Overview", ""), ("agents", "Agents", "/agents"), ("runs", "Runs", "/runs"), ("audit", "Audit", "/audit")) %}
             <a class="run__tab{{ " run__tab--active" if tab == key }}"
                href="/images/{{ image.id }}{{ href }}"
                hx-get="/images/{{ image.id }}{{ href }}"
                hx-target="#overlay">{{ label }}</a>
         {% endfor %}
     </nav>
-    {% if tab == "runs" %}
+    {% if tab == "agents" %}
+        {% include "partials/image_agents.html" %}
+    {% elif tab == "runs" %}
         {% include "partials/image_runs.html" %}
     {% elif tab == "audit" %}
         {% include "partials/image_audit.html" %}

@@ -88,6 +88,8 @@ from naos_web.pages import (
     SERVER_FILTERS,
     SERVERS_NOTE,
     SOURCE_NOTE,
+    START_HINT,
+    START_NOTE,
     STATUS_TONE,
     SUBSCRIPTION_HINT,
     TYPED_ONCE_NOTE,
@@ -1294,6 +1296,7 @@ async def _register_dialog(
         **_catalog(every, now),
         entry=entry,
         notice=notice,
+        manifest_note=register.manifest_note(entry),
     )
 
 
@@ -1306,7 +1309,11 @@ async def register_dialog(request: Request, now: NowDep) -> HTMLResponse:
 @router.post("/images/register", response_class=HTMLResponse)
 async def register_image(request: Request, now: NowDep) -> Response:
     api: ApiClient = request.app.state.api
-    entry = register.draft(await _form(request))
+    form = await _form(request)
+    entry = register.draft(form)
+    # The browser posts the chosen manifest first, so the dialog can say what it read.
+    if form.get("step") == "manifest":
+        return await _register_dialog(request, now, entry)
     try:
         body = register.body(entry)
     except ValueError as err:
@@ -1321,7 +1328,7 @@ async def register_image(request: Request, now: NowDep) -> Response:
     return RedirectResponse(target, status_code=303)
 
 
-ImageTab = Literal["overview", "runs", "audit"]
+ImageTab = Literal["overview", "agents", "runs", "audit"]
 
 
 async def _image_panel(
@@ -1343,7 +1350,7 @@ async def _image_panel(
         catalog(detail.catalog),
         template="image_overlay.html" if wants_fragment(request) else "image_overlay_page.html",
         **_catalog(detail.catalog, now),
-        image=image_detail(detail.image, detail.runs, now),
+        image=image_detail(detail.image, detail.runs, now, detail.profiles),
         tab=tab,
         source_note=SOURCE_NOTE,
         scopes=events.IMAGE_SCOPES,
@@ -1355,6 +1362,11 @@ async def _image_panel(
 @router.get("/images/{image_id}", response_class=HTMLResponse)
 async def image(request: Request, image_id: str, now: NowDep) -> HTMLResponse:
     return await _image_panel(request, image_id, now, "overview")
+
+
+@router.get("/images/{image_id}/agents", response_class=HTMLResponse)
+async def image_agents(request: Request, image_id: str, now: NowDep) -> HTMLResponse:
+    return await _image_panel(request, image_id, now, "agents")
 
 
 @router.get("/images/{image_id}/runs", response_class=HTMLResponse)
@@ -1747,6 +1759,7 @@ async def _policy_form(
         workspace_hint=WORKSPACE_HINT,
         access_hint=ACCESS_HINT,
         subscription_hint=SUBSCRIPTION_HINT,
+        start_hint=START_HINT,
         notice=notice,
         **choices,
     )
@@ -1819,6 +1832,7 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
         identity_note=IDENTITY_NOTE,
         secrets_note=SECRETS_NOTE,
         budget_note=BUDGET_NOTE,
+        start_note=START_NOTE,
         used_note=USED_NOTE,
     )
 

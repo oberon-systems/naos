@@ -231,8 +231,31 @@ class Field:
     error: str = ""
 
 
-def harness_options(chosen: str) -> list[Option]:
-    return [Option(name, label, name == chosen) for name, label in HARNESSES.items()]
+def _stated(image: Row | None) -> set[str] | None:
+    if image is None or image.get("agents") is None:
+        return None
+    return {agent["name"] for agent in image["agents"]}
+
+
+# The agents of the image; one it lacks stays only when chosen, so the choice shows why it fails.
+def harness_options(chosen: str, image: Row | None = None) -> list[Option]:
+    stated = _stated(image)
+    return [
+        Option(
+            name,
+            label if stated is None or name in stated else f"{label} \u00b7 not in this image",
+            name == chosen,
+        )
+        for name, label in HARNESSES.items()
+        if stated is None or name in stated or name == chosen
+    ]
+
+
+def _harness_hint(chosen: str, image: Row | None) -> str:
+    stated = _stated(image)
+    if stated is None or chosen in stated:
+        return ""
+    return f"image {image_label(image) if image else ''} has no {HARNESSES.get(chosen, chosen)}"
 
 
 def _profile_hint(name: str, base: Mapping[str, str] | None, labels: Mapping[str, str]) -> str:
@@ -268,13 +291,16 @@ def configure_fields(draft: Draft, profile: Row | None, choices: Choices) -> dic
             edited=name in edited,
             hint=_profile_hint(name, base, labels) if name in edited else "",
         )
+    image = resolve_image(choices.images, draft.image)
+    chosen = draft.values["harness"]
     fields["harness"] = Field(
         name="harness",
         label=LABELS["harness"],
-        value=draft.values["harness"],
+        value=chosen,
         edited="harness" in edited,
-        hint=_profile_hint("harness", base, HARNESSES) if "harness" in edited else "",
-        options=harness_options(draft.values["harness"]),
+        hint=_harness_hint(chosen, image)
+        or (_profile_hint("harness", base, HARNESSES) if "harness" in edited else ""),
+        options=harness_options(chosen, image),
     )
     fields["timeout"] = replace(fields["timeout"], hint=fields["timeout"].hint or "60 \u2013 86400")
     for name, kind in POLICY_KINDS:

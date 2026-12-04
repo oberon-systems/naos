@@ -43,6 +43,33 @@
                     {{ text("built", "Built · optional", entry.built, placeholder="YYYY-MM-DD", required=false) }}
                 </div>
                 <span class="field__hint">size, build date and name are whatever the operator states — the image may come from anyone; leave them empty when unknown</span>
+                <div class="field" data-manifest-field>
+                    <span class="field__label">Agents manifest · optional</span>
+                    <span class="field__box manifest__box">
+                        <span class="manifest__name{{ " manifest__name--empty" if not entry.manifest_name }}"
+                              data-manifest-name>{{ entry.manifest_name or "no file chosen" }}</span>
+                        <label class="button button--outline manifest__choose">
+                            Choose file
+                            <input class="manifest__file"
+                                   type="file"
+                                   accept=".json,application/json"
+                                   data-manifest-file>
+                        </label>
+                    </span>
+                    <input type="hidden"
+                           name="manifest_name"
+                           value="{{ entry.manifest_name }}"
+                           data-manifest-label>
+                    <textarea name="manifest"
+                              hidden
+                              data-manifest-text
+                              hx-post="/images/register"
+                              hx-trigger="change"
+                              hx-target="#overlay"
+                              hx-vals='{"step": "manifest"}'>{{ entry.manifest }}</textarea>
+                    <span class="field__hint">the json the build writes next to the qcow2 · its sha256 must match the digest · without it the agents of the image are not stated and Runs on it are not checked</span>
+                    {% if manifest_note %}<span class="field__hint manifest__read">{{ manifest_note }}</span>{% endif %}
+                </div>
             </div>
             {% if notice %}<p class="dialog__error">{{ notice }}</p>{% endif %}
         </div>

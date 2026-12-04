@@ -136,6 +136,15 @@
                 {{ facts(policy.budget) }}
                 <p class="image__hint table__secondary">{{ budget_note }}</p>
             </section>
+            {% if policy.starts %}
+                <section class="card run__card">
+                    <div class="run__card-header">
+                        <h3 class="run__card-title">START MODELS · {{ policy.starts | length }}</h3>
+                    </div>
+                    {{ facts(policy.starts) }}
+                    <p class="image__hint table__secondary">{{ start_note }}</p>
+                </section>
+            {% endif %}
         {% endif %}
         {% if policy.kind == "mcp" %}
             {{ servers_card(policy.servers) }}

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from naos_web import format
 from naos_web.events import clock
-from naos_web.harness import harness_name, harness_of
+from naos_web.harness import HARNESSES, harness_name, harness_of
 from naos_web.pages import (
     FINISHED,
     LIFECYCLE,
@@ -676,6 +676,22 @@ class ImageDetailRow:
     booting: list[RunRow]
     runs: list[RunRow]
     finished: int
+    agents: list["ImageAgentRow"]
+    agents_note: str
+
+
+@dataclass(frozen=True)
+class ImageAgentRow:
+    name: str
+    title: str
+    state: str
+    tone: Tone
+    apis: str
+    access: str
+    access_note: str
+    profiles: str
+    runs: str
+    present: bool
 
 
 GIB = 1 << 30
@@ -781,7 +797,60 @@ def image_busy_note(image: Row, runs: list[Row]) -> str:
 
 
 # Runs still booting the image come first, the rest follow newest first.
-def image_detail(image: Row, runs: list[Row], now: int) -> ImageDetailRow:
+def _counted(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}" if count else "\u2014"
+
+
+# Every agent naos knows, as the image's manifest states it; without one nothing is known.
+def image_agents(image: Row, runs: list[Row], profiles: list[Row]) -> list[ImageAgentRow]:
+    stated = {agent["name"]: agent for agent in image.get("agents") or []}
+    rows = []
+    for name in sorted(HARNESSES):
+        agent = stated.get(name)
+        used = sum(harness_of(profile["spec"]) == name for profile in profiles)
+        booted = sum(harness_of(run["spec"]) == name for run in runs)
+        tone: Tone = "grey"
+        if image.get("agents") is None:
+            state, note = "NOT STATED", "the image states no agents"
+        elif agent is None:
+            state, note = "NOT IN IMAGE", "a Run naming it is refused"
+        else:
+            state, tone, note = "IN IMAGE", "green", ""
+        apis = agent["apis"] if agent else []
+        if agent and agent["subscription"]:
+            access, note = "api key or subscription", "subscription: claude setup-token"
+        elif agent:
+            access = "api key"
+            note = "skips models of other apis" if len(apis) < 3 else ""
+        else:
+            access = "\u2014"
+        rows.append(
+            ImageAgentRow(
+                name=name,
+                title=agent["title"] if agent else harness_name(name),
+                state=state,
+                tone=tone,
+                apis=" \u00b7 ".join(apis) or "\u2014",
+                access=access,
+                access_note=note,
+                profiles=_counted(used, "profile"),
+                runs=_counted(booted, "run"),
+                present=agent is not None,
+            )
+        )
+    return rows
+
+
+def _agents_fact(image: Row) -> str:
+    stated = image.get("agents")
+    if stated is None:
+        return "not stated \u00b7 registered without a manifest"
+    return f"{len(stated)} of {len(HARNESSES)} \u00b7 from the build manifest"
+
+
+def image_detail(
+    image: Row, runs: list[Row], now: int, profiles: list[Row] | None = None
+) -> ImageDetailRow:
     ordered = run_rows(
         sorted(runs, key=lambda run: (run["status"] in FINISHED, -run["seq"])), [], now
     )
@@ -813,8 +882,15 @@ def image_detail(image: Row, runs: list[Row], now: int) -> ImageDetailRow:
             Fact("Built", UNSTATED if built is None else f"{format.ago(built, now)}{STATED}"),
             Fact("Registered", f"{registered} \u00b7 by operator"),
             Fact("Booting", f"{opened} run{'s' if opened != 1 else ''}" if opened else "none"),
+            Fact("Agents", _agents_fact(image)),
         ],
         booting=booting,
         runs=ordered,
         finished=len(ordered) - len(booting),
+        agents=image_agents(image, runs, profiles or []),
+        agents_note=(
+            "from the build manifest \u00b7 its sha256 matches the digest"
+            if image.get("agents") is not None
+            else "registered without a manifest \u00b7 Runs on it are not checked"
+        ),
     )

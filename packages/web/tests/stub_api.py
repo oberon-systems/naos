@@ -971,6 +971,21 @@ IMAGES: list[Row] = [
         "created_at": NOW - 100,
         "runs_open": 2,
         "runs_total": 5,
+        "agents": [
+            {"name": "claude", "title": "Claude Code", "apis": ["anthropic"], "subscription": True},
+            {"name": "codex", "title": "Codex", "apis": ["openai"], "subscription": False},
+            {"name": "gemini", "title": "Gemini CLI", "apis": ["gemini"], "subscription": False},
+            *(
+                {"name": name, "title": title, "apis": ["anthropic", "gemini", "openai"]}
+                | {"subscription": False}
+                for name, title in (
+                    ("goose", "Goose"),
+                    ("kimi", "Kimi Code"),
+                    ("opencode", "OpenCode"),
+                    ("pi", "Pi"),
+                )
+            ),
+        ],
     },
     {
         "id": "naos-agents-old",
@@ -983,6 +998,7 @@ IMAGES: list[Row] = [
         "created_at": NOW - 9000,
         "runs_open": 0,
         "runs_total": 0,
+        "agents": None,
     },
 ]
 IMAGE_EVENTS: dict[str, list[Row]] = {
@@ -1337,7 +1353,7 @@ def register_image(body: Row) -> Row | JSONResponse:
         detail = f"image {body['id']} is already registered with other values"
         return JSONResponse({"detail": detail}, 409)
     return (
-        {"name": None, "size_bytes": None, "built_at": None}
+        {"name": None, "size_bytes": None, "built_at": None, "agents": None}
         | body
         | {
             "created_at": NOW,

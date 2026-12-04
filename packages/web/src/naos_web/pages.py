@@ -386,6 +386,14 @@ SUBSCRIPTION_HINT = (
     "this policy must use the claude harness, and its mcp policy must grant that secret; naos "
     "never shows its value."
 )
+START_HINT = (
+    "optional \u00b7 the model each agent starts on in a Run \u00b7 a list holds only models of "
+    "the apis the agent speaks \u00b7 agent default leaves the pick to the agent"
+)
+START_NOTE = (
+    "The model each agent starts on, and the provider that serves it. The other agents keep "
+    "their own pick. A Run checks the one of its agent again when it is created."
+)
 WORKSPACE_HINT = (
     "Mounted at /naos/<last segment of the host path> and used as the workdir. rw writes land "
     "on the upper disk and reach the host only through a merge."

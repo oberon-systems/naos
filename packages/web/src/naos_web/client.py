@@ -141,6 +141,7 @@ class ImageDetail:
     runs: list[Row]
     events: list[Row]
     catalog: list[Row]
+    profiles: list[Row]
 
 
 def read_token(path: Path | None) -> str | None:
@@ -612,13 +613,16 @@ class ApiClient:
         return RunnerDetail(runner=found, runs=runs, events=events, fleet=runners)
 
     async def image(self, image_id: str) -> ImageDetail:
-        catalog, runs, events = await asyncio.gather(
-            self.images(), self.runs(limit=100, image=image_id), self.image_events(image_id)
+        catalog, runs, events, profiles = await asyncio.gather(
+            self.images(),
+            self.runs(limit=100, image=image_id),
+            self.image_events(image_id),
+            self.profiles(),
         )
         found = next((row for row in catalog if row["id"] == image_id), None)
         if found is None:
             raise ApiError(f"the api knows no image {image_id}")
-        return ImageDetail(image=found, runs=runs, events=events, catalog=catalog)
+        return ImageDetail(found, runs, events, catalog, profiles)
 
     async def profile_detail(self, profile_id: str) -> ProfileDetail:
         profile, runs, events, profiles, policies = await asyncio.gather(

@@ -1,0 +1,41 @@
+{% from "components.html" import pill %}
+<div class="run__body run__body--logs">
+    <section class="logs__timeline">
+        <div class="run__card-header">
+            <h3 class="run__card-title">
+                AGENTS · {{ image.agents | selectattr("present") | list | length }} OF {{ image.agents | length }}
+            </h3>
+            <span class="table__secondary">{{ image.agents_note }}</span>
+        </div>
+        <table class="table runner-runs image-agents">
+            <thead>
+                <tr>
+                    <th>AGENT</th>
+                    <th>STATE</th>
+                    <th>APIS</th>
+                    <th>ACCESS</th>
+                    <th>PROFILES</th>
+                    <th>RUNS</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for agent in image.agents %}
+                    <tr class="{{ "image-agents__row--missing" if not agent.present }}">
+                        <td>
+                            <div class="run__strong">{{ agent.name }}</div>
+                            <div class="table__secondary">{{ agent.title }}</div>
+                        </td>
+                        <td>{{ pill(agent.state, agent.tone) }}</td>
+                        <td>{{ agent.apis }}</td>
+                        <td>
+                            <div>{{ agent.access }}</div>
+                            {% if agent.access_note %}<div class="table__secondary">{{ agent.access_note }}</div>{% endif %}
+                        </td>
+                        <td>{{ agent.profiles }}</td>
+                        <td>{{ agent.runs }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</div>

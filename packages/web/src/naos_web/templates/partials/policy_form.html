@@ -212,6 +212,28 @@
                         </div>
                     {% endfor %}
                     {% if not form.full("providers") %}{{ step('add:providers', '+ Add provider') }}{% endif %}
+                    {% set starts = form.starts() %}
+                    <h3 class="run__card-title profile__section">
+                        START MODELS · {{ starts | selectattr("chosen") | list | length }} SET
+                    </h3>
+                    <div class="dialog__grid policy__starts">
+                        {% for choice in starts %}
+                            <label class="field">
+                                <span class="field__label">{{ choice.title }} · {{ choice.agent }}</span>
+                                <select class="field__box field__select"
+                                        name="start.{{ choice.agent }}"
+                                        aria-label="Start model of {{ choice.title }}"
+                                        {% if not choice.models %}disabled{% endif %}>
+                                    <option value="">{{ choice.empty }}</option>
+                                    {% for model in choice.models %}
+                                        <option value="{{ model }}"
+                                                {% if model == choice.chosen %}selected{% endif %}>{{ model }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    <span class="field__hint">{{ start_hint }}</span>
                 {% else %}
                     {{ mcp.rules(form, servers, effects) }}
                     {{ mcp.grants(form, secrets) }}

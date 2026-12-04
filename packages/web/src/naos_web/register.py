@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +17,9 @@ class Draft:
     name: str = ""
     size: str = ""
     built: str = ""
+    # The text of the build's agents manifest, read by the browser from the chosen file.
+    manifest: str = ""
+    manifest_name: str = ""
 
 
 def draft(form: dict[str, str]) -> Draft:
@@ -37,6 +41,33 @@ def _day(built: str) -> int:
         raise ValueError(f"build date {built} is not a YYYY-MM-DD date") from None
 
 
+def _manifest(text: str) -> dict[str, Any]:
+    try:
+        found = json.loads(text)
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not isinstance(found.get("agents"), list):
+        raise ValueError("the agents manifest is not the json file the image build writes")
+    return found
+
+
+def manifest_note(entry: Draft) -> str:
+    """What the chosen manifest states, before it is posted; empty without one."""
+    if not entry.manifest:
+        return ""
+    try:
+        found = _manifest(entry.manifest)
+    except ValueError as err:
+        return str(err)
+    names = sorted(str(agent.get("name")) for agent in found["agents"] if isinstance(agent, dict))
+    listed = " \u00b7 ".join(names)
+    read = f"read {len(names)} agent{'' if len(names) == 1 else 's'}: {listed}"
+    if not entry.digest:
+        return read
+    matches = entry.digest == f"sha256:{found.get('sha256')}"
+    return f"{read} \u00b7 {'sha256 matches' if matches else 'its sha256 is not the digest'}"
+
+
 # The api validates every field again; this only turns what a person types into its body.
 def body(entry: Draft) -> dict[str, Any]:
     found: dict[str, Any] = {
@@ -51,4 +82,6 @@ def body(entry: Draft) -> dict[str, Any]:
         found["size_bytes"] = _bytes(entry.size)
     if entry.built:
         found["built_at"] = _day(entry.built)
+    if entry.manifest:
+        found["manifest"] = _manifest(entry.manifest)
     return found

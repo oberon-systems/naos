@@ -6,6 +6,7 @@ from typing import Literal
 
 from naos_web import format
 from naos_web.client import Row
+from naos_web.harness import APIS, HARNESSES
 from naos_web.new_run import FormError, policy_name, short
 from naos_web.pages import Summary, TileValue, Tone
 from naos_web.profiles import ProfileRow, holders, profile_rows, summary_of
@@ -318,6 +319,7 @@ class PolicyDetail:
     listing: bool
     providers: list[Provider]
     budget: list[Fact]
+    starts: list[Fact]
     canonical: str
     canonical_note: str
     identity: list[Fact]
@@ -514,6 +516,17 @@ def _budget(document: Row) -> list[Fact]:
     ]
 
 
+def _starts(document: Row) -> list[Fact]:
+    serving = {model: p["name"] for p in document["providers"] for model in p["models"]}
+    return [
+        Fact(
+            f"{HARNESSES.get(agent, agent)} \u00b7 {agent}",
+            f"{model} \u00b7 {serving.get(model, '')}",
+        )
+        for agent, model in document.get("start", {}).items()
+    ]
+
+
 def _egress(document: Row) -> str:
     allow = document["allow"]
     if not allow:
@@ -630,6 +643,7 @@ def policy_detail(policy: Row, secrets: dict[str, Row | None], now: int) -> Poli
         listing=kind == "mcp" and listing(document),
         providers=_providers(document) if kind == "model" else [],
         budget=_budget(document) if kind == "model" else [],
+        starts=_starts(document) if kind == "model" else [],
         canonical=json.dumps(document, indent=2),
         canonical_note=notes[kind],
         identity=identity,
@@ -739,6 +753,8 @@ class PolicyForm:
     max_output: str = ""
     name: str = ""
     listing: bool = False
+    # The model each agent starts on; an agent left out keeps its own pick.
+    start: dict[str, str] = field(default_factory=dict)
 
     def items(self, name: str) -> list[dict[str, str]]:
         return self.lists.get(name, [])
@@ -752,6 +768,7 @@ class PolicyForm:
         pairs += [(f"cap.{name}", "on") for name in self.allow]
         pairs += [("max_input", self.max_input), ("max_output", self.max_output)]
         pairs += [("name", self.name)] + ([("list_names", "on")] if self.listing else [])
+        pairs += [(f"start.{agent}", model) for agent, model in self.start.items()]
         for name, items in self.lists.items():
             for index, item in enumerate(items):
                 pairs += [(f"{name}.{index}.{key}", value) for key, value in item.items()]
@@ -763,6 +780,26 @@ class PolicyForm:
     def suggested(self, item: dict[str, str]) -> list[str]:
         taken = set(_split(item["models"]))
         return [model for model in MODEL_SUGGESTIONS.get(item["api"], ()) if model not in taken]
+
+    def starts(self) -> list["StartChoice"]:
+        served = [
+            (model, item["api"])
+            for item in self.items("providers")
+            for model in _split(item["models"])
+        ]
+        choices = []
+        for agent, title in HARNESSES.items():
+            models = [model for model, api in served if api in APIS[agent]]
+            choices.append(
+                StartChoice(
+                    agent,
+                    title,
+                    self.start.get(agent, ""),
+                    models,
+                    "agent default" if models else f"no {' or '.join(APIS[agent])} model here",
+                )
+            )
+        return choices
 
     def stepped(self, step: str) -> "PolicyForm":
         verb, _, rest = step.partition(":")
@@ -797,17 +834,29 @@ class PolicyForm:
             return {"allow": [name for name in CAPABILITIES if name in self.allow]}
         if self.kind == "model":
             providers = [item for item in self.items("providers") if item["name"] or item["url"]]
-            return {
+            document: Row = {
                 "providers": [_provider(item) for item in providers],
                 "max_input_tokens": _whole(self.max_input, "max input tokens"),
                 "max_output_tokens": _whole(self.max_output, "max output tokens"),
             }
+            if self.start:
+                document["start"] = dict(self.start)
+            return document
         items = [item for item in self.items("rules") if item["server"] or item["target"]]
         rules = [_mcp_rule(item) for item in items]
         rules += [_grant(item) for item in self.items("grants") if item["name"]]
         if self.listing:
             rules.append({"server": "secrets", "tool": "list", "effect": "allow"})
         return {"rules": rules}
+
+
+@dataclass(frozen=True)
+class StartChoice:
+    agent: str
+    title: str
+    chosen: str
+    models: list[str]
+    empty: str
 
 
 # A row left at any protocol with no host and no ip is an empty row, not a rule.
@@ -975,6 +1024,11 @@ def read_form(fields: dict[str, str]) -> PolicyForm:
         fields.get("max_output", "").strip(),
         fields.get("name", "").strip(),
         bool(fields.get("list_names")),
+        {
+            agent: fields[f"start.{agent}"].strip()
+            for agent in HARNESSES
+            if kind == "model" and fields.get(f"start.{agent}", "").strip()
+        },
     )
 
 
@@ -1030,6 +1084,7 @@ def from_document(policy: Row) -> PolicyForm:
             },
             max_input=str(document["max_input_tokens"]),
             max_output=str(document["max_output_tokens"]),
+            start=dict(document.get("start", {})),
         )
     grants = _grants(document)
     told = [rule for rule in document["rules"] if rule not in grants and not _lists(rule)]
