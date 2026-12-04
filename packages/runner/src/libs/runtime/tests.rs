@@ -1309,7 +1309,7 @@ fn the_start_model_of_the_agent_goes_first() {
 }
 
 #[test]
-fn claude_finds_the_token_of_its_subscription_where_it_is_mounted() {
+fn the_token_of_a_subscription_is_found_where_its_secret_is_mounted() {
     let mut run = run_of(IMAGE);
     let policy = json!({"providers": [
         {"api": "openai", "credential": "alpha-key", "models": ["alpha"]},
@@ -1322,17 +1322,16 @@ fn claude_finds_the_token_of_its_subscription_where_it_is_mounted() {
     ]);
     run.spec.harness = "claude".into();
 
+    assert_eq!(subscription_token(&run), Some("claude-token"));
     assert_eq!(subscription_of(&run, &mounts), Some("/run/secrets/claude"));
     assert_eq!(subscription_of(&run, &BTreeMap::new()), None);
-    run.spec.harness = "goose".into();
-    assert_eq!(subscription_of(&run, &mounts), None);
-    run.spec.harness = "claude".into();
     run.policies.insert(
         "model".into(),
         Some(json!({"providers": [
             {"api": "anthropic", "credential": "claude-token", "models": ["delta"]},
         ]})),
     );
+    assert_eq!(subscription_token(&run), None);
     assert_eq!(subscription_of(&run, &mounts), None);
 }
 

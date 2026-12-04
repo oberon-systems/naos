@@ -409,12 +409,16 @@ impl McpGate {
                 .always_allows("secrets", "get", &json!({ "name": name }))
     }
 
-    /// The issued values of these secrets that may be mounted under the policy of this moment.
+    /// The issued values of these secrets that may be mounted under the policy of this moment,
+    /// and the token of the Run's subscription, which its secret mounts without a grant.
     pub fn mounted<'a>(
         &self,
         names: impl IntoIterator<Item = &'a String>,
+        subscription: Option<&str>,
     ) -> BTreeMap<String, RunCredential> {
-        let names = names.into_iter().filter(|name| self.mountable(name));
+        let names = names
+            .into_iter()
+            .filter(|name| self.mountable(name) || subscription == Some(name.as_str()));
         let secrets = self.secrets.lock().expect("secrets");
         names
             .filter_map(|name| Some((name.clone(), secrets.get(name)?.clone())))

@@ -293,7 +293,7 @@ impl QemuRuntime {
             .map(|(name, _)| name);
         let values = self
             .gates(&run.id)
-            .map(|gates| gates.mcp.mounted(names))
+            .map(|gates| gates.mcp.mounted(names, subscription_token(run)))
             .unwrap_or_default();
         link.values.send_replace(values);
     }
@@ -971,13 +971,15 @@ impl QemuRuntime {
         }
     }
 
-    /// The secrets to mount: those the API gives a path and the Run's own policy lets it read.
+    /// The secrets to mount: those the API gives a path and the Run's own policy lets it read,
+    /// and the token of its subscription.
     fn mounts_of(&self, run: &DesiredRun) -> Result<BTreeMap<String, String>, AgentError> {
         let Some(gates) = self.gates(&run.id) else {
             return Ok(BTreeMap::new());
         };
+        let subscription = subscription_token(run);
         let mut mounts = run.mounts.clone();
-        mounts.retain(|name, _| gates.mcp.mountable(name));
+        mounts.retain(|name, _| gates.mcp.mountable(name) || subscription == Some(name.as_str()));
         secrets::check(&mounts)?;
         Ok(mounts)
     }
@@ -1266,19 +1268,20 @@ fn start_of<'a>(run: &'a DesiredRun, models: &[Value]) -> Option<&'a str> {
         .then_some(name)
 }
 
-/// Where Claude Code finds the token of its subscription: the mount of the provider's credential.
-fn subscription_of<'a>(run: &DesiredRun, mounts: &'a BTreeMap<String, String>) -> Option<&'a str> {
-    if run.spec.harness != "claude" {
-        return None;
-    }
+/// The secret of the subscription in the Run's model policy; the API takes it on claude alone.
+fn subscription_token(run: &DesiredRun) -> Option<&str> {
     let policy = run.policies.get("model").and_then(Option::as_ref)?;
     let providers = policy.get("providers")?.as_array()?;
-    let credential = providers
+    providers
         .iter()
         .find(|provider| provider.get("subscription") == Some(&json!(true)))?
         .get("credential")?
-        .as_str()?;
-    mounts.get(credential).map(String::as_str)
+        .as_str()
+}
+
+/// Where Claude Code finds the token of its subscription: the mount of the provider's credential.
+fn subscription_of<'a>(run: &DesiredRun, mounts: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    mounts.get(subscription_token(run)?).map(String::as_str)
 }
 
 fn mode_name(mode: WorkspaceMode) -> &'static str {

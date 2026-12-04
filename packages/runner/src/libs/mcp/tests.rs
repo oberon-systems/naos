@@ -1788,12 +1788,12 @@ fn a_secret_is_mounted_only_while_granted_allowed_and_issued() {
             )
         })
         .into();
-    let mounted = || gate.mounted(&names).into_keys().collect::<Vec<_>>();
+    let mounted = || gate.mounted(&names, None).into_keys().collect::<Vec<_>>();
 
     assert!(mounted().is_empty());
     gate.refresh(&issued, &issued);
     assert_eq!(mounted(), ["agent-key"]);
-    assert!(gate.mounted(&[]).is_empty());
+    assert!(gate.mounted(&[], None).is_empty());
 
     let deny = json!({"server": "secrets", "tool": "get", "effect": "deny"});
     gate.replace(Some(&document(
@@ -1808,6 +1808,35 @@ fn a_secret_is_mounted_only_while_granted_allowed_and_issued() {
     gate.replace(Some(&open));
     gate.refresh(&issued, &BTreeMap::new());
     assert!(mounted().is_empty());
+}
+
+#[test]
+fn the_token_of_a_subscription_is_mounted_without_a_grant() {
+    let gate = McpGate::from_snapshot("run_alpha", Some(&json!({"servers": [], "rules": []})))
+        .expect("gate");
+    let names: Vec<String> = ["claude-token", "agent-key"].map(str::to_owned).to_vec();
+    let issued: BTreeMap<String, RunCredential> = names
+        .iter()
+        .map(|name| {
+            let credential = RunCredential {
+                value: format!("value-{name}"),
+                expires_at: u64::MAX,
+            };
+            (name.clone(), credential)
+        })
+        .collect();
+    let mounted = |subscription| {
+        gate.mounted(&names, subscription)
+            .into_keys()
+            .collect::<Vec<_>>()
+    };
+
+    assert!(mounted(Some("claude-token")).is_empty());
+    gate.refresh(&issued, &issued);
+    assert_eq!(mounted(Some("claude-token")), ["claude-token"]);
+    assert!(mounted(None).is_empty());
+    gate.refresh(&issued, &BTreeMap::new());
+    assert!(mounted(Some("claude-token")).is_empty());
 }
 
 fn local_server_gates(url: &str, unsecured: &str, naos: &[&str]) -> Result<RunGates, AgentError> {
