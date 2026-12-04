@@ -1729,6 +1729,11 @@ async def _mcp_choices(api: ApiClient, now: int) -> dict[str, object]:
     return {
         "servers": [row["name"] for row in servers if not row.get("disabled_at")],
         "secrets": {row["name"]: mcp_servers.secret_state(row, now) for row in secrets},
+        "mounted": {
+            row["name"]: f"{row['mount']} \u00b7 {mcp_servers.secret_state(row, now)}"
+            for row in secrets
+            if row.get("mount")
+        },
     }
 
 
@@ -1994,14 +1999,12 @@ def _refusal(err: Refused) -> str:
 
 
 def _mount_refusal(err: Refused | None) -> str:
-    if isinstance(err, vault.MountError):
-        return str(err)
     return err.fields.get("mount", "") if isinstance(err, ApiError) else ""
 
 
 # A refused path is explained under its field; the notice is for anything else that was refused.
 def _notice(err: Refused | None) -> str:
-    if err is None or isinstance(err, vault.MountError):
+    if err is None:
         return ""
     if isinstance(err, ApiError) and set(err.fields) == {"mount"}:
         return ""
@@ -2009,8 +2012,8 @@ def _notice(err: Refused | None) -> str:
 
 
 @router.get(VAULT_NEW, response_class=HTMLResponse)
-async def new_secret(request: Request, now: NowDep) -> HTMLResponse:
-    return await _new_secret(request, now, {})
+async def new_secret(request: Request, now: NowDep, mount: str = "") -> HTMLResponse:
+    return await _new_secret(request, now, {"mount": "yes"} if mount == "yes" else {})
 
 
 # The value is read from the body, posted once and dropped: a refused form comes back without it.
@@ -2024,7 +2027,7 @@ async def create_secret(request: Request, now: NowDep) -> Response:
             name,
             vault.value_of(fields),
             vault.expires_at(fields, now),
-            vault.mount_of(fields),
+            vault.mount_of(fields, name),
         )
     except (ApiError, new_run.FormError) as err:
         return await _new_secret(request, now, fields, err)
@@ -2189,7 +2192,7 @@ async def set_secret_mount(request: Request, name: SecretName, now: NowDep) -> R
     api: ApiClient = request.app.state.api
     fields = await _form(request)
     try:
-        await api.set_secret_mount(name, vault.mount_of(fields))
+        await api.set_secret_mount(name, vault.mount_of(fields, name))
     except (ApiError, new_run.FormError) as err:
         return await _mount_dialog(request, name, now, fields, err)
     return _moved(request, f"/secrets/{name}")

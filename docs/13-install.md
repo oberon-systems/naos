@@ -4,7 +4,8 @@ A naos release, tagged `X.Y.Z` or `X.Y.Z-rcN`, is the stack as one version: the 
 with the api and web images pinned by digest, and two installers that know the
 runner and the VM image of that release. It is made of the newest component
 releases (`naos-api-*`, `naos-web-*`, `runner-*`, `image-*`) at the time it is
-tagged. This document installs, upgrades and checks a stack and its runners.
+tagged. This document installs, upgrades and checks a stack and its runners;
+[Run Claude Code](agents/claude-code.md) then starts a first agent.
 
 - [Install the stack](#install-the-stack)
 - [Install a runner](#install-a-runner)

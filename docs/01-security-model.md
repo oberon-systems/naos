@@ -64,9 +64,9 @@ A model provider's key never enters the VM. The model gateway
 ([12](12-model-gateway.md)) drops every auth header the agent sends, sets the
 provider's own on the host and redacts the key in every answer, so the agent
 only ever holds a placeholder. The token of a Claude subscription is the
-exception: Claude Code logs in with it, so it is mounted into the VM, and the
-gateway passes it on only to `api.anthropic.com` and only when it is exactly
-that token ([12](12-model-gateway.md#subscription)).
+exception: Claude Code logs in with it, so the secret's own mount puts it in
+the VM with no mcp grant, and the gateway passes it on only to
+`api.anthropic.com` and only when it is exactly that token ([12](12-model-gateway.md#subscription)).
 
 A provider can also act for whoever writes the request: it can fetch pages,
 call MCP servers or download a URL. The gateway lets through only what it

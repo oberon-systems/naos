@@ -212,11 +212,14 @@ A provider with `subscription: true` serves Claude Code on a Claude
 subscription. Its `credential` is a token from `claude setup-token`, and the
 Run's agent holds it as well.
 
-- The API takes it only with the harness `claude`. The mcp policy must grant
-  the token, which is the one credential of naos it may grant, and the secret
-  needs a mount path; the grant needs an allow rule of `secrets` `get` for
-  that name, so the runner mounts the file
-  ([08](08-mcp-gate.md#mounted-files)).
+- The API takes it only with the harness `claude`, and only when the secret
+  has a mount path. The secret alone decides that it is a file in the VM:
+  the runner mounts the token there with no grant of the mcp policy
+  ([08](08-mcp-gate.md#mounted-files)), which may still grant it as the one
+  credential of naos it may grant.
+- A refusal answers a code and an error id only
+  ([03](03-api-design.md#policies)), and the web
+  shows its own sentence with that id.
 - In the image, `claude` reads the mounted file into
   `CLAUDE_CODE_OAUTH_TOKEN` and drops the placeholder key, for that process
   only ([05](05-vm-and-qemu.md#agent)). Claude Code then sends
@@ -226,13 +229,16 @@ Run's agent holds it as well.
   `api.anthropic.com`; any other value is 401 before anything leaves the host.
   It sets no `x-api-key`, and models, budget, rate, the allowed requests and
   the redactor apply as for any provider.
-- In the web, an anthropic provider picks the access `subscription`, and the
-  policy view tags it and shows its token as mounted
+- In the web, an anthropic provider picks the access `subscription`, the
+  credential list then offers only mounted secrets beside `+ New secret`, and
+  the policy view tags it and shows its token as mounted
   ([10](10-web-ui.md)).
 - Every Run on one subscription, and every other session of its owner, share
   its limits; the budget of naos stays per Run. A `.credentials.json` login is
   not supported: separate copies cannot share a refresh, and neither the
   mount nor the gateway can refresh it.
+- The steps in the web are in
+  [Run Claude Code](agents/claude-code.md#on-a-subscription).
 - Anthropic's terms say developers may not collect, store or intermediate
   Claude.ai credentials. Use your own token for your own Runs, and ask
   Anthropic before you offer this to anyone else.

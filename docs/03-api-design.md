@@ -475,9 +475,19 @@ of an existing secret; another name answers 422.
 A Run, and a change of its `mcp` or `model` policy, answers 422 when the `mcp`
 policy grants a credential naos uses itself: a provider's or a registry
 server's. The token of a provider with `subscription: true` is the one
-exception, and the other way round: the Run needs the harness `claude`, an
-`mcp` policy that grants the token, and a mount path on that secret
+exception: the Run needs the harness `claude` and a mount path on that
+secret, and the runner mounts it with no grant of the `mcp` policy
 ([12](12-model-gateway.md#subscription)).
+
+These three refusals answer `{"error": "<code>", "error_id": "<id>"}` and
+nothing else; the log of the API keeps the text under the same id, and the web
+words each code itself.
+
+| `error` | Refused when |
+|---|---|
+| `secret_granted_to_naos` | the `mcp` policy grants a credential naos uses itself |
+| `subscription_needs_claude` | a subscription goes with a harness other than `claude` |
+| `subscription_token_not_mounted` | the secret of a subscription has no mount path |
 
 ## Changing a policy of a started Run
 

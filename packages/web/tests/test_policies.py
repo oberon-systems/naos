@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from stub_api import MCPPOL, MNTPOL, MODELPOL, NETPOL, POLICIES, SHELLPOL, WRITES, policy_row
 
-from naos_web.client import detail_of
+from naos_web.client import REFUSALS, detail_of, refusal_of
 from naos_web.policies import from_document
 
 HX = {"HX-Request": "true"}
@@ -557,6 +557,48 @@ def test_a_chosen_subscription_explains_its_token(client: TestClient) -> None:
     assert re.search(r'<option value="yes"\s+selected>subscription</option>', body)
     assert "claude setup-token" in body and "claude harness" in body
     assert WRITES == []
+
+
+def test_a_subscription_offers_only_mounted_secrets_and_a_new_one(client: TestClient) -> None:
+    chosen = _anthropic(step="access:providers:0", **{"providers.0.subscription": "yes"})
+    key = _anthropic(step="access:providers:0")
+
+    body = client.post("/policies/new", data=chosen, headers=HX).text
+    plain = client.post("/policies/new", data=key, headers=HX).text
+
+    offered = re.findall(r'<option value="([a-z-]+)"', _credential(body))
+    assert offered == ["gamma-key"]
+    assert "/run/secrets/gamma" in _credential(body)
+    assert 'href="/secrets/_new?mount=yes">+ New secret</a>' in body
+    assert {"alpha-key", "gamma-key"} <= set(
+        re.findall(r'<option value="([a-z-]+)"', _credential(plain))
+    )
+    assert "+ New secret" not in plain
+
+
+def _credential(body: str) -> str:
+    return body[body.index('name="providers.0.credential"') :].split("</select>")[0]
+
+
+def test_a_new_secret_from_the_model_form_starts_mounted(client: TestClient) -> None:
+    body = client.get("/secrets/_new?mount=yes", headers=HX).text
+
+    assert re.search(r'<option value="yes"\s+selected>yes</option>', body)
+
+
+def test_a_coded_refusal_shows_the_web_s_sentence_and_its_id_only() -> None:
+    def answer(code: str) -> httpx.Response:
+        return httpx.Response(422, json={"error": code, "error_id": "ab12cd", "detail": "canary"})
+
+    assert refusal_of(answer("subscription_token_not_mounted")) == (
+        "Not started: the subscription token of the model policy has no Mount. Turn its Mount on "
+        "under Secrets, then Save & run again. \u00b7 error ab12cd"
+    )
+    assert refusal_of(answer("alpha_unknown")) == "The api refused this. \u00b7 error ab12cd"
+    assert refusal_of(answer("internal")) == ""
+    assert refusal_of(httpx.Response(422, json={"detail": "canary"})) == ""
+    for code in REFUSALS:
+        assert "canary" not in refusal_of(answer(code))
 
 
 def test_the_model_document_shows_a_subscription(

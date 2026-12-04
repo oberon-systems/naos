@@ -432,7 +432,8 @@ returned: the `credential` of a registry server and the provider keys of the
 model gateway ([12](12-model-gateway.md)). They are not in the granted set,
 so a `get` of one is denied like any name without a grant. The token of a
 Claude subscription is both: a provider credential the agent itself logs in
-with, so the policy must grant it and the secret is mounted
+with, so the runner mounts it at its secret's mount path without a grant, and
+`secrets__get` still answers it only where a rule allows it
 ([12](12-model-gateway.md#subscription)).
 
 ## Resources

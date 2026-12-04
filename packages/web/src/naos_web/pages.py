@@ -382,8 +382,8 @@ ACCESS_HINT = (
     "api.anthropic.com, one provider per policy."
 )
 SUBSCRIPTION_HINT = (
-    "The credential is the token of claude setup-token, kept as a mounted secret. A Run with "
-    "this policy must use the claude harness, and its mcp policy must grant that secret; naos "
+    "The credential is the token of claude setup-token, a secret with Mount: only mounted secrets "
+    "are offered here. Claude Code reads it from that file in a Run on the claude harness; naos "
     "never shows its value."
 )
 START_HINT = (

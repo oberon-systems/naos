@@ -28,10 +28,12 @@ DEFAULT_TERM = "7d"
 CONFIRMED = "confirmed"
 NOT_MOUNTED = "not mounted"
 MOUNT_RULES = (
-    "Below /run/secrets or /home/naos, never over a file that is already there. The agent can "
-    "only read it. A path grants nothing: an mcp policy has to grant the secret, with no call "
-    "limit."
+    "Below /run/secrets or /home/naos, never over a file that is already there; filled in as "
+    "/run/secrets/<name>. The agent can only read it. The file is there when an mcp policy "
+    "grants the secret with no call limit, or when a model policy uses it as a subscription "
+    "token."
 )
+MOUNT_ROOT = "/run/secrets"
 REFUSED_NOTE = (
     "the api refused the name or the value: a name is lowercase letters, digits, . _ and -; "
     "a value is 1 to 8192 visible ASCII characters, spaces and line breaks"
@@ -364,18 +366,11 @@ def value_of(fields: dict[str, str]) -> str:
     return value
 
 
-class MountError(FormError):
-    """Shown under the path, where the api's own refusal of it goes."""
-
-
-# The api holds the rules of a path; the form only asks that one was typed.
-def mount_of(fields: dict[str, str]) -> str | None:
+# The api holds the rules of a path; one left empty is the secret's own under /run/secrets.
+def mount_of(fields: dict[str, str], name: str) -> str | None:
     if fields.get("mount") != "yes":
         return None
-    path = fields.get("path", "").strip()
-    if not path:
-        raise MountError("a mounted secret needs a path")
-    return path
+    return fields.get("path", "").strip() or f"{MOUNT_ROOT}/{name}"
 
 
 @dataclass(frozen=True)

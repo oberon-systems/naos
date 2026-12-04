@@ -90,7 +90,7 @@
                                 {% if provider.subscription %}<code class="profile__tag">subscription</code>{% endif %}
                             </div>
                             <div>api {{ provider.api }}</div>
-                            {% if provider.subscription %}<div>access subscription · Claude Code signs in with the token</div>{% endif %}
+                            {% if provider.subscription %}<div>access subscription · uses the mounted token</div>{% endif %}
                             <div>models {{ provider.models }}</div>
                             <div class="table__secondary">
                                 credential
@@ -105,7 +105,7 @@
                 </ul>
                 <p class="image__hint table__secondary">
                     A key appears by the name of its secret only; its value never leaves the API. One model belongs to one provider.
-                    {% if policy.providers | selectattr("subscription") | list %}A subscription provider serves Runs on the claude harness only, and their mcp policy must grant its mounted token.{% endif %}
+                    {% if policy.providers | selectattr("subscription") | list %}A subscription provider serves Runs on the claude harness only, and Claude Code reads its token from the file the secret mounts.{% endif %}
                 </p>
             </section>
         {% endif %}

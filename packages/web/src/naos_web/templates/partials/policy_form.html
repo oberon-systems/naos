@@ -28,21 +28,26 @@
         </select>
     </label>
 {%- endmacro %}
-{% macro credential(name, value) -%}
+{% macro credential(name, value, only_mounted=false) -%}
+    {% set offered = mounted if only_mounted else secrets %}
     <label class="field">
         <span class="field__label">Credential</span>
         <select class="field__box field__select"
                 name="{{ name }}"
                 aria-label="Credential"
                 required>
-            {% if value not in secrets %}<option value="" selected>{{ "pick a secret" if secrets else "no secrets yet" }}</option>{% endif %}
-            {% for secret, note in secrets.items() %}
+            {% if value not in offered %}<option value="" selected>{{ ("pick a mounted secret" if only_mounted else "pick a secret") if offered else ("no mounted secret yet" if only_mounted else "no secrets yet") }}</option>{% endif %}
+            {% for secret, note in offered.items() %}
                 <option value="{{ secret }}"
                         {% if secret == value %}selected{% endif %}>{{ secret }} · {{ note }}</option>
             {% endfor %}
         </select>
         <span class="field__error">required · a secret from the list</span>
-        {% if not secrets %}<a class="card__link" href="/secrets">Add a secret</a>{% endif %}
+        {% if only_mounted %}
+            <a class="card__link" href="/secrets/_new?mount=yes">+ New secret</a>
+        {% elif not secrets %}
+            <a class="card__link" href="/secrets">Add a secret</a>
+        {% endif %}
     </label>
 {%- endmacro %}
 {% macro step(value, label, klass="policy__add") -%}
@@ -200,7 +205,7 @@
                                 </div>
                             {% endif %}
                             <div class="policy__server-row policy__server-row--limits">
-                                {{ credential(at ~ "credential", item.credential) }}
+                                {{ credential(at ~ "credential", item.credential, item.api == "anthropic" and item.subscription == "yes") }}
                                 {{ input(at ~ "timeout", item.timeout, "Timeout, s") }}
                                 {{ input(at ~ "requests", item.requests, "Requests / min") }}
                             </div>

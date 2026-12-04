@@ -59,8 +59,13 @@
     const hint = field.querySelector("[data-secret-mount-hint]");
     const path = field.querySelector("[data-secret-mount-path]");
     const on = select.value === "yes";
+    const input = path.querySelector("input");
     path.hidden = !on;
-    path.querySelector("input").disabled = !on;
+    input.disabled = !on;
+    const name = field.dataset.secretName || select.form.querySelector("[name='name']")?.value;
+    if (on && !input.value && name) {
+      input.value = `/run/secrets/${name.trim()}`;
+    }
     field.querySelector("[data-secret-mount-note]").hidden = on;
     hint.textContent = on ? hint.dataset.on : hint.dataset.off;
     accept(field);

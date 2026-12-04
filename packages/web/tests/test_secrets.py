@@ -301,7 +301,10 @@ def test_a_new_secret_is_not_mounted_unless_asked(client: TestClient) -> None:
     assert re.search(OFF, body) and not re.search(ON, body)
     assert re.search(PATH_OFF, body)
     assert ">not mounted</span>" in body
-    assert "Below /run/secrets or /home/naos" in body and "A path grants nothing" in body
+    assert (
+        "Below /run/secrets or /home/naos" in body
+        and "filled in as /run/secrets/&lt;name&gt;" in body
+    )
     assert body.index('id="secret-term"') < body.index('id="secret-mount"')
 
 
@@ -332,17 +335,19 @@ def test_a_refused_path_is_explained_under_its_field(client: TestClient) -> None
     assert re.search(r'<option value="3h"[^>]*selected', created)
 
 
-def test_a_mount_without_a_path_never_reaches_the_api(
+def test_a_mount_without_a_path_takes_the_secret_s_own_under_run_secrets(
     client: TestClient, writes: list[Any]
 ) -> None:
     mount = {"mount": "yes", "path": "  "}
     form = {"name": "delta-token", "value": VALUE, "term": "7d"} | mount
 
     for url, data in (("/secrets/_new", form), ("/secrets/alpha-token/mount", mount)):
-        body = flat(client.post(url, data=data, headers=HX).text)
-        assert "data-secret-mount-error>a mounted secret needs a path</span>" in body
-        assert VALUE not in body
-    assert writes == []
+        client.post(url, data=data, headers=HX)
+
+    assert [write[2]["mount"] for write in writes] == [
+        "/run/secrets/delta-token",
+        "/run/secrets/alpha-token",
+    ]
 
 
 def test_a_bad_value_beside_a_bad_path_is_not_hidden(

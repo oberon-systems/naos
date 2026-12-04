@@ -46,6 +46,35 @@ def checked(path: str) -> None:
         raise ApiError("the address names no valid id", 404)
 
 
+# The api answers these with a code and an error id only; the sentence is the web's own.
+REFUSALS = {
+    "subscription_token_not_mounted": (
+        "Not started: the subscription token of the model policy has no Mount. Turn its Mount "
+        "on under Secrets, then Save & run again."
+    ),
+    "subscription_needs_claude": (
+        "Refused: a model policy with a subscription serves the claude agent only. Pick Claude "
+        "Code, or a model policy without a subscription."
+    ),
+    "secret_granted_to_naos": (
+        "Refused: the mcp policy grants the agent a secret naos uses as a key itself. Drop that "
+        "grant from the mcp policy."
+    ),
+}
+
+
+def refusal_of(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+        code, error_id = body.get("error"), body.get("error_id")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(error_id, str) or not error_id.isalnum() or code == "internal":
+        return ""
+    sentence = REFUSALS.get(code, "The api refused this.") if isinstance(code, str) else ""
+    return f"{sentence} \u00b7 error {error_id[:32]}" if sentence else ""
+
+
 # A domain refusal carries a sentence meant for the operator; a validation error does not.
 def detail_of(response: httpx.Response) -> str:
     try:
@@ -254,7 +283,7 @@ class ApiClient:
         except httpx.HTTPStatusError as err:
             status = err.response.status_code
             raise ApiError(
-                f"the api answered {status}{detail_of(err.response)}",
+                refusal_of(err.response) or f"the api answered {status}{detail_of(err.response)}",
                 status,
                 invalid_fields(err.response),
             ) from err
