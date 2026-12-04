@@ -6,6 +6,7 @@ set -eu
 stamped_release=
 stamped_image=
 stamped_image_sha256=
+stamped_manifest_sha256=
 
 repo="${NAOS_REPO:-oberon-systems/naos}"
 unit_name=naos-stack.service
@@ -505,12 +506,25 @@ operator() {
     rm -f "$header"
     return "$status"
 }
+# The manifest names the agents the image holds; an image release older than it registers without.
 register_image() {
     if operator GET /images | grep -q "\"sha256:$stamped_image_sha256\""; then
         return
     fi
-    url="https://github.com/$repo/releases/download/image-$stamped_image/naos-agents-$stamped_image.qcow2"
-    body="{\"id\": \"naos-agents-$stamped_image\", \"version\": \"$stamped_image\", \"digest\": \"sha256:$stamped_image_sha256\", \"url\": \"$url\"}"
+    base="https://github.com/$repo/releases/download/image-$stamped_image"
+    manifest=
+    if [ -n "$stamped_manifest_sha256" ]; then
+        tmp="$(mktemp -d)"
+        file="naos-agents-$stamped_image.json"
+        curl -fsSL -o "$tmp/$file" "$base/$file" || fail "cannot download $file"
+        (cd "$tmp" && printf '%s  %s\n' "$stamped_manifest_sha256" "$file" | sha256sum -c - >/dev/null) ||
+            fail "$file does not match the checksum of image release $stamped_image"
+        manifest=", \"manifest\": $(cat "$tmp/$file")"
+        rm -rf "$tmp"
+    else
+        say "image release $stamped_image has no agents manifest, so the image states no agents"
+    fi
+    body="{\"id\": \"naos-agents-$stamped_image\", \"version\": \"$stamped_image\", \"digest\": \"sha256:$stamped_image_sha256\", \"url\": \"$base/naos-agents-$stamped_image.qcow2\"$manifest}"
     operator POST /images "$body" >/dev/null || fail "could not register image $stamped_image"
     say "registered image naos-agents-$stamped_image"
 }
