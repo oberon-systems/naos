@@ -936,7 +936,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "vhost",
+ "vhost 0.18.1",
  "vhost-user-backend",
  "virtio-bindings",
  "virtio-queue",
@@ -2005,6 +2005,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vhost"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8feccbba622dfd3ac9e94767ea73a39ee470c4b0917bb5627a2d998d8338cfd3"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "uuid",
+ "vm-memory 0.18.0",
+ "vmm-sys-util",
+]
+
+[[package]]
 name = "vhost-user-backend"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2012,7 +2025,7 @@ checksum = "783587813a59c42c36519a6e12bb31eb2d7fa517377428252ba4cc2312584243"
 dependencies = [
  "libc",
  "log",
- "vhost",
+ "vhost 0.15.0",
  "virtio-bindings",
  "virtio-queue",
  "vm-memory 0.17.1",

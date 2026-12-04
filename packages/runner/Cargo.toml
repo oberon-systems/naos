@@ -31,7 +31,7 @@ tokio-vsock = "0.7.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 url = "2"
-vhost = { version = "0.15", features = ["vhost-user-backend"] }
+vhost = { version = "0.18", features = ["vhost-user-backend"] }
 vhost-user-backend = "0.21"
 virtio-bindings = "0.2.7"
 virtio-queue = "0.17"
