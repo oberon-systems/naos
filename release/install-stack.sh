@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs or upgrades the naos stack of a naos release: compose, its .env, a systemd unit:
+# Installs or upgrades the naos stack of a naos release, or of a naos checkout: compose, its .env, a systemd unit:
 #   curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh -s -- --help
+#   release/install-stack.sh --from-local
 set -eu
 
 stamped_release=
@@ -19,6 +20,9 @@ Without a command it installs or upgrades the stack; uninstall removes all of it
 asked on the terminal; --yes, or no terminal, takes the defaults.
 
   --release X.Y.Z             naos release to install (default: the latest)
+  --from-local [DIR]          install the checkout in DIR instead of a release: api and web are built
+                              here (default: the checkout holding this script)
+  --image X.Y.Z               with --from-local: the image release to register (default: the newest)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos
   --bind ADDRESS              address both ports are published on (default 127.0.0.1)
   --expose                    accept a non-loopback --bind: the web ui acts as the operator
@@ -72,18 +76,25 @@ delegate() {
 }
 
 wanted=
+local_mode=
 previous=
 for arg in "$@"; do
     [ "$previous" != --release ] || wanted="$arg"
+    [ "$arg" != --from-local ] || local_mode=yes
     previous="$arg"
 done
 for tool in curl sha256sum; do
     command -v "$tool" >/dev/null || fail "$tool is required"
 done
-target="${wanted:-$(latest_release)}"
-[ "$target" = "$stamped_release" ] || delegate "$target" "$@"
+[ -z "$local_mode" ] || [ -z "$wanted" ] || fail "--release and --from-local exclude each other"
+if [ -z "$local_mode" ]; then
+    target="${wanted:-$(latest_release)}"
+    [ "$target" = "$stamped_release" ] || delegate "$target" "$@"
+fi
 
 command=install
+source_dir=''
+image=''
 layout=''
 bind=''
 expose=''
@@ -99,6 +110,13 @@ while [ $# -gt 0 ]; do
     case "$1" in
     doctor | uninstall) command="$1" ;;
     --release) need_value "$1" $# && shift ;;
+    --from-local)
+        case "${2:-}" in
+        '' | -* | doctor | uninstall) ;;
+        *) source_dir="$2" && shift ;;
+        esac
+        ;;
+    --image) need_value "$1" $# && image="$2" && shift ;;
     --layout) need_value "$1" $# && layout="$2" && shift ;;
     --bind) need_value "$1" $# && bind="$2" && shift ;;
     --expose) expose=yes ;;
@@ -116,6 +134,8 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+[ -z "$image" ] || [ -n "$local_mode" ] || fail "--image goes with --from-local; a release names its own image"
 
 interactive() {
     [ -z "$yes" ] && (: </dev/tty) 2>/dev/null
@@ -338,6 +358,51 @@ doctor() {
 make_dirs() {
     put install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$dir"
     [ -d "$db" ] || put install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" "$db"
+}
+
+# The checkout, and the label of what it holds: a tree with uncommitted changes is no commit.
+local_source() {
+    command -v git >/dev/null || fail "git is required with --from-local"
+    source_dir="${source_dir:-$(dirname "$0")/..}"
+    source_dir="$(cd "$source_dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" ||
+        fail "--from-local needs a naos checkout"
+    { [ -f "$source_dir/docker/compose.yaml" ] && [ -f "$source_dir/docker/api/Dockerfile" ]; } ||
+        fail "$source_dir is not a naos checkout"
+    label="local-$(git -C "$source_dir" rev-parse --short HEAD)"
+    [ -z "$(git -C "$source_dir" status --porcelain)" ] || label="$label-dirty"
+    stamped_release="$label"
+}
+
+newest_image() {
+    curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=100" |
+        sed -n 's/.*"tag_name": *"image-\([0-9][0-9.]*\)".*/\1/p' | sort -V | tail -n 1
+}
+
+# A release stamps the sums of its image; a checkout reads them from the image release.
+image_sums() {
+    stamped_image="${image:-$(newest_image)}" || fail "cannot list the releases of github.com/$repo"
+    [ -n "$stamped_image" ] || fail "github.com/$repo has no image release yet"
+    sums="$(curl -fsSL "https://github.com/$repo/releases/download/image-$stamped_image/SHA256SUMS")" ||
+        fail "image release $stamped_image has no SHA256SUMS"
+    stamped_image_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-agents-$stamped_image.qcow2" '$2 == f { print $1 }')"
+    stamped_manifest_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-agents-$stamped_image.json" '$2 == f { print $1 }')"
+    [ -n "$stamped_image_sha256" ] || fail "image release $stamped_image lists no naos-agents-$stamped_image.qcow2"
+}
+
+build_local() {
+    make_dirs
+    for part in api web; do
+        say "building naos-$part:$label from $source_dir"
+        docker build -q -f "$source_dir/docker/$part/Dockerfile" -t "naos-$part:$label" "$source_dir" >/dev/null ||
+            fail "could not build naos-$part from $source_dir"
+    done
+    [ ! -f "$dir/compose.yaml" ] || cp "$dir/compose.yaml" "$dir/compose.yaml.prev"
+    sed -e "s|\${NAOS_API_IMAGE[^}]*}|naos-api:$label|" -e "s|\${NAOS_WEB_IMAGE[^}]*}|naos-web:$label|" \
+        "$source_dir/docker/compose.yaml" >"$dir/compose.yaml.new"
+    { grep -q "naos-api:$label" "$dir/compose.yaml.new" && grep -q "naos-web:$label" "$dir/compose.yaml.new"; } ||
+        fail "$source_dir/docker/compose.yaml names no NAOS_API_IMAGE or NAOS_WEB_IMAGE"
+    mv "$dir/compose.yaml.new" "$dir/compose.yaml"
+    cp "$source_dir/docker/.env.example" "$dir/.env.example"
 }
 
 fetch() {
@@ -597,6 +662,10 @@ if [ "$command" = doctor ]; then
 fi
 
 say "every question has a flag, --help lists them"
+if [ -n "$local_mode" ]; then
+    local_source
+    image_sums
+fi
 choose_layout
 paths
 other="$xdg_dir"
@@ -651,12 +720,20 @@ api="http://$host:$api_port"
 
 doctor || exit 1
 
-fetch
+if [ -n "$local_mode" ]; then
+    build_local
+else
+    fetch
+fi
 write_env
 store_mount_roots
 store_allowed_hosts
 store_secret_key
-compose pull --quiet
+if [ -n "$local_mode" ]; then
+    compose pull --quiet db cache
+else
+    compose pull --quiet
+fi
 if [ -n "$upgrade" ]; then
     upgrade_database
 fi
@@ -689,9 +766,13 @@ naos $stamped_release is up.
 
 Install a runner on this host with:
 
-  curl -fsSL https://github.com/$repo/releases/download/$stamped_release/install-runner.sh | sh -s -- \\
-    --api-url $api --enrollment-token-file $dir/secrets/enrollment
 EOF
+if [ -n "$local_mode" ]; then
+    echo "  $source_dir/release/install-runner.sh --from-local $source_dir \\"
+else
+    echo "  curl -fsSL https://github.com/$repo/releases/download/$stamped_release/install-runner.sh | sh -s -- \\"
+fi
+echo "    --api-url $api --enrollment-token-file $dir/secrets/enrollment"
 
 say "keep a copy of NAOS_SECRET_KEYS from $env_file apart from the database: without it the stored secrets are lost"
 # The version before kept secrets as plain text, and so does the backup of its database.
