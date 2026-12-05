@@ -1258,14 +1258,34 @@ fn models_of(run: &DesiredRun) -> Vec<Value> {
     models
 }
 
-/// The model the policy starts the Run's agent on, when one of the Run's models is it.
-fn start_of<'a>(run: &'a DesiredRun, models: &[Value]) -> Option<&'a str> {
-    let start = run.policies.get("model")?.as_ref()?.get("start")?;
-    let name = start.get(&run.spec.harness)?.as_str()?;
-    models
+/// The model the Run's agent starts on: the one the policy names when the agent speaks it,
+/// else the first the agent speaks, so it never starts on a model the gateway refuses.
+fn start_of(run: &DesiredRun, models: &[Value]) -> Option<String> {
+    let named = run
+        .policies
+        .get("model")
+        .and_then(Option::as_ref)
+        .and_then(|policy| policy.get("start")?.get(&run.spec.harness)?.as_str());
+    let spoken: Vec<&Value> = models
         .iter()
-        .any(|model| model["name"] == name)
-        .then_some(name)
+        .filter(|model| speaks(&run.spec.harness, model))
+        .collect();
+    spoken
+        .iter()
+        .find(|model| named.is_some_and(|name| model["name"] == name))
+        .or(spoken.first())
+        .and_then(|model| model["name"].as_str())
+        .map(str::to_owned)
+}
+
+fn speaks(harness: &str, model: &Value) -> bool {
+    let gemini = model.get("gemini") == Some(&json!(true));
+    match harness {
+        "claude" => model["api"] == "anthropic",
+        "codex" => model["api"] == "openai" && !gemini,
+        "gemini" => gemini,
+        _ => true,
+    }
 }
 
 /// The secret of the subscription in the Run's model policy; the API takes it on claude alone.

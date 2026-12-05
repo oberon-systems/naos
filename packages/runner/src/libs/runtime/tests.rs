@@ -1291,21 +1291,58 @@ fn the_start_model_of_the_agent_goes_first() {
         names(&run),
         ["beta-mini", "beta-max", "alpha", "alpha-mini"]
     );
-    assert_eq!(start_of(&run, &models_of(&run)), Some("beta-mini"));
+    assert_eq!(
+        start_of(&run, &models_of(&run)).as_deref(),
+        Some("beta-mini")
+    );
     run.spec.harness = "codex".into();
     assert_eq!(
         names(&run),
         ["alpha-mini", "beta-max", "beta-mini", "alpha"]
     );
-    // A model the policy does not serve, or no start model at all, keeps the order.
+    // A model the policy does not serve, or no start model at all, starts on the first one.
     for harness in ["pi", "kimi"] {
         run.spec.harness = harness.into();
         assert_eq!(
             names(&run),
             ["beta-max", "beta-mini", "alpha", "alpha-mini"]
         );
-        assert_eq!(start_of(&run, &models_of(&run)), None);
+        assert_eq!(
+            start_of(&run, &models_of(&run)).as_deref(),
+            Some("beta-max")
+        );
     }
+}
+
+#[test]
+fn an_agent_without_a_start_model_starts_on_the_first_it_speaks() {
+    let mut run = run_of(IMAGE);
+    let policy = json!({"providers": [
+        {"api": "gemini", "models": ["gamma"]},
+        {"api": "openai", "models": ["alpha", "alpha-mini"]},
+        {"api": "anthropic", "models": ["beta-max", "beta-mini"]},
+    ], "start": {"claude": "alpha"}});
+    run.policies.insert("model".into(), Some(policy));
+    for (harness, first) in [
+        ("claude", "beta-max"),
+        ("codex", "alpha"),
+        ("gemini", "gamma"),
+        ("goose", "gamma"),
+    ] {
+        run.spec.harness = harness.into();
+        let models = models_of(&run);
+        assert_eq!(start_of(&run, &models).as_deref(), Some(first), "{harness}");
+        assert_eq!(models[0]["name"], first, "{harness}");
+    }
+
+    run.policies.insert(
+        "model".into(),
+        Some(json!({"providers": [
+            {"api": "openai", "models": ["alpha"]},
+        ]})),
+    );
+    run.spec.harness = "claude".into();
+    assert_eq!(start_of(&run, &models_of(&run)), None);
 }
 
 #[test]
