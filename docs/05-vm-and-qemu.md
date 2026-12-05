@@ -133,7 +133,10 @@ nothing, and its probe fails over the share it does not know.
 
 The guest has two serial ports and one virtio-serial port for gates. `ttyS0` is
 interactive: the runner exposes it as `console.sock`, and the image logs `naos`
-in there and attaches to the agent's tmux session. `ttyS1` carries kernel
+in there as `xterm-256color`, the xterm.js of the web terminal, and attaches
+to the agent's tmux session. `/etc/tmux.conf` passes 256 colours and 24-bit
+colour on to the panes as `tmux-256color` with `COLORTERM=truecolor`, so the
+agents draw in colour. `ttyS1` carries kernel
 messages and the isolation probes into `boot.log`. The virtio-serial port
 `naos.mcp` is the agent's way to the gates: the runner serves it on
 `mcp.sock`, and [08](08-mcp-gate.md) describes what flows over it. The

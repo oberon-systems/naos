@@ -86,11 +86,11 @@ build {
       "apk add --no-cache agetty e2fsprogs",
 
       // The runner wires ttyS0 to the interactive console and ttyS1 to boot.log,
-      // so the kernel talks to ttyS1 and ttyS0 logs naos in.
+      // so the kernel talks to ttyS1 and ttyS0 logs naos in, as the xterm.js of the web.
       "sed -i 's|^default_kernel_opts=\"\\(.*\\)\"|default_kernel_opts=\"\\1 console=ttyS1,115200\"|' /etc/update-extlinux.conf",
       "update-extlinux",
       "sed -i '/^ttyS0::/d' /etc/inittab",
-      "echo 'ttyS0::respawn:/sbin/agetty --autologin naos --noclear 115200 ttyS0 vt100' >> /etc/inittab",
+      "echo 'ttyS0::respawn:/sbin/agetty --autologin naos --noclear 115200 ttyS0 xterm-256color' >> /etc/inittab",
 
       "echo qemu_fw_cfg >> /etc/modules",
       "echo virtio_console >> /etc/modules",

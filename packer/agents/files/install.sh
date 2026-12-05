@@ -89,6 +89,7 @@ install -m 0644 "$files/naos-model.sh" /etc/profile.d/naos-model.sh
 install -m 0755 "$files/naos-resize" /etc/init.d/naos-resize
 install -m 0755 "$files/naos-resize.sh" /usr/local/bin/naos-resize
 install -m 0644 "$files/naos-console.sh" /etc/profile.d/naos-console.sh
+install -m 0644 "$files/tmux.conf" /etc/tmux.conf
 rc-update add naos-secrets default
 rc-update add naos-gates default
 rc-update add naos-session default
