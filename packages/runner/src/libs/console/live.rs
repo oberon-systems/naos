@@ -29,8 +29,8 @@ use crate::libs::qemu::VmPaths;
 use crate::libs::runtime::LocalVm;
 
 /// How often the log is looked at while the socket is up. The echo of a keystroke
-/// travels back over this, so it is short.
-const POLL: Duration = Duration::from_millis(50);
+/// travels back over this, so it is short; an answer of the API looks at once.
+const POLL: Duration = Duration::from_millis(10);
 const CHUNK: usize = 64 * 1024;
 /// How long a VM waits before its socket is dialled again.
 const RETRY: Duration = Duration::from_secs(5);
@@ -108,7 +108,7 @@ impl Sessions {
             self.live.insert(
                 vm_id,
                 tokio::spawn(async move {
-                    match session(&url, credentials, &run_id, paths).await {
+                    match session(&url, credentials, &run_id, paths, POLL).await {
                         Ok(()) => tracing::info!(run_id, "console socket closed"),
                         Err(err) => tracing::warn!(error = %err, run_id, "console socket failed"),
                     }
@@ -145,6 +145,7 @@ async fn session(
     credentials: Credentials,
     run_id: &str,
     paths: VmPaths,
+    poll: Duration,
 ) -> Result<(), AgentError> {
     let mut request = url.into_client_request().map_err(runtime)?;
     request.headers_mut().insert(
@@ -169,7 +170,7 @@ async fn session(
     let mut control: Option<UnixStream> = None;
     let mut size: Option<(u16, u16)> = None;
     let mut buffer = vec![0u8; CHUNK];
-    let mut ticker = tokio::time::interval(POLL);
+    let mut ticker = tokio::time::interval(poll);
     loop {
         tokio::select! {
             message = socket.next() => {
@@ -180,6 +181,7 @@ async fn session(
                         if let Some(held) = reply.offset {
                             offset = held;
                             sent = false;
+                            ticker.reset_immediately();
                         }
                         if let (Some(cols), Some(rows)) = (reply.cols, reply.rows) {
                             if size == Some((cols, rows)) {
@@ -282,4 +284,47 @@ async fn resize_in(
         .await?;
     stream.flush().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_next_frame_follows_the_answer_of_the_api_without_a_tick() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = VmPaths::new(dir.path().to_path_buf());
+        std::fs::write(paths.console_log(), vec![b'x'; CHUNK + 1]).expect("log");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let url = format!("ws://{}/console", listener.local_addr().expect("addr"));
+        let credentials = Credentials {
+            runner_id: "rnr_alpha".into(),
+            token: "alpha-token".into(),
+        };
+        let hour = Duration::from_secs(3600);
+        let shipping =
+            tokio::spawn(async move { session(&url, credentials, "run_alpha", paths, hour).await });
+        let (stream, _) = listener.accept().await.expect("accept");
+        let mut api = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("handshake");
+
+        let first = api.next().await.expect("frame").expect("frame").into_data();
+        assert_eq!(first.len(), 8 + CHUNK);
+        let answer = format!("{{\"offset\":{CHUNK}}}");
+        api.send(Message::Text(answer.into()))
+            .await
+            .expect("answer");
+        let second = tokio::time::timeout(Duration::from_secs(5), api.next())
+            .await
+            .expect("the next frame waited for the tick")
+            .expect("frame")
+            .expect("frame")
+            .into_data();
+        assert_eq!(second[..8], (CHUNK as u64).to_be_bytes());
+        assert_eq!(&second[8..], b"x");
+        shipping.abort();
+    }
 }
