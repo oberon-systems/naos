@@ -124,7 +124,8 @@ install -d -o naos -g naos -m 0700 "$home/.config" "$home/.config/goose"
 install -o naos -g naos -m 0600 "$files/goose/config.yaml" "$home/.config/goose/config.yaml"
 ln -sf /etc/naos/AGENTS.md "$home/.config/goose/.goosehints"
 
-# Claude Code asks before it uses a key from the environment; the placeholder is approved here.
+# The placeholder key is approved; onboarding is skipped, since its check reaches
+# api.anthropic.com past the gateway and fails without DNS.
 install -o naos -g naos -m 0600 "$files/claude/claude.json" "$home/.claude.json"
 
 rm -rf "$files" /root/.npm /var/cache/apk/*

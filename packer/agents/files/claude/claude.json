@@ -1,4 +1,5 @@
 {
+  "hasCompletedOnboarding": true,
   "customApiKeyResponses": {
     "approved": ["naos-placeholder"],
     "rejected": []

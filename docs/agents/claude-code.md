@@ -185,3 +185,17 @@ in the Runs list opens its changes for your approval.
 - Trigger: the key or token expired in naos, or was revoked at Anthropic.
 - Fix: `Secrets`, the secret, `Rotate` with a new value, and set its expiry
   again if it lapsed.
+
+### Claude Code cannot connect to Anthropic services
+
+- Symptom: on a subscription, `claude` stops at
+  `Unable to connect to Anthropic services` with `EAI_AGAIN`.
+- Trigger: an image before 0.6.1. Its first-run onboarding checks
+  `api.anthropic.com` directly, past the gateway, and the VM has no DNS.
+- Fix: use image 0.6.1 or later. On an older one, mark the onboarding done in
+  the Run's terminal, then start `claude` again:
+
+  ```bash
+  node -e 'const fs=require("fs"),f=require("os").homedir()+"/.claude.json",j=JSON.parse(fs.readFileSync(f));j.hasCompletedOnboarding=true;fs.writeFileSync(f,JSON.stringify(j,null,2))'
+  claude
+  ```
