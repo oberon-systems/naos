@@ -40,6 +40,16 @@
     surface.className = "terminal__surface";
     element.appendChild(surface);
     term.open(surface);
+    // WebGL draws a full redraw fast; without it, or once its context is lost, the DOM renderer draws
+    if (window.WebglAddon) {
+      try {
+        const webgl = new WebglAddon.WebglAddon();
+        webgl.onContextLoss(() => webgl.dispose());
+        term.loadAddon(webgl);
+      } catch (err) {
+        console.warn("terminal: no WebGL, drawing with the DOM", err);
+      }
+    }
 
     // a background tab paints no frames, so the fit may not wait for one
     let fitting = false;

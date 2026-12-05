@@ -10,6 +10,7 @@ FILES = {
     "@xterm/xterm/lib/xterm.js": "xterm.js",
     "@xterm/xterm/css/xterm.css": "xterm.css",
     "@xterm/addon-fit/lib/addon-fit.js": "xterm-addon-fit.js",
+    "@xterm/addon-webgl/lib/addon-webgl.js": "xterm-addon-webgl.js",
 }
 # static() serves no source maps, so the browser would ask for a missing file.
 SOURCE_MAP = re.compile(r"^//# sourceMappingURL=.*$\n?", re.MULTILINE)

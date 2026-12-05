@@ -105,3 +105,16 @@ def test_static_files_are_revalidated_on_every_load(client: TestClient) -> None:
 
     assert response.headers["cache-control"] == "no-cache"
     assert response.headers["etag"]
+
+
+def test_the_terminal_loads_xterm_and_its_renderers_from_the_application(
+    client: TestClient,
+) -> None:
+    body = client.get("/runs").text
+    names = ("xterm.js", "xterm-addon-fit.js", "xterm-addon-webgl.js")
+    for name in names:
+        assert f'src="/static/vendor/{name}?v=' in body
+        assert client.get(f"/static/vendor/{name}").status_code == 200
+    # the addons need the core, and terminal.js needs all of them
+    order = [body.index(f"vendor/{name}") for name in names] + [body.index("/static/terminal.js")]
+    assert order == sorted(order)
