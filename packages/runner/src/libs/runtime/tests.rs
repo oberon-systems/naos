@@ -811,10 +811,12 @@ async fn real_image_boots_probes_and_is_cleaned_up() {
         runtime.destroy(vm).await.expect("destroy");
     }
     assert!(runtime.list().await.expect("list").is_empty());
-    runtime
-        .images
-        .open_verified(&first.spec.image.digest)
-        .expect("base image is untouched by the guest");
+    let base = runtime.images.path(&first.spec.image.digest).expect("path");
+    assert_eq!(
+        digest_of(&fs::read(base).expect("base")),
+        first.spec.image.digest,
+        "base image is untouched by the guest"
+    );
     let entries: Vec<_> = fs::read_dir(&workspace)
         .expect("workspace")
         .map(|entry| entry.expect("entry").file_name())

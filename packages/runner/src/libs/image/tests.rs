@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::os::unix::fs::symlink;
 
 use tempfile::TempDir;
@@ -45,7 +46,7 @@ async fn fetch_stores_a_verified_read_only_image() {
     let path = cache.path(&digest).expect("path");
     assert_eq!(fs::read(&path).expect("read"), IMAGE);
     assert_eq!(fs::metadata(&path).expect("meta").mode() & 0o777, 0o444);
-    let mut verified = cache.open_verified(&digest).expect("verified");
+    let mut verified = cache.open_cached(&digest).expect("verified");
     let mut body = Vec::new();
     verified.read_to_end(&mut body).expect("read");
 }
@@ -106,7 +107,7 @@ async fn oversized_download_is_discarded() {
 }
 
 #[tokio::test]
-async fn tampered_cache_is_detected_and_removed() {
+async fn a_start_opens_the_downloaded_image_without_hashing_it_again() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cache = cache(&dir, 1024);
     let digest = digest_of(IMAGE);
@@ -116,14 +117,13 @@ async fn tampered_cache_is_detected_and_removed() {
         .expect("fetched");
     let path = cache.path(&digest).expect("path");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("chmod");
-    fs::write(&path, b"qcow2-beta").expect("tamper");
+    fs::write(&path, b"qcow2-beta").expect("rewrite");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("chmod");
 
-    assert!(matches!(
-        cache.open_verified(&digest),
-        Err(AgentError::Image(_))
-    ));
-    assert!(!path.exists());
+    let mut opened = cache.open_cached(&digest).expect("opened");
+    let mut body = Vec::new();
+    opened.read_to_end(&mut body).expect("read");
+    assert_eq!(body, b"qcow2-beta");
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn symlinked_or_shared_images_are_refused() {
     symlink(&real, cache.path(&digest).expect("path")).expect("symlink");
 
     assert!(matches!(
-        cache.open_verified(&digest),
+        cache.open_cached(&digest),
         Err(AgentError::Image(_))
     ));
 
@@ -149,7 +149,7 @@ fn symlinked_or_shared_images_are_refused() {
     .expect("chmod");
 
     assert!(matches!(
-        cache.open_verified(&digest),
+        cache.open_cached(&digest),
         Err(AgentError::Image(_))
     ));
 }

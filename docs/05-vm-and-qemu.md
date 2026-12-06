@@ -20,7 +20,7 @@ image-<version> tag -> GitHub release
   -> POST /api/v1/images (id, version, digest, url; the API keeps the entry)
   -> Run spec names image id and digest (image must be registered)
   -> runner downloads from the url (checks sha256, keeps it read-only)
-  -> every VM start hashes the kept file through the descriptor QEMU opens
+  -> every VM start opens the kept file, unhashed, as the descriptor QEMU opens
   -> read-only base + disposable qcow2 overlay
 ```
 

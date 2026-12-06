@@ -906,7 +906,7 @@ impl QemuRuntime {
         let digest = run.spec.image.digest.clone();
         self.images.fetch(images, &run.image_url, &digest).await?;
         let cache = self.images.clone();
-        let base = tokio::task::spawn_blocking(move || cache.open_verified(&digest))
+        let base = tokio::task::spawn_blocking(move || cache.open_cached(&digest))
             .await
             .map_err(runtime_error)??;
         // QEMU reopens the verified descriptor through /proc, so it has to stay open until QEMU is up.

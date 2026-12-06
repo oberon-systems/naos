@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::future::Future;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -22,7 +22,6 @@ use crate::libs::network::forbidden;
 
 const CACHED_MODE: u32 = 0o444;
 const PARTIAL_MODE: u32 = 0o600;
-const HASH_BUFFER: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 5;
@@ -282,8 +281,8 @@ impl ImageCache {
         outcome
     }
 
-    /// Hashes the cached file through the descriptor it returns, so the bytes checked are the bytes used.
-    pub fn open_verified(&self, digest: &str) -> Result<File, AgentError> {
+    /// Opens an image this process downloaded and hashed; a start does not hash it again.
+    pub fn open_cached(&self, digest: &str) -> Result<File, AgentError> {
         let path = self.path(digest)?;
         let reject = |why: &str| {
             audit::image_rejected(digest, why);
@@ -293,26 +292,13 @@ impl ImageCache {
         if !link.file_type().is_file() {
             return Err(reject("must be a regular file"));
         }
-        let mut file = File::open(&path)?;
+        let file = File::open(&path)?;
         let meta = file.metadata()?;
         if (meta.dev(), meta.ino()) != (link.dev(), link.ino()) {
             return Err(reject("changed while it was being opened"));
         }
         if meta.mode() & 0o022 != 0 {
             return Err(reject("must not be writable by group or others"));
-        }
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0u8; HASH_BUFFER];
-        loop {
-            let read = file.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-        if format!("{DIGEST_PREFIX}{}", hex(&hasher.finalize())) != digest {
-            let _ = fs::remove_file(&path);
-            return Err(reject("does not match its digest and was removed"));
         }
         Ok(file)
     }

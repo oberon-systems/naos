@@ -159,9 +159,9 @@ registered for the Run:
    would take them; a failed download names no status. The download goes to a
    0600 temporary file, is hashed while it streams, and is renamed to
    `sha256-<hex>.qcow2` with mode 0444 only when the digest matches;
-3. open the cached image, refuse a symlink or a group or others writable file,
-   and hash it again through the open descriptor on every start; a mismatch
-   removes the file;
+3. open the cached image and refuse a symlink or a group or others writable
+   file. A start does not hash it again: whoever can change the file can
+   change the runner too;
 4. read the image with `qemu-img info -f qcow2` and refuse one that names a
    backing file or is larger than `disk_gib`;
 5. refuse a spec past the API's own bounds (64 CPUs, 262144 MiB of memory,
@@ -174,7 +174,7 @@ registered for the Run:
    ([05](05-vm-and-qemu.md#workspace));
 7. start QEMU in its own process group, not daemonized, with the base image
    reopened through `/proc/<agent pid>/fd/<n>`, the descriptor that was
-   hashed;
+   checked;
 8. wait up to 30 seconds for QMP to answer.
 
 Stopping sends `system_powerdown` over QMP, waits 30 seconds, then kills QEMU
