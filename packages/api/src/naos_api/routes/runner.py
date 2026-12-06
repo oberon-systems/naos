@@ -194,6 +194,8 @@ class DesiredRunOut(BaseModel):
 class DesiredStateOut(BaseModel):
     lease_id: str
     runs: list[DesiredRunOut]
+    # The runner drops every cached image whose digest is not here.
+    images: list[str]
 
 
 def _issued(issued: dict[str, IssuedCredential]) -> dict[str, CredentialOut]:
@@ -270,6 +272,7 @@ def desired_runs(
             )
             for item in desired
         ],
+        images=runners.listed_images(session),
     )
 
 

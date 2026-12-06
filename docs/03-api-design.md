@@ -860,7 +860,8 @@ WS   /api/v1/runners/{runner_id}/wake                        runner token
 - `GET .../runs` returns the desired state: every non-terminal Run on the
   live lease, with its spec, the `image_url` of its image, the resolved
   policy documents, `credentials` and `merge`, the merge decision of a
-  WAITING_MERGE Run or null.
+  WAITING_MERGE Run or null, and `images`, the digest of every registered
+  image, so the runner can drop the cached images that are no longer listed.
 - `credentials` maps each secret the Run's MCP snapshot and model policy name to `value` and
   `expires_at`, only for PENDING, STARTING and STARTED Runs, so the start that
   follows a claim already has them. `secrets` does the same for the secrets

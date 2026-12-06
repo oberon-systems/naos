@@ -149,10 +149,12 @@ registered for the Run:
    [07](07-shell-gate.md#live-changes),
    [12](12-model-gateway.md#live-changes));
 2. download the image from the `image_url` the API returned into
-   `images/` under the VM directory, unless this process already downloaded
-   that digest. Nothing else is an image: the directory is emptied when the
-   agent starts, a file found under the name is dropped, and no setting names
-   an image or a place to look for one. The agent follows at most five
+   `images/` under the VM directory, unless it is cached there. When the
+   agent starts, it hashes every cached `sha256-<hex>.qcow2` with mode 0444
+   and keeps those that match their name; anything else in the directory is
+   removed. After its first desired state it also removes every cached image
+   whose digest the API no longer lists. No setting names an image or a place
+   to look for one. The agent follows at most five
    redirects and never sends its runner token there. The URL and every
    redirect must be `https` to a name or a public address, and a name is
    used only with the public addresses it resolves to, as the network gate

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Read;
 use std::os::unix::fs::symlink;
 
@@ -12,9 +13,13 @@ const IMAGE: &[u8] = b"qcow2-alpha";
 const URL: &str = "https://images.example.com/naos-agents-1.0.0.qcow2";
 
 fn cache(dir: &TempDir, limit: u64) -> ImageCache {
-    let root = dir.path().join("images");
-    fs::create_dir(&root).expect("mkdir");
-    ImageCache::new(root, limit)
+    fs::create_dir(dir.path().join("images")).expect("mkdir");
+    cache_in(dir, limit)
+}
+
+/// Another cache over the same directory, as a restarted runner opens it.
+fn cache_in(dir: &TempDir, limit: u64) -> ImageCache {
+    ImageCache::new(dir.path().join("images"), limit)
 }
 
 fn entries(dir: &TempDir) -> Vec<String> {
@@ -67,18 +72,59 @@ async fn a_file_the_cache_did_not_download_is_replaced() {
 }
 
 #[tokio::test]
-async fn clear_forgets_every_download() {
+async fn a_restart_keeps_the_images_that_still_match_and_drops_the_rest() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cache = cache(&dir, 1024);
-    let digest = digest_of(IMAGE);
+    let kept = digest_of(IMAGE);
+    let broken = digest_of(b"qcow2-beta");
+    cache
+        .fetch(&FakeSource::new(IMAGE), URL, &kept)
+        .await
+        .expect("fetched");
+    cache
+        .fetch(&FakeSource::new(b"qcow2-beta"), URL, &broken)
+        .await
+        .expect("fetched");
+    let path = cache.path(&broken).expect("path");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("chmod");
+    fs::write(&path, b"qcow2-gamma").expect("rewrite");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("chmod");
+    fs::write(dir.path().join("images/.fetch-alpha.part"), b"half").expect("part");
+    fs::write(dir.path().join("images/notes.txt"), b"alpha").expect("stray");
+
+    let restarted = cache_in(&dir, 1024);
+    restarted.adopt().expect("adopted");
+
+    assert_eq!(entries(&dir), vec![format!("sha256-{}.qcow2", &kept[7..])]);
     let source = FakeSource::new(IMAGE);
-    cache.fetch(&source, URL, &digest).await.expect("fetched");
+    restarted.fetch(&source, URL, &kept).await.expect("cached");
+    assert_eq!(source.calls(), 0);
+}
 
-    cache.clear().expect("cleared");
+#[tokio::test]
+async fn an_image_the_api_no_longer_lists_is_dropped() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cache = cache(&dir, 1024);
+    let listed = digest_of(IMAGE);
+    let gone = digest_of(b"qcow2-beta");
+    for (digest, body) in [(&listed, IMAGE), (&gone, b"qcow2-beta".as_slice())] {
+        cache
+            .fetch(&FakeSource::new(body), URL, digest)
+            .await
+            .expect("fetched");
+    }
 
-    assert!(entries(&dir).is_empty());
-    cache.fetch(&source, URL, &digest).await.expect("fetched");
-    assert_eq!(source.calls(), 2);
+    cache
+        .keep_only(&HashSet::from([listed.clone()]))
+        .expect("kept");
+
+    assert_eq!(
+        entries(&dir),
+        vec![format!("sha256-{}.qcow2", &listed[7..])]
+    );
+    let source = FakeSource::new(b"qcow2-beta");
+    cache.fetch(&source, URL, &gone).await.expect("fetched");
+    assert_eq!(source.calls(), 1);
 }
 
 #[tokio::test]

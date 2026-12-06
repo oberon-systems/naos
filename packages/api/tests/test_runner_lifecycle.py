@@ -540,3 +540,14 @@ def test_foreign_and_unassigned_runs_are_not_found(
         == 404
     )
     assert client.get(f"/api/v1/runs/{owned}").json()["status"] == "PENDING"
+
+
+def test_desired_state_lists_every_image_the_runner_may_keep(
+    client: TestClient, register: Register, spec_body: dict[str, Any]
+) -> None:
+    runner = register()
+    _heartbeat(client, runner, capacity=1)
+
+    images = _desired(client, runner).json()["images"]
+
+    assert images == [spec_body["image"]["digest"]]

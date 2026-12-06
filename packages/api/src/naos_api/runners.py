@@ -11,7 +11,7 @@ from naos_api import audit, runs
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.service import check_image
 from naos_api.lifecycle import CREDENTIAL_BOUND, TERMINAL, RunStatus
-from naos_api.models import Lease, Merge, Policy, Run, Runner
+from naos_api.models import Image, Lease, Merge, Policy, Run, Runner
 from naos_api.policies import held_document
 from naos_api.secrets import IssuedCredential, issue_credentials, mounts_of
 from naos_api.spec import PolicyKind, RunSpec
@@ -595,6 +595,10 @@ def desired_state(
         )
     session.commit()
     return lease.id, desired
+
+
+def listed_images(session: Session) -> list[str]:
+    return sorted(session.exec(select(Image.digest)).all())
 
 
 def owned_run(session: Session, runner_id: str, run_id: str, lease_id: str, now: int) -> Run:

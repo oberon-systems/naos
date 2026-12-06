@@ -30,6 +30,7 @@ pub struct Agent<A, R> {
     enrollment_token_file: PathBuf,
     credentials: Option<Credentials>,
     lease: LeaseClock,
+    images_kept: bool,
 }
 
 impl<A: Api + Sync, R: Runtime> Agent<A, R> {
@@ -46,6 +47,7 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             enrollment_token_file: config.enrollment_token_file.clone(),
             credentials: None,
             lease: LeaseClock::starting(Instant::now(), STARTUP_GRACE),
+            images_kept: false,
         }
     }
 
@@ -109,6 +111,13 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
 
         let actual = actual?;
         let desired = self.api.desired(&credentials).await?;
+        // Once per start, as soon as the API says which images it still lists.
+        if let (false, Some(listed)) = (self.images_kept, &desired.images) {
+            match self.runtime.keep_images(&listed.iter().cloned().collect()) {
+                Ok(()) => self.images_kept = true,
+                Err(err) => tracing::warn!(error = %err, "dropping unlisted images failed"),
+            }
+        }
         let interval = self.interval();
         // Image downloads and VM boots outlast the lease, so it is renewed while they run; a
         // lease lost meanwhile drops the pass and fences at once.

@@ -145,6 +145,9 @@ impl DesiredRun {
 pub struct DesiredState {
     pub lease_id: String,
     pub runs: Vec<DesiredRun>,
+    /// Every image digest the API lists; an older API sends none and nothing is dropped.
+    #[serde(default)]
+    pub images: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]

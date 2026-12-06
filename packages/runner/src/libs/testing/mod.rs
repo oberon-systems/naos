@@ -110,6 +110,7 @@ pub fn desired(runs: Vec<DesiredRun>) -> DesiredState {
     DesiredState {
         lease_id: LEASE_ID.into(),
         runs,
+        images: None,
     }
 }
 
@@ -491,6 +492,10 @@ impl FakeRuntime {
 }
 
 impl Runtime for FakeRuntime {
+    fn keep_images(&self, _listed: &HashSet<String>) -> Result<(), AgentError> {
+        Ok(())
+    }
+
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {
         if self.unavailable.load(Ordering::SeqCst) {
             return Err(AgentError::Runtime("fake runtime is unavailable".into()));

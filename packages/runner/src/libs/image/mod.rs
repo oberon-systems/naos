@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::future::Future;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -22,6 +22,7 @@ use crate::libs::network::forbidden;
 
 const CACHED_MODE: u32 = 0o444;
 const PARTIAL_MODE: u32 = 0o600;
+const HASH_BUFFER: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 5;
@@ -215,17 +216,43 @@ impl ImageCache {
         }
     }
 
-    /// Empties the directory: whatever a former process or anybody else left is not an image.
-    pub fn clear(&self) -> Result<(), AgentError> {
+    /// Keeps the images a former process downloaded whose content still matches their name, and
+    /// drops everything else: an unfinished download, a file of another name or mode.
+    pub fn adopt(&self) -> Result<(), AgentError> {
+        let mut known = self.known();
+        known.clear();
         for entry in fs::read_dir(&self.dir)? {
             let path = entry?.path();
-            if fs::symlink_metadata(&path)?.is_dir() {
-                fs::remove_dir_all(&path)?;
-            } else {
-                fs::remove_file(&path)?;
+            let meta = fs::symlink_metadata(&path)?;
+            match cached_digest(&path) {
+                Some(digest)
+                    if meta.is_file()
+                        && meta.mode() & 0o777 == CACHED_MODE
+                        && digest_of_file(&path)? == digest =>
+                {
+                    known.insert(digest);
+                }
+                _ if meta.is_dir() => fs::remove_dir_all(&path)?,
+                _ => {
+                    if let Some(digest) = cached_digest(&path) {
+                        audit::image_rejected(&digest, "does not match its digest and was removed");
+                    }
+                    fs::remove_file(&path)?;
+                }
             }
         }
-        self.known().clear();
+        Ok(())
+    }
+
+    /// Drops every cached image the API no longer lists; a running VM keeps its open descriptor.
+    pub fn keep_only(&self, listed: &HashSet<String>) -> Result<(), AgentError> {
+        for entry in fs::read_dir(&self.dir)? {
+            let path = entry?.path();
+            if let Some(digest) = cached_digest(&path).filter(|digest| !listed.contains(digest)) {
+                fs::remove_file(&path)?;
+                self.known().remove(&digest);
+            }
+        }
         Ok(())
     }
 
@@ -241,7 +268,7 @@ impl ImageCache {
         Ok(self.dir.join(format!("sha256-{hex}.qcow2")))
     }
 
-    /// Downloads the image unless this process already did; a file found under its name is dropped.
+    /// Downloads the image unless it is cached; a file found under its name and not known is dropped.
     pub async fn fetch(
         &self,
         source: &dyn ImageSource,
@@ -301,6 +328,28 @@ impl ImageCache {
             return Err(reject("must not be writable by group or others"));
         }
         Ok(file)
+    }
+}
+
+fn cached_digest(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let digest = format!(
+        "{DIGEST_PREFIX}{}",
+        name.strip_prefix("sha256-")?.strip_suffix(".qcow2")?
+    );
+    is_digest(&digest).then_some(digest)
+}
+
+fn digest_of_file(path: &Path) -> Result<String, AgentError> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; HASH_BUFFER];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(format!("{DIGEST_PREFIX}{}", hex(&hasher.finalize())));
+        }
+        hasher.update(&buffer[..read]);
     }
 }
 

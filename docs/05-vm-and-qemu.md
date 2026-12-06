@@ -32,8 +32,9 @@ image-<version> tag -> GitHub release
   [04 - Runner Design](04-runner-design.md#runtime).
 
 The API is the only way an image reaches a runner. A runner has no configured
-or default image, reads no local file and keeps nothing a former process
-downloaded, so an image the API did not hand over never starts a VM.
+or default image and reads no local file but its own cache, which keeps only
+images whose content matches their digest and that the API still lists, so an
+image the API did not hand over never starts a VM.
 
 The runner refuses an image whose qcow2 header names a backing file. Such an
 image would make QEMU open a host path chosen by whoever built it.

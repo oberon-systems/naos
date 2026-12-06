@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -109,6 +109,9 @@ pub trait Runtime {
     /// Removes the VM; one that holds the agent's changes is archived instead of deleted.
     fn destroy(&self, vm: &LocalVm) -> impl Future<Output = Result<(), AgentError>> + Send;
 
+    /// Drops every cached image whose digest the API does not list.
+    fn keep_images(&self, listed: &HashSet<String>) -> Result<(), AgentError>;
+
     /// Lets go of what every Run holds in memory: the lease is gone, so nothing is served under it.
     fn revoke(&self);
 }
@@ -196,7 +199,7 @@ impl QemuRuntime {
         let image_dir = config.vm_dir.join(IMAGE_DIR);
         prepare_private_dir(&image_dir)?;
         let images = ImageCache::new(image_dir, config.image_max_bytes);
-        images.clear()?;
+        images.adopt()?;
         Ok(Self {
             vm_dir: config.vm_dir.clone(),
             images,
@@ -757,6 +760,10 @@ impl QemuRuntime {
 }
 
 impl Runtime for QemuRuntime {
+    fn keep_images(&self, listed: &HashSet<String>) -> Result<(), AgentError> {
+        self.images.keep_only(listed)
+    }
+
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {
         scan(&self.vm_dir)
     }
