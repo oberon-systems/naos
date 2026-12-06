@@ -4,17 +4,17 @@
   "type": "text",
   "x": 10236,
   "y": 2095.500000000001,
-  "width": 94,
+  "width": 159,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 10236,
     "y": 2095.500000000001,
-    "width": 94,
+    "width": 159,
     "height": 17,
     "x1": 10236,
     "y1": 2095.500000000001,
-    "x2": 10330,
+    "x2": 10395,
     "y2": 2112.500000000001
   },
   "points": [
@@ -23,11 +23,11 @@
       "y": 2095.500000000001
     },
     {
-      "x": 10330,
+      "x": 10395,
       "y": 2095.500000000001
     },
     {
-      "x": 10330,
+      "x": 10395,
       "y": 2112.500000000001
     },
     {
@@ -87,7 +87,7 @@
                   }
                 ],
                 "fontFamily": "JetBrains Mono",
-                "text": "agent default"
+                "text": "first model \u00b7 beta-pro"
               }
             ],
             "typographyRefId": null,
@@ -119,29 +119,29 @@
   "constraintsH": "left",
   "positionData": [
     {
+      "x": 10236,
       "y": 2111.500000000001,
+      "width": 158.41250610351562,
+      "height": 16,
+      "x1": 0,
+      "y1": 0,
+      "x2": 158.41250610351562,
+      "y2": 16,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
-      "y1": 0,
-      "width": 93.61250305175781,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 10236,
-      "x1": 0,
-      "y2": 16,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
-      "x2": 93.61250305175781,
       "direction": "ltr",
       "fontFamily": "\"JetBrains Mono\"",
-      "height": 16,
-      "text": "agent default"
+      "text": "first model \u00b7 beta-pro"
     }
   ]
 }

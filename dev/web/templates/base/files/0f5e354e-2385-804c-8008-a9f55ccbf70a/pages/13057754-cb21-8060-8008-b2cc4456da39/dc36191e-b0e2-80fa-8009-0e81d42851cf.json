@@ -1,0 +1,108 @@
+{
+  "id": "dc36191e-b0e2-80fa-8009-0e81d42851cf",
+  "name": "warning",
+  "type": "frame",
+  "x": 13564,
+  "y": 2010,
+  "width": 592,
+  "height": 51,
+  "rotation": 0,
+  "selrect": {
+    "x": 13564,
+    "y": 2010,
+    "width": 592,
+    "height": 51,
+    "x1": 13564,
+    "y1": 2010,
+    "x2": 14156,
+    "y2": 2061
+  },
+  "points": [
+    {
+      "x": 13564,
+      "y": 2010
+    },
+    {
+      "x": 14156,
+      "y": 2010
+    },
+    {
+      "x": 14156,
+      "y": 2061
+    },
+    {
+      "x": 13564,
+      "y": 2061
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "dc36191e-b0e2-80fa-8009-0e81d42851c6",
+  "frameId": "dc36191e-b0e2-80fa-8009-0e81d42851c6",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 10,
+    "p2": 12,
+    "p3": 10,
+    "p4": 12
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 8,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 8,
+    "columnGap": 8
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 8,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 8,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#fedf89",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 8,
+  "fills": [
+    {
+      "fillColor": "#fffaeb",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "dc36191e-b0e2-80fa-8009-0e81d42851d4",
+    "dc36191e-b0e2-80fa-8009-0e81d42851d5"
+  ]
+}

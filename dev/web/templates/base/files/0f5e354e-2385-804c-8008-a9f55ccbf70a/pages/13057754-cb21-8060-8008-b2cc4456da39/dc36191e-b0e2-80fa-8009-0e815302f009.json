@@ -1,0 +1,108 @@
+{
+  "id": "dc36191e-b0e2-80fa-8009-0e815302f009",
+  "name": "input",
+  "type": "frame",
+  "x": 12804,
+  "y": 2011.0000000000027,
+  "width": 376,
+  "height": 32,
+  "rotation": 0,
+  "selrect": {
+    "x": 12804,
+    "y": 2011.0000000000027,
+    "width": 376,
+    "height": 32,
+    "x1": 12804,
+    "y1": 2011.0000000000027,
+    "x2": 13180,
+    "y2": 2043.0000000000027
+  },
+  "points": [
+    {
+      "x": 12804,
+      "y": 2011.0000000000027
+    },
+    {
+      "x": 13180,
+      "y": 2011.0000000000027
+    },
+    {
+      "x": 13180,
+      "y": 2043.0000000000027
+    },
+    {
+      "x": 12804,
+      "y": 2043.0000000000027
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "dc36191e-b0e2-80fa-8009-0e815302eff4",
+  "frameId": "dc36191e-b0e2-80fa-8009-0e815302eff4",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 7,
+    "p2": 12,
+    "p3": 7,
+    "p4": 12
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "center",
+  "layoutPaddingType": "simple",
+  "r2": 6,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "fix",
+  "r3": 6,
+  "layoutJustifyContent": "space-between",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 6,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 6,
+  "fills": [
+    {
+      "fillColor": "#fafafb",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "dc36191e-b0e2-80fa-8009-0e815302f00c",
+    "dc36191e-b0e2-80fa-8009-0e815302f00d"
+  ]
+}

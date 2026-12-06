@@ -1,0 +1,173 @@
+{
+  "id": "dc36191e-b0e2-80fa-8009-0e815302efe7",
+  "name": "hint",
+  "type": "text",
+  "x": 12804,
+  "y": 2183.000000000001,
+  "width": 592,
+  "height": 31,
+  "rotation": 0,
+  "selrect": {
+    "x": 12804,
+    "y": 2183.000000000001,
+    "width": 592,
+    "height": 31,
+    "x1": 12804,
+    "y1": 2183.000000000001,
+    "x2": 13396,
+    "y2": 2214.000000000001
+  },
+  "points": [
+    {
+      "x": 12804,
+      "y": 2183.000000000001
+    },
+    {
+      "x": 13396,
+      "y": 2183.000000000001
+    },
+    {
+      "x": 13396,
+      "y": 2214.000000000001
+    },
+    {
+      "x": 12804,
+      "y": 2214.000000000001
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "dc36191e-b0e2-80fa-8009-0e815302efe3",
+  "frameId": "dc36191e-b0e2-80fa-8009-0e815302efe3",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "Deny wins over allow, and what no rule names is denied. A tool ending in * names every tool that starts with it. A server is picked from the MCP catalog; a rule that can never match is refused."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fill",
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 12804,
+      "y": 2196.6000002026567,
+      "width": 568.0125122070312,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 568.0125122070312,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Deny wins over allow, and what no rule names is denied. A tool ending in * names every tool that starts with it. A server is "
+    },
+    {
+      "x": 12804,
+      "y": 2212.000000000001,
+      "width": 321.625,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 321.625,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "picked from the MCP catalog; a rule that can never match is refused."
+    }
+  ]
+}
