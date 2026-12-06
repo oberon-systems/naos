@@ -18,6 +18,7 @@ from naos_api.routes.runner import router as runner_router
 from naos_api.routes.runners import router as _runners_router
 from naos_api.routes.runs import router as _runs_router
 from naos_api.routes.secrets import router as _secrets_router
+from naos_api.routes.wake import runner_router as runner_wake_router
 
 api_router = APIRouter()
 api_router.include_router(_runs_router)
@@ -39,4 +40,5 @@ __all__ = [
     "runner_console_router",
     "runner_content_router",
     "runner_router",
+    "runner_wake_router",
 ]

@@ -825,6 +825,7 @@ POST /api/v1/runners/{runner_id}/runs/{run_id}/diff        runner token
 POST /api/v1/runners/{runner_id}/runs/{run_id}/merge       runner token
 POST /api/v1/runners/{runner_id}/events                      runner token
 WS   /api/v1/runners/{runner_id}/content                     runner token
+WS   /api/v1/runners/{runner_id}/wake                        runner token
 ```
 
 ### Runner credentials
@@ -871,6 +872,15 @@ WS   /api/v1/runners/{runner_id}/content                     runner token
   itself, to its guest path if it has one. An expired secret stays in it
   without a value. It is a field of its own because a released runner refuses
   unknown fields beside a value.
+
+### Wake
+
+A runner holds `WS .../wake` for as long as it runs. After every operator
+request other than a read that goes through, the API sends `wake` to every
+runner holding the socket, and the runner makes a pass at once instead of at
+its next heartbeat, so a new Run starts without waiting. The socket carries
+nothing else, and a runner without it still finds every change at its next
+heartbeat.
 
 ### Runner placement
 

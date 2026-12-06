@@ -1,8 +1,10 @@
 mod libs;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::Notify;
 use tracing_subscriber::EnvFilter;
 
 use libs::agent::Agent;
@@ -17,6 +19,7 @@ use libs::error::AgentError;
 use libs::image::HttpImages;
 use libs::runtime::QemuRuntime;
 use libs::secrets;
+use libs::wake;
 
 const USAGE: &str = "usage: naos-runner [console <run_id>]";
 
@@ -95,6 +98,12 @@ async fn serve(config: Config) -> Result<(), AgentError> {
         CredentialStore::new(&config.state_dir),
         config.runtime.vm_dir.clone(),
     ));
+    let woken = Arc::new(Notify::new());
+    tokio::spawn(wake::serve(
+        config.api_url.clone(),
+        CredentialStore::new(&config.state_dir),
+        Arc::clone(&woken),
+    ));
     let mut terminate = signal(SignalKind::terminate())?;
     tracing::info!(name = %config.name, capacity = config.capacity, "naos-runner started");
 
@@ -109,6 +118,7 @@ async fn serve(config: Config) -> Result<(), AgentError> {
             _ = terminate.recv() => break,
             _ = tokio::signal::ctrl_c() => break,
             () = tokio::time::sleep(agent.pause()) => {}
+            () = woken.notified() => {}
         }
     }
     tracing::info!("naos-runner stopped by signal");

@@ -28,11 +28,13 @@ from naos_api.routes import (
     runner_console_router,
     runner_content_router,
     runner_router,
+    runner_wake_router,
     validation_error_handler,
 )
 from naos_api.routes.auth import router as auth_router
 from naos_api.runners import expire_leases
 from naos_api.settings import get_settings
+from naos_api.wake import WakeHub, wake_runners
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +64,9 @@ UNPROCESSABLE: dict[int | str, dict[str, Any]] = {
 
 def build_v1_router(*routers: APIRouter) -> APIRouter:
     v1 = APIRouter(
-        prefix="/api/v1", dependencies=[Depends(require_principal)], responses=UNPROCESSABLE
+        prefix="/api/v1",
+        dependencies=[Depends(require_principal), Depends(wake_runners)],
+        responses=UNPROCESSABLE,
     )
     for router in routers:
         v1.include_router(router)
@@ -112,6 +116,7 @@ def create_app() -> FastAPI:
     app.state.db = Database(settings.database_url)
     app.state.console_hub = ConsoleHub()
     app.state.content_hub = ContentHub()
+    app.state.wake_hub = WakeHub()
     app.state.nonces = Nonces(settings.cache_url)
     schema.ensure(app.state.db.engine, settings.database_auto_migrate)
     app.add_exception_handler(DomainError, domain_error_handler)
@@ -134,4 +139,5 @@ def create_app() -> FastAPI:
     app.include_router(runner_console_router, prefix="/api/v1")
     app.include_router(content_router, prefix="/api/v1")
     app.include_router(runner_content_router, prefix="/api/v1")
+    app.include_router(runner_wake_router, prefix="/api/v1")
     return app

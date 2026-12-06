@@ -97,7 +97,10 @@ sockets take messages of at most 1 MiB.
 ## Reconcile rules
 
 Each cycle lists local VMs, heartbeats, fetches the desired state and applies
-this table. While the runtime cannot list VMs, the heartbeat offers capacity
+this table. A cycle runs every third of the lease, and at once when the API
+wakes the runner over `WS /api/v1/runners/{runner_id}/wake`
+([03](03-api-design.md#wake)), which the runner dials again five seconds after
+it drops. While the runtime cannot list VMs, the heartbeat offers capacity
 0 and nothing else runs.
 
 | Desired status | Local VM | Action |

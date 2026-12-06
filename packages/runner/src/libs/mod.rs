@@ -21,3 +21,4 @@ pub mod secrets;
 pub mod shell;
 #[cfg(test)]
 pub mod testing;
+pub mod wake;
