@@ -152,8 +152,9 @@ registered for the Run:
    `images/` under the VM directory, unless it is cached there. When the
    agent starts, it hashes every cached `sha256-<hex>.qcow2` with mode 0444
    and keeps those that match their name; anything else in the directory is
-   removed. After its first desired state it also removes every cached image
-   whose digest the API no longer lists. No setting names an image or a place
+   removed. Every pass also removes each cached image whose digest the API no
+   longer lists, so deleting an image or registering a new one, which wakes the
+   runner, frees the disk at once. No setting names an image or a place
    to look for one. The agent follows at most five
    redirects and never sends its runner token there. The URL and every
    redirect must be `https` to a name or a public address, and a name is
