@@ -1,3 +1,5 @@
+import html
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -723,3 +725,71 @@ def test_malformed_form_input_is_refused_without_a_server_error(client: TestClie
     assert listed.status_code == 200
     assert listed.text.count('name="allow.') <= 64 * 3
     assert unicode_index.status_code == 200
+
+
+MCP_ROWS = {
+    "kind": "mcp",
+    "name": "alpha-search",
+    "rules.0.effect": "allow",
+    "rules.0.server": "alpha",
+    "rules.0.target": "*",
+    "rules.0.arguments": "",
+    "rules.0.per_minute": "",
+    "rules.0.per_run": "500",
+    "rules.1.effect": "deny",
+    "rules.1.server": "alpha",
+    "rules.1.target": "drop_*",
+    "rules.1.arguments": "",
+    "rules.1.per_minute": "",
+    "rules.1.per_run": "",
+    "grants.0.name": "alpha-token",
+    "grants.0.reads": "",
+}
+
+
+def test_the_mcp_rules_switch_to_json_and_back(client: TestClient, writes: list[Any]) -> None:
+    as_json = client.post("/policies/new", data=MCP_ROWS | {"step": "mode:json"}, headers=HX).text
+    rules = [
+        {"server": "alpha", "effect": "allow", "tool": "*", "max_calls": 500},
+        {"server": "alpha", "effect": "deny", "tool": "drop_*"},
+    ]
+    text = json.dumps(rules, indent=2)
+    rows = {key: value for key, value in MCP_ROWS.items() if not key.startswith("rules.")}
+    as_form = client.post(
+        "/policies/new", data=rows | {"rules_json": text, "step": "mode:form"}, headers=HX
+    ).text
+
+    assert "data-rules-json" in as_json and text in html.unescape(as_json)
+    assert "RULES · 2" in as_json and 'name="grants.0.name"' in as_json
+    assert 'name="rules.1.target" value="drop_*"' in flat(as_form)
+    assert "data-rules-json" not in as_form
+    assert writes == []
+
+
+def test_the_mcp_rules_are_created_from_json(client: TestClient, writes: list[Any]) -> None:
+    rows = {key: value for key, value in MCP_ROWS.items() if not key.startswith("rules.")}
+    rules = [{"server": "alpha", "effect": "deny", "tool": "drop_*"}]
+
+    client.post("/policies/new", data=rows | {"rules_json": json.dumps(rules)}, headers=HX)
+    broken = client.post("/policies/new", data=rows | {"rules_json": "[{"}, headers=HX)
+    unshown = client.post(
+        "/policies/new",
+        data=rows
+        | {"rules_json": json.dumps([{"server": "alpha", "note": 1}]), "step": "mode:form"},
+        headers=HX,
+    )
+
+    assert writes[0][2]["document"]["rules"][0] == rules[0]
+    assert writes[0][2]["document"]["rules"][1]["server"] == "secrets"
+    assert "the rules must be valid JSON" in broken.text
+    assert "a rule holds note, which the rows cannot show" in unshown.text
+    assert len(writes) == 1
+
+
+def test_the_tools_of_a_server_are_suggested(client: TestClient) -> None:
+    listed = client.get("/mcp/alpha/tools").json()
+    missing = client.get("/mcp/omega/tools")
+
+    assert [tool["name"] for tool in listed["tools"]] == ["drop_plan", "search"]
+    assert listed["note"] == "alpha has 2 tools · via runner rnr_alpha · now"
+    assert missing.status_code == 404 and missing.json()["tools"] == []

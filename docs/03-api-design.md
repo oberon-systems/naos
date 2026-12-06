@@ -195,6 +195,7 @@ GET /api/v1/mcp-servers/{name}
 PATCH /api/v1/mcp-servers/{name}
 POST /api/v1/mcp-servers/{name}/disable
 POST /api/v1/mcp-servers/{name}/enable
+GET /api/v1/mcp-servers/{name}/tools
 GET /api/v1/audit
 GET /api/v1/audit/summary
 GET /api/v1/audit/{event_id}
@@ -602,6 +603,11 @@ the url, the credential and the limits live on the registry entry
 - `POST /api/v1/mcp-servers/{name}/disable` sets `disabled_at` and takes the
   server out of every PENDING Run. `POST .../enable` clears it. Both are
   no-ops when nothing changes.
+- `GET /api/v1/mcp-servers/{name}/tools` answers the tools the server
+  lists, for the suggestions of the policy form: `server`, `tools` with
+  `name` and `description`, `runner_id`, `listed_at` and `live`
+  ([08](08-mcp-gate.md#listing-the-tools-of-a-server)). A built-in server
+  answers its own tools at once.
 - The built-in servers `shell`, `network` and `secrets` are listed with
   `kind` `built-in` and no url. Registering, changing, disabling or enabling
   one gets 409. A rule may name one, for the tools it has.

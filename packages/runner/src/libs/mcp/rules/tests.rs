@@ -325,3 +325,27 @@ fn a_standing_grant_is_checked_without_charging_a_budget() {
     assert!(allowed(&rules, json!({})));
     assert!(!allowed(&rules, json!({})));
 }
+
+#[test]
+fn a_tool_ending_in_a_star_names_every_tool_it_starts() {
+    let rules = rules(json!([
+        {"server": "alpha", "tool": "*", "effect": "allow"},
+        {"server": "alpha", "tool": "drop_*", "effect": "deny"},
+    ]));
+
+    for dropped in ["drop_plan", "drop_"] {
+        assert!(matches!(
+            rules.check("alpha", dropped, &json!({})),
+            Verdict::Deny { .. }
+        ));
+        assert!(!rules.could_allow("alpha", dropped));
+    }
+    assert!(matches!(
+        rules.check("alpha", "save_plan", &json!({})),
+        Verdict::Allow(_)
+    ));
+    assert!(matches!(
+        rules.check("alpha", "drop", &json!({})),
+        Verdict::Allow(_)
+    ));
+}

@@ -1180,6 +1180,23 @@ def get_mcp_server(name: str) -> Row | JSONResponse:
     return found | {"calls": SERVER_CALLS} if found else _missing(f"mcp server {name}")
 
 
+@stub.get("/api/v1/mcp-servers/{name}/tools", response_model=None)
+def mcp_server_tools(name: str) -> Row | JSONResponse:
+    if name not in {row["name"] for row in _servers()}:
+        return _missing(f"mcp server {name}")
+    tools = [
+        {"name": "drop_plan", "description": "Drop a plan and its prompts"},
+        {"name": "search", "description": "Search the docs"},
+    ]
+    return {
+        "server": name,
+        "tools": tools,
+        "runner_id": "rnr_alpha",
+        "listed_at": NOW,
+        "live": True,
+    }
+
+
 @stub.post("/api/v1/mcp-servers", response_model=None)
 def register_mcp_server(body: Row) -> JSONResponse:
     WRITES.append(("POST", "/mcp-servers", body, None))

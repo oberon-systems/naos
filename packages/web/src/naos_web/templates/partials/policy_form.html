@@ -240,7 +240,7 @@
                     </div>
                     <span class="field__hint">{{ start_hint }}</span>
                 {% else %}
-                    {{ mcp.rules(form, servers, effects) }}
+                    {{ mcp.rules(form, servers, effects, modes=true) }}
                     {{ mcp.grants(form, secrets) }}
                 {% endif %}
                 <span class="field__hint">{{ form_hint }}</span>

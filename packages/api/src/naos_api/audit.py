@@ -66,6 +66,7 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "mcp_server_updated": frozenset({"name", "fields"}),
     "mcp_server_disabled": frozenset({"name", "runs"}),
     "mcp_server_enabled": frozenset({"name"}),
+    "mcp_tools_listed": frozenset({"name", "tools"}),
     "profile_created": frozenset({"profile_id", "name"}),
     "profile_updated": frozenset({"profile_id", "name"}),
     "profile_deleted": frozenset({"profile_id", "name"}),

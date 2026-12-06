@@ -315,6 +315,11 @@ The answer is a binary frame of eight bytes of `id`, eight bytes of the side's
 whole size and the bytes, or a text frame `{"id", "absent": true}` for a side
 without the file, or `{"id", "error"}`.
 
+A text frame `{"id", "tools": {"server", "credential"}}` asks instead for the
+tools a registry server lists ([08](08-mcp-gate.md#listing-the-tools-of-a-server)).
+The answer is the same binary frame around a JSON list of `name` and
+`description`, or `{"id", "error": "tools_failed", "error_id"}`.
+
 ## Lease fencing
 
 The agent keeps a local lease deadline, measured from when each heartbeat was

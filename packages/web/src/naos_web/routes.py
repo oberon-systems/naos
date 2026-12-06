@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, WebSocket, status
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from naos_web import audit as trail
@@ -1788,7 +1788,11 @@ async def create_policy(request: Request, now: NowDep) -> Response:
     fields = await _form(request)
     form = documents.read_form(fields)
     if fields.get("step"):
-        return await _policy_form(request, now, form.stepped(fields["step"]))
+        try:
+            stepped = form.stepped(fields["step"])
+        except new_run.FormError as err:
+            return await _policy_form(request, now, form, str(err))
+        return await _policy_form(request, now, stepped)
     try:
         document = form.document()
         if form.kind == "model":
@@ -2370,6 +2374,17 @@ async def server(request: Request, name: ServerName, now: NowDep) -> HTMLRespons
         holding_note=HOLDING_NOTE.format(name=name),
         calls_note=CALLS_NOTE,
     )
+
+
+# The tools a server lists, for the tool suggestions of the mcp policy form.
+@router.get("/mcp/{name}/tools")
+async def server_tools(request: Request, name: ServerName, now: NowDep) -> JSONResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        listed = await api.server_tools(name)
+    except ApiError as err:
+        return JSONResponse({"tools": [], "note": str(err)}, status_code=err.status or 502)
+    return JSONResponse({"tools": listed["tools"], "note": mcp_servers.tools_note(listed, now)})
 
 
 async def _external_server(api: ApiClient, name: str) -> Row:

@@ -62,7 +62,11 @@ Views:
 - `mcp` policies: the detail lists the rules by their index, the servers they
   name and the secrets granted to agents; the form edits the rules and the
   grants, each a secret by its exact name with an optional read budget, and
-  whether the agent may list the granted names;
+  whether the agent may list the granted names. `Form` and `JSON` switch the
+  rules between rows and their JSON, and back while every field fits a row.
+  The tool field and the JSON editor suggest the tools the rule's server
+  lists, with a `drop_*` choice for a prefix and a line saying which runner
+  listed them and when;
 - the Run overview shows an MCP card: the policy the Run holds and the one it
   was created with, its calls and secret reads, the servers it holds now and
   the policy history. `Change MCP policy` edits what the Run holds, kept

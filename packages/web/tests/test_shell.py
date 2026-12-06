@@ -118,3 +118,11 @@ def test_the_terminal_loads_xterm_and_its_renderers_from_the_application(
     # the addons need the core, and terminal.js needs all of them
     order = [body.index(f"vendor/{name}") for name in names] + [body.index("/static/terminal.js")]
     assert order == sorted(order)
+
+
+def test_the_rules_editor_loads_codemirror_before_its_script(client: TestClient) -> None:
+    body = client.get("/policies").text
+
+    assert client.get("/static/vendor/codemirror.js").status_code == 200
+    assert client.get("/static/tools.js").status_code == 200
+    assert body.index("vendor/codemirror.js") < body.index("/static/tools.js")

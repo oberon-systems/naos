@@ -11,6 +11,15 @@ use crate::libs::error::AgentError;
 
 const WINDOW: Duration = Duration::from_secs(60);
 const ANY_TOOL: &str = "*";
+
+/// A rule's tool is an exact name, `*`, or a stem ending in `*` that every tool starting with it
+/// matches.
+fn names_tool(named: &str, tool: &str) -> bool {
+    named == tool
+        || named
+            .strip_suffix(ANY_TOOL)
+            .is_some_and(|stem| tool.starts_with(stem))
+}
 const MAX_DEPTH: usize = 8;
 pub const NO_RULE: &str = "no rule allows this call";
 
@@ -281,7 +290,7 @@ impl Rule {
     }
 
     fn names(&self, server: &str, tool: &str) -> bool {
-        matches!(&self.target, Target::Tool(named) if named == tool || named == ANY_TOOL)
+        matches!(&self.target, Target::Tool(named) if names_tool(named, tool))
             && self.server == server
     }
 

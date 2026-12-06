@@ -215,6 +215,9 @@ API: dict[str, Schema] = {
         _data(lambda d: _joined(d["name"], f"taken from {_plural(d['runs'], 'pending run')}")),
     ),
     "mcp_server_enabled": Schema(SERVER, _data(lambda d: str(d["name"]))),
+    "mcp_tools_listed": Schema(
+        SERVER | {"tools": _count}, _data(lambda d: _joined(d["name"], _plural(d["tools"], "tool")))
+    ),
     "operator_credential_issued": Schema(
         {"expires_at": _count}, _data(lambda d: f"until {_until(d['expires_at'])}")
     ),

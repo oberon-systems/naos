@@ -58,10 +58,17 @@ pub fn install(spool: Spool) {
     let _ = SPOOL.set(spool);
 }
 
+/// The run id of gates that serve no Run: the tools listing of the policy editor, which the API
+/// records itself. The API would refuse their events as foreign.
+pub const NO_RUN: &str = "";
+
 fn emit(event: &str, fields: Map<String, Value>) {
     let Some(spool) = SPOOL.get() else {
         return;
     };
+    if fields.get("run_id").and_then(Value::as_str) == Some(NO_RUN) {
+        return;
+    }
     if let Err(err) = Event::new(event, fields).and_then(|built| spool.append(&built)) {
         tracing::error!(error = %err, event, "audit event could not be spooled");
     }

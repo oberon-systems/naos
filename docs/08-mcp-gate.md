@@ -103,7 +103,7 @@ them before it reaches a gate or leaves the host:
 {
   "rules": [
     {"server": "alpha", "tool": "*", "effect": "allow", "max_calls": 500},
-    {"server": "alpha", "tool": "delete", "effect": "deny"},
+    {"server": "alpha", "tool": "delete_*", "effect": "deny"},
     {"server": "alpha", "tool": "search", "effect": "deny",
      "arguments": {"scope": {"equals": "admin"}}},
     {"server": "alpha", "resource": "docs://alpha/", "effect": "allow"},
@@ -119,7 +119,7 @@ them before it reaches a gate or leaves the host:
 | Field | Rule |
 |---|---|
 | `server` | a registered external server, or `shell`, `network` or `secrets` (tools `list` and `get`) |
-| `tool` | an exact tool name, or `*` for every tool of the server |
+| `tool` | an exact tool name; `*` for every tool of the server; or a stem ending in `*`, such as `drop_*`, for every tool that starts with it, external servers only |
 | `resource` | a URI prefix instead of `tool`; external servers only |
 | `effect` | `allow` or `deny` |
 | `arguments` | a constraint per argument name, at most 16; tool rules only |
@@ -328,6 +328,25 @@ when the Run stops, fails to start, is destroyed or loses its lease
 some rule could allow and renames them `<server>__<tool>`. A server that
 fails or times out is left out of the list. A call checks the rules and the
 budgets before anything leaves the host.
+
+### Listing the tools of a server
+
+The policy form suggests the tools a server lists, so a rule names real tools.
+Only a runner can reach a server, a local one in particular, so the API asks
+one over the content socket it already holds
+([04](04-runner-design.md#content)).
+
+- The API sends the registry entry and, when it has one, the value of its
+  credential. The runner opens a gate of its own to that server, outside any
+  Run, calls `initialize` and `tools/list`, and answers each tool's `name`
+  and `description`.
+- The API asks the runners connected to it, the newest socket first, until
+  one answers. It keeps the last list per server in `mcp_server_tools` and
+  writes `mcp_tools_listed`.
+- When no runner answers, the form shows the list kept with its age, or says
+  the server was never listed. A built-in server answers its own tools.
+- The runner's gate for a listing writes no audit events: it serves no Run,
+  and the API records the listing itself.
 
 ## Live changes
 

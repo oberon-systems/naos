@@ -1910,3 +1910,30 @@ fn plain_http_to_a_name_or_a_link_local_address_is_an_invalid_policy() {
     }
     assert!(local_server_gates("https://mcp.example.com/mcp", "", &[]).is_ok());
 }
+
+#[tokio::test]
+async fn the_tools_of_a_server_are_listed_outside_any_run_with_its_credential() {
+    let server = upstream(answers, false).await;
+    let doc = json!({
+        "name": "alpha",
+        "url": format!("http://127.0.0.1:{}/mcp", server.address().port()),
+        "credential": "alpha-token",
+        "timeout_seconds": 30,
+        "max_calls_per_minute": 60,
+    });
+
+    let tools = server_tools(doc, Some("alpha-secret".into()), Arc::default())
+        .await
+        .expect("listed");
+
+    let names: Vec<&str> = tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(names, ["search", "delete"]);
+    let received = server.received_requests().await.expect("requests");
+    assert!(received.iter().all(|request| request
+        .headers
+        .get("authorization")
+        .is_some_and(|value| value == "Bearer alpha-secret")));
+}

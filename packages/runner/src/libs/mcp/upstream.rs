@@ -388,6 +388,12 @@ impl McpGate {
         *self.secrets.lock().expect("secrets") = secrets.clone();
     }
 
+    /// Holds one credential for a listing that serves no Run, so no Run's audit sees it.
+    pub fn lend(&self, name: &str, credential: RunCredential) {
+        *self.credentials.lock().expect("credentials") =
+            BTreeMap::from([(name.to_owned(), credential)]);
+    }
+
     /// The value of a secret the policy grants, the API issued and that has not expired.
     pub fn secret(&self, policy: &Policy, name: &str) -> Option<String> {
         if !policy.granted.iter().any(|granted| granted == name) {
@@ -781,6 +787,47 @@ impl McpGate {
             .get(name)
             .map(|credential| credential.value.clone())
     }
+}
+
+/// The tools one registry server lists, asked for the policy editor outside any Run.
+pub async fn server_tools(
+    server: Value,
+    credential: Option<String>,
+    unsecured: Arc<Unsecured>,
+) -> Result<Vec<Value>, AgentError> {
+    let name = server
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("the server has no name"))?
+        .to_owned();
+    let document = json!({
+        "servers": [server],
+        "rules": [{"server": name, "tool": "*", "effect": "allow"}],
+    });
+    let gate = McpGate::reaching(audit::NO_RUN, Some(&document), unsecured)?;
+    let policy = gate.policy();
+    let upstream = policy
+        .server(&name)
+        .ok_or_else(|| invalid("the server could not be reached"))?;
+    if let (Some(held), Some(value)) = (upstream.credential.clone(), credential) {
+        let expires_at = now() + CALL_TIMEOUT.as_secs() * 2;
+        gate.lend(&held, RunCredential { value, expires_at });
+    }
+    let listed = gate.list_tools(&policy, upstream).await;
+    gate.close();
+    let prefix = format!("{name}__");
+    let tools = listed.map_err(|failure| AgentError::Runtime(failure.reason))?;
+    Ok(tools
+        .iter()
+        .filter_map(|tool| {
+            let full = tool.get("name")?.as_str()?;
+            let description = tool.get("description").and_then(Value::as_str);
+            Some(json!({
+                "name": full.strip_prefix(&prefix)?,
+                "description": description.unwrap_or_default(),
+            }))
+        })
+        .collect())
 }
 
 fn now() -> u64 {

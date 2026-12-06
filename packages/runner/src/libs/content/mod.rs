@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -24,6 +24,8 @@ use crate::libs::console::live::socket_base;
 use crate::libs::credentials::{CredentialStore, Credentials};
 use crate::libs::error::AgentError;
 use crate::libs::ids::random_hex;
+use crate::libs::mcp::server_tools;
+use crate::libs::network::Unsecured;
 use crate::libs::overlay::content::{self, Piece, Side};
 use crate::libs::overlay::Diff;
 use crate::libs::qemu::VmPaths;
@@ -43,6 +45,40 @@ struct Ask {
     length: u64,
 }
 
+/// The tools of one registry server, as the policy editor asks for them.
+#[derive(Deserialize)]
+struct ToolsAsk {
+    id: u64,
+    tools: ToolsOf,
+}
+
+#[derive(Deserialize)]
+struct ToolsOf {
+    server: Value,
+    credential: Option<String>,
+}
+
+async fn tools_reply(ask: ToolsAsk, unsecured: Arc<Unsecured>) -> Message {
+    match server_tools(ask.tools.server, ask.tools.credential, unsecured).await {
+        Ok(tools) => {
+            let data = Value::Array(tools).to_string().into_bytes();
+            let mut frame = ask.id.to_be_bytes().to_vec();
+            frame.extend_from_slice(&(data.len() as u64).to_be_bytes());
+            frame.extend_from_slice(&data);
+            Message::Binary(frame.into())
+        }
+        Err(err) => {
+            let error_id = random_hex(8).unwrap_or_default();
+            tracing::warn!(error_id, error = %err, "listing the tools of a server failed");
+            Message::Text(
+                json!({"id": ask.id, "error": "tools_failed", "error_id": error_id})
+                    .to_string()
+                    .into(),
+            )
+        }
+    }
+}
+
 /// The collected changes of the Run asked last; a viewer asks many ranges of the same Run.
 struct Changes {
     run_id: String,
@@ -56,14 +92,22 @@ fn runtime(err: impl std::fmt::Display) -> AgentError {
 }
 
 /// Keeps one socket open to the API for as long as the runner runs. The API sends the ranges
-/// operators ask for down it; the runner never listens on a port of its own.
-pub async fn serve(api_url: Url, store: CredentialStore, vm_dir: PathBuf) {
+/// operators ask for down it, and the tools of a registry server the policy editor asks for; the
+/// runner never listens on a port of its own.
+pub async fn serve(
+    api_url: Url,
+    store: CredentialStore,
+    vm_dir: PathBuf,
+    unsecured: Arc<Unsecured>,
+) {
     loop {
         match store.load() {
-            Ok(Some(credentials)) => match session(&api_url, &credentials, &vm_dir).await {
-                Ok(()) => tracing::info!("content socket closed"),
-                Err(err) => tracing::warn!(error = %err, "content socket failed"),
-            },
+            Ok(Some(credentials)) => {
+                match session(&api_url, &credentials, &vm_dir, &unsecured).await {
+                    Ok(()) => tracing::info!("content socket closed"),
+                    Err(err) => tracing::warn!(error = %err, "content socket failed"),
+                }
+            }
             Ok(None) => {}
             Err(err) => tracing::warn!(error = %err, "content socket has no credentials"),
         }
@@ -75,6 +119,7 @@ async fn session(
     api_url: &Url,
     credentials: &Credentials,
     vm_dir: &Path,
+    unsecured: &Arc<Unsecured>,
 ) -> Result<(), AgentError> {
     if !safe_segment(&credentials.runner_id) {
         return Err(AgentError::Runtime(
@@ -105,6 +150,11 @@ async fn session(
             Message::Close(_) => return Ok(()),
             _ => continue,
         };
+        if let Ok(ask) = serde_json::from_str::<ToolsAsk>(&text) {
+            let reply = tools_reply(ask, Arc::clone(unsecured)).await;
+            socket.send(reply).await.map_err(runtime)?;
+            continue;
+        }
         let Ok(ask) = serde_json::from_str::<Ask>(&text) else {
             tracing::warn!("content socket got a frame it does not read");
             continue;

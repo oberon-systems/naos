@@ -1,8 +1,9 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel
 
-from naos_api import mcp_servers
+from naos_api import mcp_servers, mcp_tools
 from naos_api.clock import NowDep
 from naos_api.mcp_servers import ServerCreate, ServerPatch, ServerView
 from naos_api.models import MAX_INT, McpServer
@@ -48,3 +49,31 @@ def disable_server(name: str, session: SessionDep, now: NowDep) -> ServerView:
 @router.post("/mcp-servers/{name}/enable")
 def enable_server(name: str, session: SessionDep, now: NowDep) -> ServerView:
     return _view(session, mcp_servers.enable_server(session, name, now))
+
+
+class ToolRead(BaseModel):
+    name: str
+    description: str
+
+
+class ToolsRead(BaseModel):
+    server: str
+    tools: list[ToolRead]
+    runner_id: str | None
+    listed_at: int | None
+    # False when no runner answered and the list is the one kept from the last answer.
+    live: bool
+
+
+@router.get("/mcp-servers/{name}/tools")
+async def server_tools(name: str, request: Request, now: NowDep) -> ToolsRead:
+    listed = await mcp_tools.list_tools(
+        request.app.state.db, request.app.state.content_hub, name, now
+    )
+    return ToolsRead(
+        server=listed.server,
+        tools=[ToolRead(**tool) for tool in listed.tools],
+        runner_id=listed.runner_id,
+        listed_at=listed.listed_at,
+        live=listed.live,
+    )

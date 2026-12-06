@@ -241,6 +241,16 @@ class ImageHarness(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# The tools a registered MCP server listed when a runner last asked it for the policy editor.
+class McpServerTools(SQLModel, table=True):
+    __tablename__ = "mcp_server_tools"
+
+    server: str = Field(primary_key=True)
+    tools: list[dict[str, str]] = Field(sa_column=Column(JSON, nullable=False))
+    runner_id: str
+    listed_at: int
+
+
 # The operator's credential generation: one row, bumped by a logout to end every credential.
 class OperatorCredential(SQLModel, table=True):
     __tablename__ = "operator_credentials"

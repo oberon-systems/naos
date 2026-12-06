@@ -17,7 +17,8 @@ MAX_URL = 2048
 BUILT_IN = ("shell", "network", "secrets")
 
 ServerName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
-ToolName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,128}$")]
+# A trailing * names every tool that starts with what precedes it.
+ToolName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,128}\*?$")]
 ResourcePrefix = Annotated[str, Field(pattern=r"^[a-z][a-z0-9+.-]*:[\x21-\x7e]{1,2048}$")]
 RawUrl = Annotated[str, Field(min_length=1, max_length=MAX_URL)]
 
@@ -226,6 +227,8 @@ def _built_in(rule: RuleIn, arguments: dict[str, dict[str, Any]], what: str) -> 
     if rule.resource is not None:
         raise PolicyError(f"{what} names a resource of the built-in server {rule.server}")
     tools = TOOLS[rule.server]
+    if rule.tool is not None and rule.tool != ANY_TOOL and rule.tool.endswith(ANY_TOOL):
+        raise PolicyError(f"{what} names tools of the built-in server {rule.server} by prefix")
     if rule.tool != ANY_TOOL and rule.tool not in tools:
         raise PolicyError(f"{what} names the unknown tool {rule.tool} of {rule.server}")
     named = list(tools.values()) if rule.tool == ANY_TOOL else [tools[rule.tool]]
@@ -299,10 +302,19 @@ def _covered(rule: dict[str, Any], rules: list[dict[str, Any]]) -> bool:
         if "resource" in rule:
             covered = rule["resource"].startswith(other.get("resource", "\x00"))
         else:
-            covered = other.get("tool") in (rule["tool"], ANY_TOOL) and not other["arguments"]
+            covered = covers(other.get("tool"), rule["tool"]) and not other["arguments"]
         if covered:
             return True
     return False
+
+
+def covers(pattern: str | None, tool: str) -> bool:
+    """Whether a rule naming `pattern` reaches every tool that `tool` names."""
+    if pattern is None:
+        return False
+    if pattern in (tool, ANY_TOOL):
+        return True
+    return pattern.endswith(ANY_TOOL) and tool.startswith(pattern[:-1])
 
 
 def external_servers(document: dict[str, Any], effect: str | None = None) -> list[str]:

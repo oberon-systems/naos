@@ -50,6 +50,10 @@ class ContentHub:
             if self._runners.get(runner_id) is entry:
                 self._runners.pop(runner_id, None)
 
+    # The newest socket first: the runner that dialled last is the likeliest to be up.
+    def runners(self) -> list[str]:
+        return list(reversed(self._runners))
+
     async def ask(self, runner_id: str, frame: dict[str, object], timeout: float) -> Answer:
         entry = self._runners.get(runner_id)
         if entry is None:

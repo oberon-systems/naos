@@ -207,6 +207,8 @@ def test_a_deny_with_constraints_leaves_the_allow_usable() -> None:
         _rule(server="alpha__beta"),
         _rule(server="Alpha"),
         _rule(tool="bad tool"),
+        _rule(tool="drop*plan"),
+        _rule(tool="drop**"),
         _rule(tool=None, resource="no-scheme"),
         _rule(effect="audit"),
         _rule(max_calls=0),
@@ -297,3 +299,14 @@ def test_credentials_are_capped_and_expired_ones_withheld(session: Session) -> N
     assert issued["open"].expires_at == now + 300
     assert issued["soon"].expires_at == now + 30
     assert issued["open"].value == "value-open"
+
+
+def test_a_tool_ending_in_a_star_names_the_tools_it_starts() -> None:
+    policy = resolve_mcp_policy(_rules(_rule(tool="*"), _rule(tool="drop_*", effect="deny")))
+
+    assert [rule["tool"] for rule in policy.model_dump()["rules"]] == ["*", "drop_*"]
+
+
+def test_a_built_in_tool_is_never_named_by_prefix() -> None:
+    with pytest.raises(PolicyError, match="by prefix"):
+        resolve_mcp_policy(_rules(_rule(server="shell", tool="read_*")))

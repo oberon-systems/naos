@@ -97,6 +97,7 @@ async fn serve(config: Config) -> Result<(), AgentError> {
         config.api_url.clone(),
         CredentialStore::new(&config.state_dir),
         config.runtime.vm_dir.clone(),
+        Arc::clone(&config.runtime.unsecured),
     ));
     let woken = Arc::new(Notify::new());
     tokio::spawn(wake::serve(

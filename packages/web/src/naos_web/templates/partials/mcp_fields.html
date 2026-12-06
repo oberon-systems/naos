@@ -5,7 +5,7 @@
             value="{{ value }}"
             formnovalidate>{{ label }}</button>
 {%- endmacro %}
-{% macro text(name, value, label, placeholder="", mono=false, error="") -%}
+{% macro text(name, value, label, placeholder="", mono=false, error="", tools="") -%}
     <label class="field">
         <span class="field__label">{{ label }}</span>
         <span class="field__box">
@@ -15,6 +15,7 @@
                    value="{{ value }}"
                    placeholder="{{ placeholder }}"
                    aria-label="{{ label }}"
+                   {% if tools %}data-tools-of="{{ tools }}" autocomplete="off"{% endif %}
                    {% if error %}required{% endif %}>
         </span>
         {% if error %}<span class="field__error">{{ error }}</span>{% endif %}
@@ -45,7 +46,7 @@
         <div class="mcp__grid">
             {{ choose(at ~ "effect", item.effect, effects, "Effect") }}
             {{ choose(at ~ "server", item.server, servers, "Server") }}
-            {{ text(at ~ "target", item.target, "Tool or resource prefix", "search, * or docs://alpha/", mono=true, error="required · a tool or a resource prefix") }}
+            {{ text(at ~ "target", item.target, "Tool or resource prefix", "search, * or docs://alpha/", mono=true, error="required · a tool or a resource prefix", tools=at ~ "server") }}
         </div>
         <div class="mcp__grid mcp__grid--wide">
             {{ text(at ~ "arguments", item.arguments, "Arguments, JSON", "no constraint", mono=true) }}
@@ -57,22 +58,42 @@
 {% macro hidden_rule(item, at) -%}
     {% for key, value in item.items() %} <input type="hidden" name="{{ at ~ key }}" value="{{ value }}"> {% endfor %}
 {%- endmacro %}
-{% macro rules(form, servers, effects, folded=0, fresh=0) -%}
+{% macro rules(form, servers, effects, folded=0, fresh=0, modes=false) -%}
     {% set items = form.items("rules") %}
+    {% set as_json = modes and form.rules_json is not none %}
     <h3 class="run__card-title profile__section mcp__label">
-        <span>RULES · {{ items | length }}</span>
+        <span>RULES · {{ form.rule_count() if as_json else items | length }}</span>
         {% if folded %}
             <span class="table__secondary">{{ folded }} unchanged {{ "rule is" if folded == 1 else "rules are" }} folded · {{ step('unfold', 'Show all', 'card__link mcp__unfold') }}</span>
         {% endif %}
-    </h3>
-    {% for item in items %}
-        {% if loop.index0 < folded %}
-            {{ hidden_rule(item, "rules." ~ loop.index0 ~ ".") }}
-        {% else %}
-            {{ rule(item, "rules." ~ loop.index0 ~ ".", loop.index, servers, effects, fresh and loop.index0 >= fresh) }}
+        {% if modes %}
+            <span class="filters mcp__modes"
+                  role="group"
+                  aria-label="Edit the rules as">
+                {{ step("mode:form", "Form", "filter" ~ (" filter--active" if not as_json else "")) }}
+                {{ step("mode:json", "JSON", "filter" ~ (" filter--active" if as_json else "")) }}
+            </span>
         {% endif %}
-    {% endfor %}
-    {% if not form.full("rules") %}{{ step('add:rules', '+ Add rule') }}{% endif %}
+    </h3>
+    {% if as_json %}
+        <textarea class="field__box mcp__json run__mono"
+                  name="rules_json"
+                  rows="20"
+                  spellcheck="false"
+                  aria-label="Rules, JSON"
+                  data-rules-json
+                  data-servers="{{ servers | join(',') }}">{{ form.rules_json }}</textarea>
+        <span class="field__hint">Ctrl+Space suggests keys, values and the tools of the rule’s server · checked as you type</span>
+    {% else %}
+        {% for item in items %}
+            {% if loop.index0 < folded %}
+                {{ hidden_rule(item, "rules." ~ loop.index0 ~ ".") }}
+            {% else %}
+                {{ rule(item, "rules." ~ loop.index0 ~ ".", loop.index, servers, effects, fresh and loop.index0 >= fresh) }}
+            {% endif %}
+        {% endfor %}
+        {% if not form.full("rules") %}{{ step('add:rules', '+ Add rule') }}{% endif %}
+    {% endif %}
 {%- endmacro %}
 {% macro grants(form, secrets) -%}
     {% set items = form.items("grants") %}

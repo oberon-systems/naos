@@ -407,8 +407,20 @@ def _constraint(name: str, constraint: Row) -> str:
 
 
 def _overlaps(rule: Row, other: Row) -> bool:
-    tools = (rule.get("tool"), other.get("tool"))
-    return None not in tools and (tools[0] == tools[1] or "*" in tools)
+    first, second = rule.get("tool"), other.get("tool")
+    if not isinstance(first, str) or not isinstance(second, str):
+        return False
+    return _reaches(first, second) or _reaches(second, first)
+
+
+def _reaches(pattern: str, tool: str) -> bool:
+    """Whether `pattern` names a tool that `tool` names too; a trailing * names a prefix."""
+    if pattern in ("*", tool):
+        return True
+    if not pattern.endswith("*"):
+        return False
+    stem = pattern[:-1]
+    return tool.startswith(stem) or (tool.endswith("*") and stem.startswith(tool[:-1]))
 
 
 def _rule_note(index: int, rule: Row, rules: list[Row]) -> str:
@@ -755,6 +767,8 @@ class PolicyForm:
     listing: bool = False
     # The model each agent starts on; an agent left out keeps its own pick.
     start: dict[str, str] = field(default_factory=dict)
+    # The mcp rules edited as JSON instead of row by row; None while the rows are shown.
+    rules_json: str | None = None
 
     def items(self, name: str) -> list[dict[str, str]]:
         return self.lists.get(name, [])
@@ -769,10 +783,19 @@ class PolicyForm:
         pairs += [("max_input", self.max_input), ("max_output", self.max_output)]
         pairs += [("name", self.name)] + ([("list_names", "on")] if self.listing else [])
         pairs += [(f"start.{agent}", model) for agent, model in self.start.items()]
+        if self.rules_json is not None:
+            pairs += [("rules_json", self.rules_json)]
         for name, items in self.lists.items():
             for index, item in enumerate(items):
                 pairs += [(f"{name}.{index}.{key}", value) for key, value in item.items()]
         return pairs
+
+    def rule_count(self) -> int:
+        try:
+            rules = json.loads(self.rules_json or "[]")
+        except (ValueError, RecursionError):
+            return 0
+        return len(rules) if isinstance(rules, list) else 0
 
     def checked_name(self) -> str:
         return _named(self.name, POLICY_NAME, POLICY_NAME_RULE)
@@ -803,6 +826,14 @@ class PolicyForm:
         return choices
 
     def stepped(self, step: str) -> "PolicyForm":
+        if self.kind == "mcp" and step == "mode:json":
+            rules = [
+                _mcp_rule(item) for item in self.items("rules") if item["server"] or item["target"]
+            ]
+            return replace(self, rules_json=json.dumps(rules, indent=2))
+        if self.kind == "mcp" and step == "mode:form":
+            items = [_rule_item(rule) for rule in _json_rules(self.rules_json or "[]")]
+            return replace(self, rules_json=None, lists={**self.lists, "rules": items})
         verb, _, rest = step.partition(":")
         name, _, tail = rest.partition(":")
         index, _, model = tail.partition(":")
@@ -843,8 +874,11 @@ class PolicyForm:
             if self.start:
                 document["start"] = dict(self.start)
             return document
-        items = [item for item in self.items("rules") if item["server"] or item["target"]]
-        rules = [_mcp_rule(item) for item in items]
+        if self.rules_json is not None:
+            rules = _json_rules(self.rules_json)
+        else:
+            items = [item for item in self.items("rules") if item["server"] or item["target"]]
+            rules = [_mcp_rule(item) for item in items]
         rules += [_grant(item) for item in self.items("grants") if item["name"]]
         if self.listing:
             rules.append({"server": "secrets", "tool": "list", "effect": "allow"})
@@ -900,6 +934,41 @@ def _mcp_rule(item: dict[str, str]) -> Row:
         if item[key]:
             rule[name] = _whole(item[key], "a call budget")
     return rule
+
+
+def _json_rules(text: str) -> list[Row]:
+    try:
+        rules = json.loads(text)
+    except (ValueError, RecursionError):
+        raise FormError("the rules must be valid JSON") from None
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        raise FormError("the rules must be a JSON list of objects")
+    if len(rules) > MAX_MCP_RULES:
+        raise FormError(f"at most {MAX_MCP_RULES} rules")
+    return rules
+
+
+# The row a rule of the JSON fills; a field the rows cannot hold keeps the JSON open.
+def _rule_item(rule: Row) -> dict[str, str]:
+    known = {
+        "server",
+        "tool",
+        "resource",
+        "effect",
+        "arguments",
+        "max_calls_per_minute",
+        "max_calls",
+    }
+    if set(rule) - known:
+        raise FormError(f"a rule holds {sorted(set(rule) - known)[0]}, which the rows cannot show")
+    budgets = {"per_minute": rule.get("max_calls_per_minute"), "per_run": rule.get("max_calls")}
+    return {
+        "effect": str(rule.get("effect", "allow")),
+        "server": str(rule.get("server", "")),
+        "target": str(rule.get("tool") or rule.get("resource") or ""),
+        "arguments": json.dumps(rule["arguments"]) if rule.get("arguments") else "",
+        **{key: "" if value is None else str(value) for key, value in budgets.items()},
+    }
 
 
 def _grant(item: dict[str, str]) -> Row:
@@ -1030,6 +1099,7 @@ def read_form(fields: dict[str, str]) -> PolicyForm:
             for agent in HARNESSES
             if kind == "model" and fields.get(f"start.{agent}", "").strip()
         },
+        fields.get("rules_json") if kind == "mcp" else None,
     )
 
 

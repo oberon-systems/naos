@@ -476,3 +476,16 @@ def disable(server: Row, policies: dict[str, Row]) -> Disable:
             for policy_id in server["policies"]
         ],
     )
+
+
+def tools_note(listed: Row, now: int) -> str:
+    """The line under the tool suggestions: whose list it is and how fresh."""
+    count, server = len(listed["tools"]), listed["server"]
+    if listed["live"] and listed["runner_id"] is None:
+        return f"{server} is built in · {_plural(count, 'tool')}"
+    if listed["live"]:
+        return f"{server} has {_plural(count, 'tool')} · via runner {listed['runner_id']} · now"
+    if listed["listed_at"] is None:
+        return f"no runner reached {server}, and it was never listed"
+    listed_ago = format.ago(listed["listed_at"], now)
+    return f"no runner reached {server} · {_plural(count, 'tool')} as listed {listed_ago}"

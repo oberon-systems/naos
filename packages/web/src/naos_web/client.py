@@ -438,6 +438,10 @@ class ApiClient:
         row: Row = await self._call("GET", f"/mcp-servers/{name}")
         return row
 
+    async def server_tools(self, name: str) -> Row:
+        row: Row = await self._call("GET", f"/mcp-servers/{name}/tools")
+        return row
+
     async def register_server(self, body: Row) -> Row:
         row: Row = await self._call("POST", "/mcp-servers", json=body)
         return row

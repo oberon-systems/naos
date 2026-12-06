@@ -104,6 +104,9 @@ updates:
     groups:
       xterm:
         patterns: ["@xterm/*"]
+      # The CodeMirror parts share their state and view, so they move and are bundled together.
+      codemirror:
+        patterns: ["codemirror", "@codemirror/*", "esbuild"]
       npm:
         update-types: [minor, patch]
 
