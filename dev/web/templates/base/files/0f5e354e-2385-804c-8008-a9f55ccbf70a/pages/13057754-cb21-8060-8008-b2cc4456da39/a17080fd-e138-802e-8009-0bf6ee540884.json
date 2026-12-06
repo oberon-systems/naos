@@ -98,8 +98,8 @@
       "id": "a17080fd-e138-802e-8009-0bf6ef3c438f",
       "style": "drop-shadow",
       "color": {
-        "color": "#101828",
-        "opacity": 0.12
+        "opacity": 0.12,
+        "color": "#101828"
       },
       "offsetX": 0,
       "offsetY": 8,

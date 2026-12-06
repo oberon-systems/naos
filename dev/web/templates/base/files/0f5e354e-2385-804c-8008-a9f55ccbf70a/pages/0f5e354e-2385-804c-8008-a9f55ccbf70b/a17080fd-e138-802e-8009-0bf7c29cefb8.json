@@ -121,53 +121,53 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 17564,
       "y": 1538.400000751019,
-      "width": 483.01251220703125,
-      "height": 15.200000762939453,
-      "x1": 0,
-      "y1": -0.800000011920929,
-      "x2": 483.01251220703125,
-      "y2": 14.400000751018524,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
+      "y1": -0.800000011920929,
+      "width": 483.01251220703125,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 17564,
+      "x1": 0,
+      "y2": 14.400000751018524,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 483.01251220703125,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 15.200000762939453,
       "text": "Not started: the subscription token of the model policy has no Mount. Turn its Mount on under "
     },
     {
-      "x": 17564,
       "y": 1552.8000011444096,
-      "width": 242.1875,
-      "height": 15.200000762939453,
-      "x1": 0,
-      "y1": 13.600000381469727,
-      "x2": 242.1875,
-      "y2": 28.80000114440918,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "400",
+      "y1": 13.600000381469727,
+      "width": 242.1875,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 17564,
+      "x1": 0,
+      "y2": 28.80000114440918,
       "fills": [
         {
           "fillColor": "#b42318",
           "fillOpacity": 1
         }
       ],
+      "x2": 242.1875,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 15.200000762939453,
       "text": "Secrets, then Save & run again. \u00b7 error 7d3f9c1e"
     }
   ]
