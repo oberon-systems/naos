@@ -1,3 +1,10 @@
+## image-0.6.1 (2026-12-06)
+
+### Bug Fixes
+
+- **image**: draw the console in colour
+- **image**: skip the onboarding of Claude Code
+
 ## image-0.6.0 (2026-12-04)
 
 ### Features
