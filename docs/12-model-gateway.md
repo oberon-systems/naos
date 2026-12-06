@@ -150,8 +150,8 @@ nothing else ([06](06-network-gate.md)).
 
 The API stores providers and their models sorted by name, so the order of a
 form is lost. `start` names the model an agent starts on instead, for example
-`{"codex": "alpha-mini", "claude": "beta-pro"}`; an agent left out keeps its
-own pick.
+`{"codex": "alpha-mini", "claude": "beta-pro"}`; an agent left out starts on
+the first model of an api it speaks.
 
 - Each key is an agent a Run can choose, and each model is served by a
   provider of the policy, otherwise 422. The keys are stored sorted.
@@ -161,7 +161,8 @@ own pick.
   `openai` only, Gemini CLI `gemini` only and Claude Code `anthropic` only.
 - The runner puts the start model of the Run's agent first, so the agent
   starts on it; Claude Code gets it as `ANTHROPIC_MODEL`
-  ([05](05-vm-and-qemu.md#start-model)).
+  ([05](05-vm-and-qemu.md#start-model)). Without one, the first model the
+  agent speaks takes its place.
 
 ### GLM and DeepSeek
 

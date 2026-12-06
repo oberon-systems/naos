@@ -790,13 +790,14 @@ class PolicyForm:
         choices = []
         for agent, title in HARNESSES.items():
             models = [model for model, api in served if api in APIS[agent]]
+            empty = f"first model \u00b7 {models[0]}" if models else ""
             choices.append(
                 StartChoice(
                     agent,
                     title,
                     self.start.get(agent, ""),
                     models,
-                    "agent default" if models else f"no {' or '.join(APIS[agent])} model here",
+                    empty or f"no {' or '.join(APIS[agent])} model here",
                 )
             )
         return choices

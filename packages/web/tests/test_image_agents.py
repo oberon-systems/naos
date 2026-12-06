@@ -164,7 +164,7 @@ def test_the_policy_form_offers_each_agent_the_models_it_speaks(client: TestClie
     ]
     codex = _select(body, "start.codex")
     assert " disabled" in codex and "no openai model here" in codex
-    assert "agent default" in _select(body, "start.claude")
+    assert "first model · beta-pro" in _select(body, "start.claude")
 
 
 def test_a_start_model_reaches_the_document_and_back(client: TestClient, writes: list[Any]) -> None:

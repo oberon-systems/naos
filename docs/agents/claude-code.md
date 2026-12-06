@@ -63,7 +63,7 @@ gateway sets the real key on each call ([12](../12-model-gateway.md#credentials)
 4. `Models`: pick from the list or type, for example `claude-sonnet-5-5`.
 5. `Access`: `api key`. `Credential`: `anthropic-key`.
 6. `START MODELS`: on the row of Claude Code, pick the model it starts on, or
-   leave `agent default`.
+   leave `first model`, the first model of `anthropic`.
 7. `BUDGET`: the input and output tokens the whole Run may spend.
 8. `Create policy`.
 

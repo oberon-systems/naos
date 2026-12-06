@@ -162,8 +162,8 @@ stores it, sorted by provider and then by model name, with the start model of
 the agent moved first ([Start model](#start-model)), with the
 dialect the gateway serves (`openai` for a gemini provider, which also has
 `gemini` set to true, since Google's own API serves it too), `model_api` and
-`model`, the first of them, `start_model` when the policy names one for the
-agent, `workspace` with `workspace_mode` when there is one, and
+`model`, the first of them, `start_model`, the model the agent starts on,
+when the policy has one the agent speaks, `workspace` with `workspace_mode` when there is one, and
 `model_port` when the Run has a model policy. `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
 
@@ -179,7 +179,7 @@ fails the Run.
 | `harness` | Agent | Models it starts with |
 |---|---|---|
 | `goose` | Goose | the first model of the policy, from `GOOSE_PROVIDER` and `GOOSE_MODEL` |
-| `claude` | Claude Code | the start model of the policy from `ANTHROPIC_MODEL`; without one its own default, so the policy has to name that model or the user picks one with `/model` |
+| `claude` | Claude Code | the start model from `ANTHROPIC_MODEL`: the one the policy names, else the first `anthropic` model of the policy |
 | `opencode` | OpenCode | every model of the policy, starting with the first |
 | `pi` | Pi | every model of the policy, starting with the first |
 | `codex` | Codex | the first model of the policy with the api `openai` that is not a gemini one; Codex speaks only the Responses API, which a `gemini` provider does not have |
@@ -201,7 +201,9 @@ The `start` of the model policy names the model an agent starts on
 the Run's agent to the front of `models`, so `model_api` and `model` name it,
 and every agent in the table above starts on it: each takes the first model it
 can use. `naos-session` also exports it as `ANTHROPIC_MODEL` for Claude Code.
-Without a start model the order and the agents' picks stay as they were.
+Without a start model, or with one the agent does not speak, the runner
+takes the first model the agent speaks, so Claude Code never starts on a
+model the gateway refuses.
 
 A `gemini` provider counts as `openai` here, except for Codex, which cannot
 use its models, and Gemini CLI, which uses only them. Kimi Code is told that
