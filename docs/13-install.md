@@ -84,10 +84,15 @@ it. The token never goes on the command line.
 
 | Layout | Binaries | Settings and token | State | Unit |
 |---|---|---|---|---|
-| `xdg` | `~/.local/share/naos/bin` | `~/.config/naos` | `~/.local/state/naos/agent` | user unit |
-| `system` | `/usr/local/libexec/naos-runner`, `/usr/local/bin/runner` | `/opt/naos/runner` | `/opt/naos/runner/state` | system unit, `User=` you |
+| `xdg` | `~/.local/share/naos/bin`, `~/.local/bin/naos-runner` | `~/.config/naos` | `~/.local/state/naos/agent` | user unit |
+| `system` | `/usr/local/libexec/naos-runner`, `/usr/local/bin/naos-runner` | `/opt/naos/runner` | `/opt/naos/runner/state` | system unit, `User=` you |
 
-In the system layout root runs `/usr/local/bin/runner`, so every directory on
+Both layouts put `naos-runner` on the usual `PATH`, so
+`naos-runner console <run-id>` works from any directory; the installer says
+so when `~/.local/bin` is missing from it. An upgrade of the system layout
+removes the former `/usr/local/bin/runner`.
+
+In the system layout root runs `/usr/local/bin/naos-runner`, so every directory on
 the way to its binary is root's. The stack's system layout gives `/opt/naos`
 to the installing user, who is also the runner's user and could rename a
 directory inside it, so the binaries live in `/usr/local/libexec/naos-runner`.

@@ -190,6 +190,7 @@ paths() {
         conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/naos"
         state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/naos/agent"
         link="$bin_dir/runner"
+        cli="$HOME/.local/bin/naos-runner"
         unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
         ;;
     system)
@@ -197,7 +198,8 @@ paths() {
         bin_dir=/usr/local/libexec/naos-runner
         conf_dir=/opt/naos/runner
         state_dir=/opt/naos/runner/state
-        link=/usr/local/bin/runner
+        link=/usr/local/bin/naos-runner
+        cli="$link"
         unit_dir=/etc/systemd/system
         ;;
     *) fail "--layout is xdg or system, not $layout" ;;
@@ -219,7 +221,7 @@ choose_layout() {
 Where should the runner live?
   xdg     ${XDG_DATA_HOME:-$HOME/.local/share}/naos/bin, ${XDG_CONFIG_HOME:-$HOME/.config}/naos,
           ${XDG_STATE_HOME:-$HOME/.local/state}/naos/agent, a systemd user unit; no sudo
-  system  /usr/local/libexec/naos-runner, /opt/naos/runner/state, /usr/local/bin/runner, a system unit
+  system  /usr/local/libexec/naos-runner, /opt/naos/runner/state, /usr/local/bin/naos-runner, a system unit
           that runs as $(id -un); needs sudo
 EOF
     ask layout "layout" xdg --layout
@@ -347,8 +349,13 @@ install_binary() {
         as_root ln -sfn "$bin_dir/runner-$stamped_runner" "$bin_dir/runner"
         as_root ln -sfn "$bin_dir/runner" "$link"
         [ ! -d /opt/naos/runner-bin ] || as_root rm -r /opt/naos/runner-bin
+        # The command was /usr/local/bin/runner before it was named naos-runner.
+        [ "$(readlink /usr/local/bin/runner 2>/dev/null)" != "$bin_dir/runner" ] ||
+            as_root rm -f /usr/local/bin/runner
     else
         ln -sfn "$bin_dir/runner-$stamped_runner" "$link"
+        install -d -m 0755 "${cli%/*}"
+        ln -sfn "$link" "$cli"
     fi
 }
 
@@ -493,7 +500,7 @@ uninstall() {
     pending="$(unmerged)"
     [ "$pending" = 0 ] ||
         echo "WARNING: $pending VM(s) in $runs_dir may hold changes that were not merged; they are removed too" >&2
-    confirm "This removes the naos runner: $unit_name, $link, the binaries in $bin_dir,
+    confirm "This removes the naos runner: $unit_name, $cli, the binaries in $bin_dir,
 the settings and the enrollment token in $conf_dir, the state in $state_dir and
 the Run data in $runs_dir: VM disks and logs, images, and archive/ with
 the agent's changes and the merge backups of host files."
@@ -507,6 +514,7 @@ the agent's changes and the merge backups of host files."
         systemctl_unit daemon-reload
     fi
     put rm -f "$link"
+    [ "$(readlink "$cli" 2>/dev/null)" != "$link" ] || rm -f "$cli"
     enabled_linger=
     [ ! -f "$conf_dir/linger-enabled" ] || enabled_linger=yes
     put rm -rf "$bin_dir" "$env_file" "$conf_dir/enrollment" "$conf_dir/linger-enabled"
@@ -571,5 +579,6 @@ else
 fi
 configure
 install_unit
-say "runner $stamped_runner of $from installed, $link"
+say "runner $stamped_runner of $from installed, $cli"
+case ":$PATH:" in *":${cli%/*}:"*) ;; *) say "${cli%/*} is not on PATH; add it to call naos-runner" ;; esac
 [ "$systemd" = yes ] || say "start it with: NAOS_AGENT_ENV_FILE=$env_file $link"
