@@ -2,37 +2,37 @@
   "id": "8d7f562b-cae0-80c9-8008-ab1ed897cd10",
   "name": "bar actions",
   "type": "frame",
-  "x": 2744,
-  "y": 833.5,
-  "width": 80,
-  "height": 17,
+  "x": 2644,
+  "y": 829,
+  "width": 180,
+  "height": 26,
   "rotation": 0,
   "selrect": {
-    "x": 2744,
-    "y": 833.5,
-    "width": 80,
-    "height": 17,
-    "x1": 2744,
-    "y1": 833.5,
+    "x": 2644,
+    "y": 829,
+    "width": 180,
+    "height": 26,
+    "x1": 2644,
+    "y1": 829,
     "x2": 2824,
-    "y2": 850.5
+    "y2": 855
   },
   "points": [
     {
-      "x": 2744,
-      "y": 833.5
+      "x": 2644,
+      "y": 829
     },
     {
       "x": 2824,
-      "y": 833.5
+      "y": 829
     },
     {
       "x": 2824,
-      "y": 850.5
+      "y": 855
     },
     {
-      "x": 2744,
-      "y": 850.5
+      "x": 2644,
+      "y": 855
     }
   ],
   "transform": {
@@ -73,7 +73,7 @@
   "proportionLock": false,
   "layoutGap": {
     "rowGap": 10,
-    "columnGap": 10
+    "columnGap": 16
   },
   "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
   "layoutItemVSizing": "auto",
@@ -89,6 +89,7 @@
   "r4": 0,
   "fills": [],
   "shapes": [
-    "8d7f562b-cae0-80c9-8008-ab1ed8f57acd"
+    "8d7f562b-cae0-80c9-8008-ab1ed8f57acd",
+    "bcedac3e-48f1-80d4-8009-0fd0ef4111da"
   ]
 }

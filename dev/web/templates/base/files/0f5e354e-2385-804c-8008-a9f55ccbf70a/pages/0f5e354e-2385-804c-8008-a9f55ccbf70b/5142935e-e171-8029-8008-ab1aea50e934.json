@@ -2,36 +2,36 @@
   "id": "5142935e-e171-8029-8008-ab1aea50e934",
   "name": "download log",
   "type": "text",
-  "x": 2500,
+  "x": 2392,
   "y": 173.5,
   "width": 72,
   "height": 17,
   "rotation": 0,
   "selrect": {
-    "x": 2500,
+    "x": 2392,
     "y": 173.5,
     "width": 72,
     "height": 17,
-    "x1": 2500,
+    "x1": 2392,
     "y1": 173.5,
-    "x2": 2572,
+    "x2": 2464,
     "y2": 190.5
   },
   "points": [
     {
-      "x": 2500,
+      "x": 2392,
       "y": 173.5
     },
     {
-      "x": 2572,
+      "x": 2464,
       "y": 173.5
     },
     {
-      "x": 2572,
+      "x": 2464,
       "y": 190.5
     },
     {
-      "x": 2500,
+      "x": 2392,
       "y": 190.5
     }
   ],
@@ -119,28 +119,28 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 188.77272772789001,
+      "x": 2392,
+      "y": 189.49999982118607,
+      "width": 71.9625015258789,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 71.9625015258789,
+      "y2": 15.999999821186066,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",
       "fontWeight": "500",
-      "y1": 0.7272727489471436,
-      "width": 71.96591186523438,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 2500,
-      "x1": 0,
-      "y2": 15.272727727890015,
       "fills": [
         {
           "fillColor": "#175cd3",
           "fillOpacity": 1
         }
       ],
-      "x2": 71.96591186523438,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 14.545454978942871,
       "text": "Download log"
     }
   ]
