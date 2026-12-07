@@ -3,7 +3,7 @@
 A Run with a workspace needs [virtiofsd](https://gitlab.com/virtio-fs/virtiofsd)
 1.13 or newer, because only that version can refuse writes with `--readonly`.
 Use this runbook on a host whose `virtiofsd` package is older, such as Ubuntu
-24.04 with 1.10. It builds virtiofsd 1.14.0 and puts it in place of the packaged
+24.04 with 1.10. It builds virtiofsd 1.15.0 and puts it in place of the packaged
 binary at `/usr/libexec/virtiofsd`, the path the runner uses by default.
 
 The path matters on Ubuntu: the packaged AppArmor profile lets only
@@ -15,7 +15,7 @@ not overwrite the new one. The build needs `cargo`.
 
 ```bash
 sudo apt install build-essential libseccomp-dev libcap-ng-dev uidmap
-cargo install virtiofsd --version 1.14.0 --locked --root "$HOME/.cache/naos/virtiofsd"
+cargo install virtiofsd --version 1.15.0 --locked --root "$HOME/.cache/naos/virtiofsd"
 sudo dpkg-divert --local --rename --divert /usr/libexec/virtiofsd.distrib --add /usr/libexec/virtiofsd
 sudo install -D -m 0755 "$HOME/.cache/naos/virtiofsd/bin/virtiofsd" /usr/libexec/virtiofsd
 ```
@@ -27,7 +27,7 @@ sudo install -D -m 0755 "$HOME/.cache/naos/virtiofsd/bin/virtiofsd" /usr/libexec
 dpkg-divert --list /usr/libexec/virtiofsd
 ```
 
-Expected: `virtiofsd 1.14.0`, and a line saying the local diversion of
+Expected: `virtiofsd 1.15.0`, and a line saying the local diversion of
 `/usr/libexec/virtiofsd` goes to `/usr/libexec/virtiofsd.distrib`.
 
 Start virtiofsd the way the runner does, for three seconds, on an empty
@@ -78,7 +78,7 @@ Expected: the version of the `virtiofsd` package again.
 | Command | Does |
 |---|---|
 | `scripts/virtiofsd-install.sh` | the procedure, skipped when `/usr/libexec/virtiofsd` is already 1.13 or newer, then the check |
-| `scripts/virtiofsd-install.sh check` | the verification: the version, the diversion of a built 1.14.0, `uidmap` and your id ranges, and a three-second start in the namespace sandbox |
+| `scripts/virtiofsd-install.sh check` | the verification: the version, the diversion of a built 1.15.0, `uidmap` and your id ranges, and a three-second start in the namespace sandbox |
 | `scripts/virtiofsd-install.sh remove` | the rollback, when a diversion is in place |
 
 A passing check prints one green `[ok]` line per check, then
