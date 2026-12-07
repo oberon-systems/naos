@@ -63,6 +63,7 @@ class ToolsRead(BaseModel):
     listed_at: int | None
     # False when no runner answered and the list is the one kept from the last answer.
     live: bool
+    failure: str | None
 
 
 @router.get("/mcp-servers/{name}/tools")
@@ -76,4 +77,5 @@ async def server_tools(name: str, request: Request, now: NowDep) -> ToolsRead:
         runner_id=listed.runner_id,
         listed_at=listed.listed_at,
         live=listed.live,
+        failure=listed.failure,
     )

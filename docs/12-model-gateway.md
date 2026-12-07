@@ -198,7 +198,9 @@ URL.
   sends with `additional_tools`, and only the first two to Google's API, so
   every auth header the agent sent is dropped. It sets
   `Authorization: Bearer` for openai and for gemini in the openai format,
-  `x-goog-api-key` for Google's own API and `x-api-key` for anthropic.
+  `x-goog-api-key` for Google's own API and `x-api-key` for anthropic,
+  each with the value trimmed of surrounding whitespace, such as the newline
+  a pasted key ends in.
 - A missing or expired credential refuses the call before anything leaves
   the host.
 - A [subscription](#subscription) is the one exception: there the gateway

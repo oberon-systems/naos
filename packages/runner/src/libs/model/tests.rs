@@ -2176,3 +2176,27 @@ fn only_an_anthropic_provider_at_its_own_host_is_a_subscription() {
     );
     assert!(ModelGate::local(&plain, vec![address.ip()]).is_ok());
 }
+
+#[tokio::test]
+async fn a_key_pasted_with_a_newline_reaches_the_provider_without_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(MESSAGES))
+        .and(header("x-api-key", ANTHROPIC_KEY))
+        .respond_with(anthropic_answer(4, 2))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let gate = gate(&server);
+    gate.refresh(&BTreeMap::from([(
+        "beta-key".to_owned(),
+        RunCredential {
+            value: format!("{ANTHROPIC_KEY}\n"),
+            expires_at: u64::MAX,
+        },
+    )]));
+
+    let (status, _) = answer(&gate, messages("beta-large")).await;
+
+    assert_eq!(status, 200);
+}

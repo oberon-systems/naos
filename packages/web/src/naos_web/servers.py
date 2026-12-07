@@ -485,6 +485,12 @@ def tools_note(listed: Row, now: int) -> str:
         return f"{server} is built in · {_plural(count, 'tool')}"
     if listed["live"]:
         return f"{server} has {_plural(count, 'tool')} · via runner {listed['runner_id']} · now"
+    failure = listed.get("failure")
+    if failure and listed["listed_at"] is None:
+        return f"{failure} \u00b7 never listed"
+    if failure:
+        listed_ago = format.ago(listed["listed_at"], now)
+        return f"{failure} \u00b7 {_plural(count, 'tool')} as listed {listed_ago}"
     if listed["listed_at"] is None:
         return f"no runner reached {server}, and it was never listed"
     listed_ago = format.ago(listed["listed_at"], now)

@@ -100,3 +100,20 @@ def test_slots_read_as_the_board_writes_them(
 )
 def test_a_window_reads_to_the_next_unit(seconds: int, expected: str) -> None:
     assert format.fine(seconds) == expected
+
+
+def test_the_tools_note_names_the_runner_that_failed() -> None:
+    from naos_web.servers import tools_note
+
+    failed: dict[str, object] = {
+        "server": "alpha",
+        "tools": [],
+        "runner_id": None,
+        "listed_at": None,
+        "live": False,
+        "failure": "runner rnr_alpha: the server did not list its tools (error ab12)",
+    }
+
+    assert tools_note(failed, 100) == (
+        "runner rnr_alpha: the server did not list its tools (error ab12) · never listed"
+    )

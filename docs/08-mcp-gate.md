@@ -341,10 +341,13 @@ one over the content socket it already holds
   Run, calls `initialize` and `tools/list`, and answers each tool's `name`
   and `description`.
 - The API asks the runners connected to it, the newest socket first, until
-  one answers. It keeps the last list per server in `mcp_server_tools` and
+  one answers, each for at most 8 seconds, so the web, which waits 10, gets
+  an answer. It keeps the last list per server in `mcp_server_tools` and
   writes `mcp_tools_listed`.
 - When no runner answers, the form shows the list kept with its age, or says
-  the server was never listed. A built-in server answers its own tools.
+  the server was never listed. A runner that answers with an error is named
+  with the error id its log holds, for instance when the credential's value
+  cannot be sent as a header. A built-in server answers its own tools.
 - The runner's gate for a listing writes no audit events: it serves no Run,
   and the API records the listing itself.
 
@@ -385,7 +388,8 @@ The agent never holds a provider credential:
 - each reconcile replaces the credentials of the Run's MCP gate, and one past
   its `expires_at` denies;
 - the broker adds `Authorization: Bearer` itself, and the agent cannot set a
-  header on an MCP call;
+  header on an MCP call. It trims the whitespace around the value first, such
+  as the newline a pasted value ends in; the stored value stays as it is;
 - every string an upstream answer or error carries back has the credential
   value replaced by `<redacted>`.
 

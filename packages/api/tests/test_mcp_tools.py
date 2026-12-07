@@ -74,8 +74,31 @@ def test_without_a_runner_nothing_is_listed_yet(client: TestClient) -> None:
         "runner_id": None,
         "listed_at": None,
         "live": False,
+        "failure": None,
     }
 
 
 def test_an_unknown_server_has_no_tools(client: TestClient) -> None:
     assert client.get("/api/v1/mcp-servers/beta/tools").status_code == 404
+
+
+def test_a_runner_that_fails_to_list_is_named_with_its_error(
+    client: TestClient, register: Register
+) -> None:
+    _server(client)
+    runner = register()
+
+    url = f"/api/v1/runners/{runner['runner_id']}/content"
+    with (
+        client.websocket_connect(url, headers=_bearer(runner)) as held,
+        ThreadPoolExecutor() as pool,
+    ):
+        asked = pool.submit(_tools, client)
+        ask = json.loads(held.receive_text())
+        held.send_text(json.dumps({"id": ask["id"], "error": "tools_failed", "error_id": "ab12"}))
+        listed = asked.result(timeout=10)
+
+    assert listed["tools"] == [] and listed["live"] is False
+    assert listed["failure"] == (
+        f"runner {runner['runner_id']}: the server did not list its tools (error ab12)"
+    )

@@ -559,7 +559,8 @@ impl McpGate {
         if credential.expires_at <= now() {
             return Err(Failure::credential("credential expired"));
         }
-        Ok(Some(credential.value.clone()))
+        // A pasted value often ends in a newline, which no header may carry.
+        Ok(Some(credential.value.trim().to_owned()))
     }
 
     async fn exchange(

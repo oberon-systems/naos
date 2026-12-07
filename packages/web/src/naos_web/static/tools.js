@@ -45,20 +45,40 @@
     document.querySelectorAll("[data-tools-menu]").forEach((menu) => menu.remove());
   }
 
+  function menuOf(box) {
+    let menu = box.querySelector("[data-tools-menu]");
+    if (!menu) {
+      close();
+      menu = document.createElement("div");
+      menu.className = "tools";
+      menu.dataset.toolsMenu = "";
+      menu.setAttribute("role", "listbox");
+      box.style.position = "relative";
+      box.append(menu);
+    }
+    return menu;
+  }
+
   async function open(input) {
     const box = input.closest(".field__box") || input;
     const select = input.form && input.form.elements.namedItem(input.dataset.toolsOf);
-    const listed = await toolsOf(select ? select.value : "");
+    const server = select ? select.value : "";
+    // a runner may take seconds to list them, so the menu says so at once
+    if (server && !asked.has(server)) {
+      const waiting = menuOf(box);
+      waiting.replaceChildren(Object.assign(document.createElement("p"), {
+        className: "tools__footer",
+        textContent: `asking a runner for the tools of ${server}\u2026`,
+      }));
+    }
+    const listed = await toolsOf(server);
     if (document.activeElement !== input) {
       return;
     }
-    close();
     const typed = input.value.trim();
     const found = matching(listed.tools || [], typed);
-    const menu = document.createElement("div");
-    menu.className = "tools";
-    menu.dataset.toolsMenu = "";
-    menu.setAttribute("role", "listbox");
+    const menu = menuOf(box);
+    menu.replaceChildren();
     const stem = typed.endsWith("*") ? typed.slice(0, -1) : typed;
     if (stem && found.length > 1) {
       menu.append(row(`${stem}*`, `every tool that starts with ${stem} · ${found.length} now`, true));
@@ -70,8 +90,6 @@
     footer.className = "tools__footer";
     footer.textContent = listed.note || "";
     menu.append(footer);
-    box.style.position = "relative";
-    box.append(menu);
   }
 
   document.addEventListener("focusin", (event) => {

@@ -3998,7 +3998,13 @@ form {
   resize: vertical;
 }
 
+/* .field__box shows it as flex, which would keep it beside the editor that replaces it */
+.mcp__json[hidden] {
+  display: none;
+}
+
 .mcp__editor {
+  min-height: 240px;
   max-height: 480px;
   border: 1px solid var(--blue-dot);
   border-radius: 6px;

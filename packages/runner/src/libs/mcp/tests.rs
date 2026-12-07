@@ -1922,7 +1922,8 @@ async fn the_tools_of_a_server_are_listed_outside_any_run_with_its_credential() 
         "max_calls_per_minute": 60,
     });
 
-    let tools = server_tools(doc, Some("alpha-secret".into()), Arc::default())
+    // pasted with the newline a copy usually ends in
+    let tools = server_tools(doc, Some("alpha-secret\n".into()), Arc::default())
         .await
         .expect("listed");
 

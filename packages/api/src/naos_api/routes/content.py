@@ -23,7 +23,10 @@ ANSWER_SECONDS = 10.0
 # The runner's answer starts with the ask it answers and the side's whole size.
 ID_BYTES = 8
 SIZE_BYTES = 8
-RUNNER_ERRORS = {"read_failed": "the runner could not read this range"}
+RUNNER_ERRORS = {
+    "read_failed": "the runner could not read this range",
+    "tools_failed": "the server did not list its tools",
+}
 REASON_CHARS = 200
 
 router = APIRouter(dependencies=[Depends(require_operator_connection)])

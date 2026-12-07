@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -18,7 +18,8 @@ MAX_TOOLS = 500
 MAX_DESCRIPTION = 200
 # The answer travels as one range of the content socket, so it fits one.
 ANSWER_BYTES = 256 * 1024
-MAX_SECONDS = 30
+# The web waits 10 seconds for the api, so a runner that does not answer by then is passed over.
+MAX_SECONDS = 8
 CREDENTIAL_SECONDS = 60
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
@@ -30,6 +31,8 @@ class ToolList:
     runner_id: str | None
     listed_at: int | None
     live: bool
+    # What the last runner asked said instead of a list, with the error id of its log.
+    failure: str | None = None
 
 
 def _asked(session: Session, name: str, now: int) -> tuple[dict[str, Any], str | None, int]:
@@ -108,10 +111,12 @@ async def list_tools(db: Database, hub: ContentHub, name: str, now: int) -> Tool
 
     tools_ask, _, timeout = await asyncio.to_thread(asked)
     frame = {"tools": tools_ask, "length": ANSWER_BYTES}
+    failure = None
     for runner_id in hub.runners():
         try:
-            answer = await hub.ask(runner_id, frame, min(timeout, MAX_SECONDS) + 5)
-        except ContentUnavailableError:
+            answer = await hub.ask(runner_id, frame, min(timeout, MAX_SECONDS))
+        except ContentUnavailableError as err:
+            failure = f"runner {runner_id}: {err}"
             continue
         if not isinstance(answer, Piece):
             continue
@@ -129,6 +134,6 @@ async def list_tools(db: Database, hub: ContentHub, name: str, now: int) -> Tool
 
     def kept() -> ToolList:
         with Session(db.engine) as session:
-            return _kept(session, name)
+            return replace(_kept(session, name), failure=failure)
 
     return await asyncio.to_thread(kept)

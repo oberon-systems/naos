@@ -892,7 +892,8 @@ impl ModelGate {
         if credential.expires_at <= now {
             return Err("credential expired");
         }
-        Ok(credential.value.clone())
+        // A pasted value often ends in a newline, which no header may carry.
+        Ok(credential.value.trim().to_owned())
     }
 
     fn audit(
