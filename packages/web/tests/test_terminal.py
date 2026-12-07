@@ -163,3 +163,30 @@ def test_copy_and_paste_are_left_to_the_browser() -> None:
 
     assert "term.attachCustomKeyEventHandler(" in script
     assert 'key === "v" || (key === "c" && term.hasSelection())' in script
+
+
+def test_both_views_carry_the_font_size_buttons(client: TestClient) -> None:
+    panel = client.get(f"/runs/{STARTED}/terminal", headers=HX).text
+    window = client.get(f"/runs/{STARTED}/terminal?window=1").text
+
+    for body, size in ((panel, 12), (window, 13)):
+        group = re.search(
+            r'<div class="terminal__font[^"]*"\s+data-terminal-font.*?</div>', body, re.S
+        )
+        assert group
+        assert re.findall(r'data-font="(\w+)"\s+aria-label="([^"]+)"', group[0]) == [
+            ("smaller", "Smaller font"),
+            ("reset", "Reset the font size"),
+            ("larger", "Larger font"),
+        ]
+        assert f'title="Reset to {size}">{size}</button>' in group[0]
+
+
+def test_the_font_size_is_kept_per_view_within_bounds() -> None:
+    script = SCRIPT.read_text()
+
+    assert "const FONT = { min: 8, max: 24 };" in script
+    assert 'const fallback = view === "window" ? 13 : 12;' in script
+    assert "const stored = `naos.terminal.font.${view}`;" in script
+    assert "size >= FONT.min && size <= FONT.max" in script
+    assert "Math.min(FONT.max, Math.max(FONT.min, design + step))" in script

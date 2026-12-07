@@ -4,6 +4,17 @@
         <div class="terminal__tools">
             <span class="terminal__endpoint">ws {{ terminal.attach_path }}</span>
             <a class="terminal__download" href="{{ terminal.log }}">Download log</a>
+            <div class="terminal__font"
+                 data-terminal-font
+                 role="group"
+                 aria-label="Font size">
+                <button type="button" data-font="smaller" aria-label="Smaller font">A−</button>
+                <button type="button"
+                        data-font="reset"
+                        aria-label="Reset the font size"
+                        title="Reset to 12">12</button>
+                <button type="button" data-font="larger" aria-label="Larger font">A+</button>
+            </div>
             <a class="terminal__icon"
                href="{{ terminal.window }}"
                target="_blank"

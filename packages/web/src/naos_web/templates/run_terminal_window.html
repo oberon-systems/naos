@@ -14,6 +14,17 @@
         <header class="window__bar">
             <span class="window__title">{{ run.id }} — attach — {{ run.runner }}</span>
             <div class="window__actions">
+                <div class="terminal__font terminal__font--dark"
+                     data-terminal-font
+                     role="group"
+                     aria-label="Font size">
+                    <button type="button" data-font="smaller" aria-label="Smaller font">A−</button>
+                    <button type="button"
+                            data-font="reset"
+                            aria-label="Reset the font size"
+                            title="Reset to 13">13</button>
+                    <button type="button" data-font="larger" aria-label="Larger font">A+</button>
+                </div>
                 <a class="window__back" href="/runs/{{ run.id }}/terminal">Back to the run</a>
             </div>
         </header>

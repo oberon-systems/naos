@@ -6,6 +6,7 @@
   // the guest has one size: a viewer takes it when its operator opens or clicks
   // into it, and otherwise only keeps saying what it wants
   const CLAIM_MS = 5000;
+  const FONT = { min: 8, max: 24 };
 
   function start(element) {
     if (element.dataset.started) {
@@ -14,7 +15,17 @@
     element.dataset.started = "true";
     const font = getComputedStyle(document.body).getPropertyValue("--font-mono");
     const view = element.classList.contains("terminal--window") ? "window" : "panel";
-    const design = view === "window" ? 13 : 12;
+    const fallback = view === "window" ? 13 : 12;
+    const stored = `naos.terminal.font.${view}`;
+    let design = fallback;
+    try {
+      const size = Number(localStorage.getItem(stored));
+      if (Number.isInteger(size) && size >= FONT.min && size <= FONT.max) {
+        design = size;
+      }
+    } catch (err) {
+      console.warn("terminal: the font size is not remembered", err);
+    }
     const term = new Terminal({
       scrollback: 10000,
       fontFamily: font,
@@ -112,6 +123,40 @@
     const scope = element.closest(".run__body, .window") || document;
     const state = scope.querySelector("[data-terminal-state]");
     const keys = scope.querySelector("[data-terminal-keys]");
+    const sizes = scope.querySelector("[data-terminal-font]");
+
+    function label() {
+      const button = (name) => sizes.querySelector(`[data-font="${name}"]`);
+      button("smaller").disabled = design <= FONT.min;
+      button("larger").disabled = design >= FONT.max;
+      button("reset").disabled = design === fallback;
+      button("reset").textContent = String(design);
+    }
+
+    if (sizes) {
+      // keeps the keyboard in the terminal while its operator clicks a size
+      sizes.addEventListener("mousedown", (event) => event.preventDefault());
+      sizes.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-font]");
+        if (!button) {
+          return;
+        }
+        const step = { smaller: -1, larger: 1 }[button.dataset.font];
+        design = step ? Math.min(FONT.max, Math.max(FONT.min, design + step)) : fallback;
+        try {
+          if (design === fallback) {
+            localStorage.removeItem(stored);
+          } else {
+            localStorage.setItem(stored, String(design));
+          }
+        } catch (err) {
+          console.warn("terminal: the font size is not remembered", err);
+        }
+        label();
+        refit();
+      });
+      label();
+    }
     // following is where the reader left the scroll: at the bottom it keeps up,
     // scrolled back it stays put until they scroll down to the end again
     let following = true;

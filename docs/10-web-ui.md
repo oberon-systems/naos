@@ -8,7 +8,13 @@ Views:
 
 - Runs list;
 - Run detail;
-- console;
+- console: the terminal in the Run panel and in its detached window carries
+  `A−`, the size and `A+`. The size, 8 to 24 and by default 12 in the panel
+  and 13 in the window, is kept in the browser for each of the two views, and
+  a click on it returns to the default. The viewer holding the keyboard sets
+  the guest's grid with it, so a larger font leaves fewer columns and rows; a
+  viewer without the keyboard shows the holder's grid and may draw smaller
+  than its size to fit it;
 - logs;
 - network/shell/MCP/model events: the `Gates` tab of the Run detail, after
   `Logs & Audit`, switches between the gates the Run's policies name. The
