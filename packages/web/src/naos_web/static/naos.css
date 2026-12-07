@@ -4004,17 +4004,38 @@ form {
 }
 
 .mcp__editor {
-  min-height: 240px;
-  max-height: 480px;
   border: 1px solid var(--blue-dot);
   border-radius: 6px;
   background: var(--strip);
   font-size: 12px;
+  overflow: hidden;
+}
+
+.mcp__editor .cm-editor {
+  min-height: 240px;
+  max-height: 480px;
+}
+
+.mcp__editor .cm-editor.cm-focused {
+  outline: none;
 }
 
 .mcp__editor .cm-scroller {
   font-family: var(--font-mono);
   line-height: 1.6;
+}
+
+/* a tool's description can run long; the list stays inside the dialog */
+.cm-tooltip-autocomplete > ul {
+  max-width: 480px;
+}
+
+.cm-completionDetail {
+  display: inline-block;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 .tools {

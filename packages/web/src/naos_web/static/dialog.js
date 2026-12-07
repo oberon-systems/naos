@@ -21,4 +21,13 @@
     const root = event.detail.elt;
     [root, ...root.querySelectorAll("form")].filter((node) => node.matches("form")).forEach(sync);
   });
+
+  // a page loaded before an upgrade keeps its old scripts; the first answer of a new build reloads it
+  document.addEventListener("htmx:afterRequest", (event) => {
+    const mine = document.querySelector('meta[name="naos-build"]');
+    const built = event.detail.xhr && event.detail.xhr.getResponseHeader("X-Naos-Build");
+    if (mine && built && built !== mine.content) {
+      window.location.reload();
+    }
+  });
 })();

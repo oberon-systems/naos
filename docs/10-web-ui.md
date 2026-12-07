@@ -78,6 +78,8 @@ Views:
 
 Every form checks its required fields in the browser (`required`, `pattern`, `:user-invalid`): a field left empty turns red with a short message under it once the operator submits, nothing is red before that and nothing is sent. The API check stays and names the field. Buttons that only add or drop a row skip the check.
 
+Every answer names the build in `X-Naos-Build`, an id of all its static files, and a page holds the one it was loaded with. A page left open across an upgrade reloads at the first htmx answer of the new build, so it never runs the scripts of the old one; pages and static files are revalidated (`no-cache`), and a static url carries the hash of its file.
+
 Run creation should make image, agent, host directory, mount mode, network/shell/MCP/model policy, merge policy, timeout, and runtime settings explicit.
 
 The UI is never the authorization boundary. Every action is authorized by the API. Dangerous actions require confirmation. Never display secrets.

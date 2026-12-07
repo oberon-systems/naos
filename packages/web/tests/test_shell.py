@@ -126,3 +126,13 @@ def test_the_rules_editor_loads_codemirror_before_its_script(client: TestClient)
     assert client.get("/static/vendor/codemirror.js").status_code == 200
     assert client.get("/static/tools.js").status_code == 200
     assert body.index("vendor/codemirror.js") < body.index("/static/tools.js")
+
+
+def test_every_answer_names_the_build_the_page_was_loaded_with(client: TestClient) -> None:
+    page = client.get("/policies")
+    script = client.get("/static/dialog.js")
+    build = re.search(r'<meta name="naos-build" content="([0-9a-f]{12})">', page.text)
+
+    assert build is not None
+    assert page.headers["x-naos-build"] == script.headers["x-naos-build"] == build[1]
+    assert page.headers["cache-control"] == script.headers["cache-control"] == "no-cache"

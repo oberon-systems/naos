@@ -194,8 +194,11 @@
       ],
     });
     textarea.hidden = true;
-    textarea.after(view.dom);
-    view.dom.classList.add("mcp__editor");
+    // CodeMirror rewrites the classes of its own element, so the frame is a box of ours
+    const frame = document.createElement("div");
+    frame.className = "mcp__editor";
+    frame.append(view.dom);
+    textarea.after(frame);
   }
 
   function enhanceAll(root) {

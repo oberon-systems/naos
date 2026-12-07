@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
 from starlette.staticfiles import PathLike
-from starlette.types import Scope
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from naos_web import format
 from naos_web.client import ApiClient, read_token
@@ -36,18 +36,54 @@ class Static(StaticFiles):
         return response
 
 
-def static_urls(root: Path) -> Callable[[str], str]:
-    """A new build is a new url, so a copy cached before no-cache was sent is never run."""
-    versions = {
+def static_versions(root: Path) -> dict[str, str]:
+    return {
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()[:12]
         for path in root.rglob("*")
         if path.is_file()
     }
 
+
+def static_urls(root: Path) -> Callable[[str], str]:
+    """A new build is a new url, so a copy cached before no-cache was sent is never run."""
+    versions = static_versions(root)
+
     def static(path: str) -> str:
         return f"/static/{path}?v={versions[path]}"
 
     return static
+
+
+def build_of(root: Path) -> str:
+    """One id for every static file together: it changes with any script or style."""
+    joined = "".join(
+        f"{path}={version}\n" for path, version in sorted(static_versions(root).items())
+    )
+    return hashlib.sha256(joined.encode()).hexdigest()[:12]
+
+
+class Built:
+    """Names the build on every answer, so a page loaded before an upgrade can tell and reload;
+    a page itself is revalidated like the static files."""
+
+    def __init__(self, app: ASGIApp, build: str) -> None:
+        self.app = app
+        self.header = (b"x-naos-build", build.encode())
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def sending(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [*message.get("headers", []), self.header]
+                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                    headers.append((b"cache-control", b"no-cache"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, sending)
 
 
 def api_endpoint(api_base_url: str) -> str:
@@ -76,6 +112,8 @@ def create_app() -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals["fmt"] = format
     templates.env.globals["static"] = static_urls(HERE / "static")
+    build = build_of(HERE / "static")
+    templates.env.globals["build"] = build
     app.state.templates = templates
     app.state.api_endpoint = api_endpoint(settings.api_base_url)
     app.state.api_attach_url = api_attach_url(settings.api_base_url)
@@ -92,5 +130,6 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(router)
+    app.add_middleware(Built, build=build)
     app.add_middleware(Guard, hosts=settings.allowed_hosts)
     return app
