@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Puts virtiofsd 1.14.0 in place of an older packaged one at /usr/libexec/virtiofsd, then
+# Puts virtiofsd 1.15.0 in place of an older packaged one at /usr/libexec/virtiofsd, then
 # checks it the way the runner starts it. docs/host/build-virtiofsd.md explains why.
 set -euo pipefail
 
-version=1.14.0
+version=1.15.0
 minimum=1.13
 binary=/usr/libexec/virtiofsd
 root="$HOME/.cache/naos/virtiofsd"
