@@ -35,6 +35,10 @@ def _names(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
+def _maybe_names(value: Any) -> bool:
+    return value is None or _names(value)
+
+
 def _one_of(*choices: str) -> Check:
     return lambda value: value in choices
 
@@ -187,6 +191,18 @@ def _policy_changed(data: Row) -> str:
 
 PROFILE: dict[str, Check] = {"profile_id": _text, "name": _text}
 SECRET: dict[str, Check] = {"name": _text}
+USER: dict[str, Check] = {"user_id": _text, "name": _text}
+GROUP: dict[str, Check] = {"group_id": _text, "name": _text}
+MEMBER: dict[str, Check] = {"group_id": _text, "group": _text, "user_id": _text, "user": _text}
+
+
+def _group(data: Row) -> str:
+    renamed = f"{data['from']} \u2192 " if data.get("from") else ""
+    features = data.get("features")
+    granted = None if features is None else _plural(len(features), "feature")
+    return _joined(f"{renamed}{data['name']}", granted)
+
+
 POLICY: dict[str, Check] = {"policy_id": _text, "kind": _text}
 SERVER: dict[str, Check] = {"name": _text}
 
@@ -230,8 +246,20 @@ API: dict[str, Schema] = {
         _data(lambda d: "wrong password" if d["reason"] == "password" else "user disabled"),
     ),
     "user_password_changed": Schema({}, lambda row: "every other credential ended"),
-    "user_created": Schema({"user_id": _text, "name": _text}, _data(lambda d: str(d["name"]))),
-    "group_created": Schema({"group_id": _text, "name": _text}, _data(lambda d: str(d["name"]))),
+    "user_created": Schema(USER, _data(lambda d: str(d["name"]))),
+    "user_renamed": Schema(
+        {"user_id": _text, "from": _text, "to": _text},
+        _data(lambda d: f"{d['from']} \u2192 {d['to']}"),
+    ),
+    "user_deleted": Schema(USER, _data(lambda d: str(d["name"]))),
+    "user_password_reset": Schema(USER, _data(lambda d: f"{d['name']} \u00b7 must change it")),
+    "user_disabled": Schema(USER, _data(lambda d: str(d["name"]))),
+    "user_enabled": Schema(USER, _data(lambda d: str(d["name"]))),
+    "group_created": Schema(GROUP | {"features": _names}, _data(_group)),
+    "group_changed": Schema(GROUP | {"features": _maybe_names, "from": _maybe_text}, _data(_group)),
+    "group_deleted": Schema(GROUP, _data(lambda d: str(d["name"]))),
+    "group_member_added": Schema(MEMBER, _data(lambda d: f"{d['user']} \u2192 {d['group']}")),
+    "group_member_removed": Schema(MEMBER, _data(lambda d: f"{d['user']} \u2190 {d['group']}")),
     "profile_created": Schema(PROFILE, _data(lambda d: str(d["name"]))),
     "profile_updated": Schema(PROFILE, _data(lambda d: f"{d['name']} \u00b7 spec changed")),
     "profile_deleted": Schema(PROFILE, _data(lambda d: str(d["name"]))),
