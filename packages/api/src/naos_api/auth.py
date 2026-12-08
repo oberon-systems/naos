@@ -8,11 +8,13 @@ from sqlmodel import Session
 from starlette.datastructures import Headers
 from starlette.types import Scope
 
-from naos_api import credentials, runners
+from naos_api import audit, credentials, runners, users
 from naos_api.clock import NowDep
 from naos_api.db import get_session, get_socket_session
+from naos_api.errors import PasswordChangeRequiredError
 from naos_api.runners import RunnerPrincipal, hash_token
 from naos_api.settings import get_settings
+from naos_api.users import Principal
 
 _bearer = HTTPBearer(auto_error=False)
 BearerDep = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
@@ -32,16 +34,6 @@ def _matches(credentials: HTTPAuthorizationCredentials | None, expected: str | N
         and expected is not None
         and hmac.compare_digest(hash_token(credentials.credentials), expected)
     )
-
-
-def _operator_hash() -> str | None:
-    return get_settings().operator_token_sha256
-
-
-# The operator token only logs in; it is refused on every other route.
-def operator_login(token: str) -> bool:
-    expected = _operator_hash()
-    return expected is not None and hmac.compare_digest(hash_token(token), expected)
 
 
 # Signed as sent: the raw path and query, the form every client has at hand.
@@ -68,31 +60,50 @@ def _verified(
     target: str,
     body: bytes,
     now: int,
-) -> bool:
+) -> Principal | None:
     signed = _signed(headers)
     settings = get_settings()
-    return signed is not None and credentials.verify(
-        session, settings.master_keys, app_state.nonces, signed, method, target, body, now
+    user_id = (
+        None
+        if signed is None
+        else credentials.verify(
+            session, settings.master_keys, app_state.nonces, signed, method, target, body, now
+        )
     )
+    principal = None if user_id is None else users.principal_of(session, user_id)
+    if principal is not None:
+        audit.acting.set(principal.who)
+    return principal
 
 
-async def require_principal(
+# Lets a user who must change the password through; only the auth routes take it.
+async def require_login(
     request: Request, session: Annotated[Session, Depends(get_session)], now: NowDep
-) -> None:
+) -> Principal:
     body = await request.body()
     method, target = request.method, _target(request.scope)
-    if not _verified(session, request.app.state, request.headers, method, target, body, now):
+    principal = _verified(session, request.app.state, request.headers, method, target, body, now)
+    if principal is None:
         raise _unauthorized("operator request is not signed")
+    return principal
 
 
-def require_operator_connection(
+async def require_principal(principal: Annotated[Principal, Depends(require_login)]) -> Principal:
+    if principal.must_change:
+        raise PasswordChangeRequiredError("the password must be changed first")
+    return principal
+
+
+async def require_operator_connection(
     websocket: WebSocket,
     session: Annotated[Session, Depends(get_socket_session)],
     now: NowDep,
-) -> None:
+) -> Principal:
     target = _target(websocket.scope)
-    if not _verified(session, websocket.app.state, websocket.headers, "GET", target, b"", now):
+    principal = _verified(session, websocket.app.state, websocket.headers, "GET", target, b"", now)
+    if principal is None or principal.must_change:
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION, "operator is not authorized")
+    return principal
 
 
 def require_runner_connection(

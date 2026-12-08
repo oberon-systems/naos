@@ -22,6 +22,7 @@ class RefusalError(PolicyError):
     """A refusal the web words itself: the answer carries its code, only the log its text."""
 
     code = "refused"
+    status = 422
 
 
 class SubscriptionHarnessError(RefusalError):
@@ -34,6 +35,33 @@ class SubscriptionMountError(RefusalError):
 
 class CredentialGrantError(RefusalError):
     code = "secret_granted_to_naos"
+
+
+class LoginRefusedError(RefusalError):
+    code = "login_refused"
+    status = 401
+
+
+class LoginLockedError(RefusalError):
+    code = "login_locked"
+    status = 429
+
+
+class PasswordChangeRequiredError(RefusalError):
+    code = "password_change_required"
+    status = 403
+
+
+class PasswordWrongError(RefusalError):
+    code = "password_wrong"
+
+
+class PasswordTooShortError(RefusalError):
+    code = "password_too_short"
+
+
+class PasswordUnchangedError(RefusalError):
+    code = "password_unchanged"
 
 
 class PolicyNameError(DomainError):

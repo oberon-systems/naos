@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     sign.add_argument("--body", help="a file holding the request body, - for stdin")
     sign.add_argument("--data", help="the request body itself")
     sign.add_argument("--api", default=os.environ.get("NAOS_API_URL", "http://127.0.0.1:8080"))
-    sign.add_argument("--token-file", default=os.environ.get("NAOS_OPERATOR_TOKEN_FILE"))
+    sign.add_argument("--user", default=os.environ.get("NAOS_USER", "admin"))
+    sign.add_argument("--password-file", default=os.environ.get("NAOS_PASSWORD_FILE"))
     args = parser.parse_args(argv)
     if args.command == "sign":
         return _sign(args)
@@ -82,27 +83,27 @@ def _open(request: urllib.request.Request, timeout: float) -> IO[bytes]:
     return answer
 
 
-# Logs in with the operator token and prints the headers, one per line, ready for curl -H.
+# Logs in as the user and prints the headers, one per line, ready for curl -H.
 def _sign(args: argparse.Namespace) -> int:
     api = _api_url(args.api)
     if api is None:
         print("naos-api: --api is an https url, or http to localhost", file=sys.stderr)
         return 1
-    if not args.token_file:
+    if not args.password_file:
         print(
-            "naos-api: --token-file or NAOS_OPERATOR_TOKEN_FILE names the operator token",
+            "naos-api: --password-file or NAOS_PASSWORD_FILE names the user's password",
             file=sys.stderr,
         )
         return 1
-    from_stdin = args.token_file == STDIN
+    from_stdin = args.password_file == STDIN
     if from_stdin and args.body == STDIN:
-        print("naos-api: only one of the token and the body can come on stdin", file=sys.stderr)
+        print("naos-api: only one of the password and the body can come on stdin", file=sys.stderr)
         return 1
     if from_stdin:
-        token = sys.stdin.read().strip()
+        password = sys.stdin.readline().rstrip("\n")
     else:
-        with open(args.token_file) as file:
-            token = file.read().strip()
+        with open(args.password_file) as file:
+            password = file.readline().rstrip("\n")
     body = (args.data or "").encode()
     if args.body == STDIN:
         body = sys.stdin.buffer.read()
@@ -110,16 +111,22 @@ def _sign(args: argparse.Namespace) -> int:
         with open(args.body, "rb") as file:
             body = file.read()
     login = urllib.request.Request(  # noqa: S310  _api_url allowed only https or loopback http
-        f"{api}/api/v1/auth/credential",
+        f"{api}/api/v1/auth/login",
         method="POST",
-        headers={"Authorization": f"Bearer {token}"},
+        data=json.dumps({"name": args.user, "password": password}).encode(),
+        headers={"Content-Type": "application/json"},
     )
     try:
         with _open(login, timeout=10) as answer:
-            issued = credentials.Issued(**json.load(answer))
-    except (urllib.error.URLError, ValueError, TypeError) as err:
+            issued_json = json.load(answer)
+        issued = credentials.Issued(
+            issued_json["credential"], issued_json["key"], issued_json["expires_at"]
+        )
+    except (urllib.error.URLError, ValueError, TypeError, KeyError) as err:
         print(f"naos-api: the api refused the login: {err}", file=sys.stderr)
         return 1
+    if issued_json.get("must_change"):
+        print(f"naos-api: {args.user} must change the password first", file=sys.stderr)
     for name, value in credentials.headers(
         issued, args.method, args.target, body, int(time.time())
     ).items():

@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import re
 import time
@@ -17,13 +16,12 @@ from starlette.websockets import WebSocketDisconnect
 from naos_api import consoles, credentials
 from naos_api.auth import require_operator_connection
 from naos_api.console_hub import ConsoleHub, OutboxFull, Output
-from naos_api.models import AuditEvent, ConsoleChunk
+from naos_api.models import AuditEvent, ConsoleChunk, UserPassword
 from naos_api.routes import console as console_routes
 from naos_api.settings import Settings
 
 Register = Callable[..., dict[str, str]]
 CreateRun = Callable[[str], str]
-OPERATOR_TOKEN = "operator-alpha-" + "0" * 32
 # what a tmux pane sends once a second while the guest says nothing
 REDRAW = b"\x1b[K\r\n" * 3 + b"\x1b[7m\x1b]0;naos\x07\x1b[m\x0f"
 
@@ -339,10 +337,7 @@ def test_a_foreign_runner_cannot_open_the_console_socket(
 
 
 @pytest.mark.parametrize("token", [None, "operator-beta-" + "0" * 32])
-def test_attach_needs_the_operator_token(
-    raw_client: TestClient, configure: Callable[..., Settings], token: str | None
-) -> None:
-    configure(operator_token_sha256=hashlib.sha256(OPERATOR_TOKEN.encode()).hexdigest())
+def test_attach_needs_a_signed_login(raw_client: TestClient, token: str | None) -> None:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     with (
@@ -503,7 +498,11 @@ def test_an_operator_console_ends_with_its_credential(
     monkeypatch.setattr(console_routes, "RECHECK_SECONDS", 0.05)
     runner, run_id = _leased(client, register, create_run)
     path = f"/api/v1/runs/{run_id}/attach"
-    issued = credentials.issue(session, keys, "k1", clock())
+    admin = session.exec(select(UserPassword)).one()
+    admin.must_change = False
+    session.add(admin)
+    session.commit()
+    issued = credentials.issue(session, keys, "k1", admin.user_id, clock())
 
     with _runner_socket(client, runner, run_id) as shipped:
         shipped.send_bytes((0).to_bytes(8, "big") + b"$ ")
@@ -513,7 +512,8 @@ def test_an_operator_console_ends_with_its_credential(
         ) as viewer:
             assert viewer.receive_bytes() == b"$ "
             if end == "logout":
-                credentials.bump(session, clock())
+                credentials.bump(session, admin.user_id, clock())
+                session.commit()
             else:
                 advance(credentials.CREDENTIAL_SECONDS)
             with pytest.raises(WebSocketDisconnect) as closed:

@@ -260,10 +260,60 @@ class McpServerTools(SQLModel, table=True):
     listed_at: int
 
 
-# The operator's credential generation: one row, bumped by a logout to end every credential.
+# A user's credential generation, keyed by the user id: a logout bumps it to end them all.
 class OperatorCredential(SQLModel, table=True):
     __tablename__ = "operator_credentials"
 
     id: str = Field(primary_key=True)
     generation: int
     updated_at: int
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "users"
+
+    id: str = Field(primary_key=True)
+    name: str = Field(unique=True)
+    created_at: int
+    disabled_at: int | None = None
+
+
+class UserPassword(SQLModel, table=True):
+    __tablename__ = "user_passwords"
+
+    user_id: str = Field(primary_key=True)
+    hash: str
+    must_change: bool
+    changed_at: int
+
+
+class Group(SQLModel, table=True):
+    __tablename__ = "groups"
+
+    id: str = Field(primary_key=True)
+    name: str = Field(unique=True)
+    builtin: bool
+    created_at: int
+
+
+class GroupFeature(SQLModel, table=True):
+    __tablename__ = "group_features"
+
+    group_id: str = Field(primary_key=True)
+    feature: str = Field(primary_key=True)
+
+
+class GroupMember(SQLModel, table=True):
+    __tablename__ = "group_members"
+
+    group_id: str = Field(primary_key=True)
+    user_id: str = Field(primary_key=True, index=True)
+
+
+# The person behind an operator event, with the name they had when it happened.
+class AuditEventUser(SQLModel, table=True):
+    __tablename__ = "audit_event_users"
+
+    event_id: str = Field(primary_key=True)
+    user_id: str = Field(index=True)
+    user_name: str

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, WebSocke
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
 
-from naos_api import consoles, credentials, runners
+from naos_api import consoles, credentials, runners, users
 from naos_api.auth import require_operator_connection, require_runner_connection
 from naos_api.clock import clock_of
 from naos_api.console_hub import ConsoleHub, Outbox, OutboxFull
@@ -239,7 +239,12 @@ def _still_held(session: Session, runner_id: str, run_id: str, token: str, now: 
 
 
 def _still_signed_in(session: Session, credential: str, now: int) -> None:
-    if not credentials.current(session, credential, now):
+    user_id = credentials.user_of(credential)
+    if (
+        user_id is None
+        or not credentials.current(session, credential, now)
+        or users.principal_of(session, user_id) is None
+    ):
         raise DomainError("the operator's credential has ended")
 
 

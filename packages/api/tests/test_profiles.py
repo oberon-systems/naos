@@ -408,5 +408,5 @@ def test_a_policy_counts_its_profiles_and_runs(
         ("GET", "/api/v1/policies"),
     ],
 )
-def test_new_routes_need_the_operator_token(raw_client: TestClient, method: str, path: str) -> None:
+def test_new_routes_need_a_signed_login(raw_client: TestClient, method: str, path: str) -> None:
     assert raw_client.request(method, path).status_code == 401

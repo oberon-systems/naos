@@ -10,15 +10,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel
 
-from naos_api import schema
+from naos_api import audit, schema
 from naos_api.app import create_app
 from naos_api.auth import require_principal
 from naos_api.clock import get_now
 from naos_api.db import Database
+from naos_api.features import EVERY
 from naos_api.model import ModelPolicyIn, ProviderIn, resolve_model_policy
 from naos_api.models import Image, McpServer, Policy
 from naos_api.settings import Settings, get_settings
 from naos_api.spec import PolicyKind, digest_of
+from naos_api.users import Principal
 
 MOUNT_ROOTS = ["/srv/projects", "/srv/agent-home"]
 IMAGE_DIGEST = "sha256:" + "a" * 64
@@ -30,6 +32,12 @@ EXTERNAL_DATABASE_URL = os.environ.get("NAOS_TEST_DATABASE_URL")
 SECRET_KEYS = {"k1": "c" * 64}
 
 Configure = Callable[..., Settings]
+OPERATOR = Principal(user_id="usr_" + "a" * 32, name="alpha", features=EVERY, must_change=False)
+
+
+async def as_operator() -> Principal:
+    audit.acting.set(OPERATOR.who)
+    return OPERATOR
 
 
 class _Clock:
@@ -113,7 +121,7 @@ def _app(clock: _Clock) -> FastAPI:
 @pytest.fixture
 def client(settings: Settings, clock: _Clock) -> TestClient:
     app = _app(clock)
-    app.dependency_overrides[require_principal] = lambda: None
+    app.dependency_overrides[require_principal] = as_operator
     return TestClient(app)
 
 

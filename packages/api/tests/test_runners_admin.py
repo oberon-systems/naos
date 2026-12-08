@@ -1,4 +1,3 @@
-import hashlib
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -13,7 +12,6 @@ from naos_api.models import AuditEvent, Run
 from naos_api.settings import Settings
 
 S = RunStatus
-OPERATOR_TOKEN = "operator-alpha-" + "0" * 32
 Register = Callable[..., dict[str, str]]
 CreateRun = Callable[[str], str]
 Configure = Callable[..., Settings]
@@ -151,9 +149,8 @@ def test_an_unknown_runner_is_not_found(client: TestClient, action: str) -> None
 
 @pytest.mark.parametrize("action", ["revoke", "drain"])
 def test_the_runner_cannot_act_on_itself(
-    settings: Settings, configure: Configure, register: Register, action: str
+    settings: Settings, register: Register, action: str
 ) -> None:
-    configure(operator_token_sha256=hashlib.sha256(OPERATOR_TOKEN.encode()).hexdigest())
     runner = register()
     raw = TestClient(create_app())
 

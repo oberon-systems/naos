@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from sqlmodel import Session
 
-from naos_api import schema
+from naos_api import schema, users
+from naos_api.attempts import Attempts
 from naos_api.auth import require_principal
 from naos_api.body_limit import BodyLimit
 from naos_api.clock import now_ts
@@ -118,7 +119,10 @@ def create_app() -> FastAPI:
     app.state.content_hub = ContentHub()
     app.state.wake_hub = WakeHub()
     app.state.nonces = Nonces(settings.cache_url)
+    app.state.attempts = Attempts(settings.cache_url)
     schema.ensure(app.state.db.engine, settings.database_auto_migrate)
+    with Session(app.state.db.engine) as session:
+        users.bootstrap(session, now_ts())
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)

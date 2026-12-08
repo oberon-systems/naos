@@ -1,5 +1,7 @@
 import re
 from collections.abc import Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
@@ -17,9 +19,19 @@ from sqlmodel import Session, and_, col, func, or_, select
 from naos_api.clock import now_ts
 from naos_api.errors import NotFoundError
 from naos_api.lifecycle import RunStatus
-from naos_api.models import MAX_INT, AuditEvent, Lease, Run
+from naos_api.models import MAX_INT, AuditEvent, AuditEventUser, Lease, Run
 
 Actor = Literal["operator", "runner", "system"]
+
+
+@dataclass(frozen=True)
+class Who:
+    user_id: str
+    name: str
+
+
+# The user a request acts as, set by its authentication; every operator event names them.
+acting: ContextVar[Who | None] = ContextVar("acting", default=None)
 _EVENT_ID = re.compile(r"evt_[0-9a-f]{32}")
 EventId = Annotated[str, Field(pattern=r"^evt_[0-9a-f]{32}$")]
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{1,64}$")]
@@ -74,6 +86,11 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "console_typing": frozenset({"view"}),
     "operator_credential_issued": frozenset({"expires_at"}),
     "operator_logged_out": frozenset(),
+    "user_logged_in": frozenset({"expires_at"}),
+    "user_login_refused": frozenset({"reason"}),
+    "user_password_changed": frozenset(),
+    "user_created": frozenset({"user_id", "name"}),
+    "group_created": frozenset({"group_id", "name"}),
     "runner_events_refused": frozenset({"count"}),
 }
 
@@ -177,14 +194,15 @@ def record(
     run_id: str | None = None,
     runner_id: str | None = None,
     **data: Any,
-) -> None:
+) -> str:
     unknown = sorted(set(data) - API_EVENTS[event])
     if unknown:
         raise ValueError(f"{event} does not carry {', '.join(unknown)}")
     at = now_ts()
+    event_id = f"evt_{uuid4().hex}"
     session.add(
         AuditEvent(
-            id=f"evt_{uuid4().hex}",
+            id=event_id,
             at=at,
             received_at=at,
             source="api",
@@ -195,6 +213,15 @@ def record(
             data=data,
         )
     )
+    person = acting.get() if actor == "operator" else None
+    if person is not None:
+        link(session, event_id, person)
+    return event_id
+
+
+# Names the user an event is about when no request acts as them, as a refused login.
+def link(session: Session, event_id: str, who: Who) -> None:
+    session.add(AuditEventUser(event_id=event_id, user_id=who.user_id, user_name=who.name))
 
 
 def transitioned(

@@ -69,9 +69,14 @@ def _post_events(
     return response
 
 
+# The first admin and its group are created, and audited, when the app first starts.
+BOOTSTRAP = ("user_created", "group_created")
+
+
 def _rows(session: Session) -> list[AuditEvent]:
     session.expire_all()
-    return list(session.exec(select(AuditEvent).order_by(col(AuditEvent.seq))).all())
+    rows = session.exec(select(AuditEvent).order_by(col(AuditEvent.seq))).all()
+    return [row for row in rows if row.event not in BOOTSTRAP]
 
 
 def test_operator_changes_are_recorded(
@@ -407,7 +412,8 @@ def test_the_summary_counts_the_last_day(
     )
 
     summary = client.get("/api/v1/audit/summary").json()
-    rows = _rows(session)
+    session.expire_all()
+    rows = list(session.exec(select(AuditEvent).order_by(col(AuditEvent.seq))).all())
     assert summary["total"] == len(rows)
     assert summary["last_seq"] == rows[-1].seq
     assert summary["events_24h"] == len(rows) - 1
@@ -417,7 +423,11 @@ def test_the_summary_counts_the_last_day(
     assert summary["spool_lag"] is not None and summary["spool_lag"] >= 0
 
 
-def test_an_empty_trail_has_no_spool_lag(client: TestClient) -> None:
+def test_an_empty_trail_has_no_spool_lag(client: TestClient, session: Session) -> None:
+    for row in session.exec(select(AuditEvent)).all():
+        session.delete(row)
+    session.commit()
+
     summary = client.get("/api/v1/audit/summary").json()
     assert summary == {
         "total": 0,

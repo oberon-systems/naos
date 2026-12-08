@@ -15,7 +15,6 @@ class Settings(BaseSettings):
     database_url: str
     database_auto_migrate: bool = False
     allowed_mount_roots: list[str] = []
-    operator_token_sha256: TokenHash = None
     runner_enrollment_token_sha256: TokenHash = None
     # Keys that sign operator credentials, by id; the one named by master_kid issues new ones.
     master_keys: dict[Kid, MasterKey] = {}
