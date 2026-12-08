@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, StrictInt, model_validator
 from naos_api import audit, consoles, merges, runners
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
+from naos_api.images.agents import Console
 from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Lease
 from naos_api.routes.deps import (
@@ -184,6 +185,7 @@ class DesiredRunOut(BaseModel):
     status: RunStatus
     spec: RunSpec
     image_url: str
+    console: Console
     policies: dict[PolicyKind, dict[str, Any] | None]
     credentials: dict[str, CredentialOut]
     secrets: dict[str, CredentialOut]
@@ -264,6 +266,7 @@ def desired_runs(
                 status=item.run.status,
                 spec=RunSpec.model_validate(item.run.spec),
                 image_url=item.image_url,
+                console=item.console,
                 policies=item.policies,
                 credentials=_issued(item.credentials),
                 secrets=_issued(item.secrets),

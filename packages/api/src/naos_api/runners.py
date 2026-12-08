@@ -9,7 +9,8 @@ from sqlmodel import Session, col, func, or_, select, update
 
 from naos_api import audit, runs
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
-from naos_api.images.service import check_image
+from naos_api.images.agents import Console
+from naos_api.images.service import check_image, consoles_of
 from naos_api.lifecycle import CREDENTIAL_BOUND, TERMINAL, RunStatus
 from naos_api.models import Image, Lease, Merge, Policy, Run, Runner
 from naos_api.policies import held_document
@@ -91,6 +92,7 @@ class Heartbeat:
 class DesiredRun:
     run: Run
     image_url: str
+    console: Console
     policies: dict[PolicyKind, dict[str, Any] | None]
     credentials: dict[str, IssuedCredential]
     secrets: dict[str, IssuedCredential]
@@ -582,10 +584,12 @@ def desired_state(
         credentials, secrets, mounts = _credentials(
             session, runner_id, run, policies, now, credential_ttl
         )
+        image = check_image(session, RunSpec.model_validate(run.spec).image)
         desired.append(
             DesiredRun(
                 run=run,
-                image_url=check_image(session, RunSpec.model_validate(run.spec).image).url,
+                image_url=image.url,
+                console=consoles_of(session, [image.id])[image.id],
                 policies=policies,
                 credentials=credentials,
                 secrets=secrets,

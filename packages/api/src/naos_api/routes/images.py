@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from naos_api.errors import PolicyError
 from naos_api.images import service as images
-from naos_api.images.agents import Agent, Manifest
+from naos_api.images.agents import Agent, Console, Manifest
 from naos_api.models import MAX_INT, Image
 from naos_api.network import resolve_host
 from naos_api.routes.deps import SessionDep
@@ -52,9 +52,12 @@ class ImageRead(BaseModel):
     runs_open: int
     runs_total: int
     agents: list[Agent] | None
+    console: Console
 
     @classmethod
-    def of(cls, image: Image, usage: images.Usage, agents: list[Agent] | None) -> Self:
+    def of(
+        cls, image: Image, usage: images.Usage, agents: list[Agent] | None, console: Console
+    ) -> Self:
         return cls(
             id=image.id,
             version=image.version,
@@ -67,6 +70,7 @@ class ImageRead(BaseModel):
             runs_open=usage.open,
             runs_total=usage.total,
             agents=agents,
+            console=console,
         )
 
 
@@ -81,7 +85,8 @@ def create_image(body: ImageCreate, session: SessionDep, response: Response) -> 
         )
     entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
     agents = body.manifest.sorted_agents() if body.manifest else None
-    image, created = images.register_image(session, entry, agents)
+    console = body.manifest.console if body.manifest else None
+    image, created = images.register_image(session, entry, agents, console)
     if not created:
         response.status_code = 200
     return _read(session, image)
@@ -89,16 +94,25 @@ def create_image(body: ImageCreate, session: SessionDep, response: Response) -> 
 
 def _read(session: Session, image: Image) -> ImageRead:
     usage = images.usage(session).get(image.id, images.Usage())
-    return ImageRead.of(image, usage, images.agents_of(session, [image.id]).get(image.id))
+    return ImageRead.of(
+        image,
+        usage,
+        images.agents_of(session, [image.id]).get(image.id),
+        images.consoles_of(session, [image.id])[image.id],
+    )
 
 
 @router.get("/images")
 def list_images(session: SessionDep) -> list[ImageRead]:
     usage = images.usage(session)
     catalog = images.list_images(session)
-    agents = images.agents_of(session, [image.id for image in catalog])
+    ids = [image.id for image in catalog]
+    agents = images.agents_of(session, ids)
+    consoles = images.consoles_of(session, ids)
     return [
-        ImageRead.of(image, usage.get(image.id, images.Usage()), agents.get(image.id))
+        ImageRead.of(
+            image, usage.get(image.id, images.Usage()), agents.get(image.id), consoles[image.id]
+        )
         for image in catalog
     ]
 

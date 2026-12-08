@@ -306,6 +306,7 @@ def test_desired_state_resolves_policy_documents(
     assert run["status"] == "PENDING"
     assert run["spec"]["mounts"]["policy"] == policy["id"]
     assert run["image_url"].startswith("https://images.example.com/")
+    assert run["console"] == "ttyS0"
     assert run["policies"]["mount"] == policy["document"]
     assert run["policies"]["network"] is None
 

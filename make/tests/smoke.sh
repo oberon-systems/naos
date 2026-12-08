@@ -1714,16 +1714,21 @@ check_image_source() {
         fail "the downloaded image does not match the digest of the api"
 }
 
-# The image states the agents its build installed, each with the apis it speaks.
+# The image states the agents its build installed, each with the apis it speaks, and its console.
 check_image_agents() {
     acurl -fsS "$api/api/v1/images/naos-agents" | "$VENV/bin/python" -c '
 import json, sys
-agents = {agent["name"]: agent for agent in json.load(sys.stdin)["agents"] or []}
+image = json.load(sys.stdin)
+stated = json.loads(sys.argv[1]).get("console", "ttyS0")
+booted = image["console"]
+if booted != stated:
+    sys.exit(f"the image boots on {booted}, its manifest states {stated}")
+agents = {agent["name"]: agent for agent in image["agents"] or []}
 if sorted(agents) != ["claude", "codex", "gemini", "goose", "kimi", "opencode", "pi"]:
     sys.exit(f"the image does not state its seven agents: {sorted(agents)}")
 if agents["codex"]["apis"] != ["openai"] or not agents["claude"]["subscription"]:
     sys.exit(f"the manifest misstates codex or claude: {agents}")
-' || fail "the registered image does not carry the agents of its manifest"
+' "$manifest" || fail "the registered image does not carry the agents and console of its manifest"
 }
 
 image_status() {

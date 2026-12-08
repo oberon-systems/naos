@@ -1,6 +1,6 @@
 """The agents an image carries: what its build manifest states, kept once with the image."""
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, StrictBool, field_validator, model_validator
 
@@ -9,6 +9,9 @@ from naos_api.spec import Harness, StrictModel
 
 Title = Annotated[str, Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z ._+-]{0,63}$")]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+# The guest tty the runner wires to the interactive console; older images state none.
+Console = Literal["ttyS0", "hvc0"]
+DEFAULT_CONSOLE: Console = "ttyS0"
 
 
 class HarnessSpec(StrictModel):
@@ -33,6 +36,7 @@ class Manifest(StrictModel):
     """The file the image build writes next to the qcow2."""
 
     sha256: Sha256
+    console: Console = DEFAULT_CONSOLE
     agents: Annotated[list[Agent], Field(min_length=1, max_length=16)]
 
     @model_validator(mode="after")

@@ -10,7 +10,7 @@ from sqlmodel import Session, SQLModel, inspect, select
 
 from naos_api.db import Database
 from naos_api.images.service import DEPENDENTS
-from naos_api.models import ImageHarness
+from naos_api.models import ImageConsole, ImageHarness
 
 HEX = "d" * 64
 DIGEST = f"sha256:{HEX}"
@@ -86,7 +86,42 @@ def test_the_manifest_states_the_agents_of_the_image(client: TestClient) -> None
 
 
 def test_without_a_manifest_the_agents_are_not_stated(client: TestClient) -> None:
-    assert _register(client).json()["agents"] is None
+    created = _register(client).json()
+
+    assert (created["agents"], created["console"]) == (None, "ttyS0")
+
+
+@pytest.mark.parametrize(("stated", "console"), [({}, "ttyS0"), ({"console": "hvc0"}, "hvc0")])
+def test_the_manifest_states_the_console_of_the_image(
+    client: TestClient, stated: dict[str, str], console: str
+) -> None:
+    created = _register(client, manifest=MANIFEST | stated)
+
+    assert created.json()["console"] == console
+    assert client.get("/api/v1/images").json()[0]["console"] == console
+    assert _register(client, manifest=MANIFEST | {"console": console}).status_code == 200
+    other = "ttyS0" if console == "hvc0" else "hvc0"
+    assert _register(client, manifest=MANIFEST | {"console": other}).status_code == 409
+
+
+def test_a_console_the_runner_cannot_wire_is_refused(client: TestClient) -> None:
+    assert _register(client, manifest=MANIFEST | {"console": "ttyS2"}).status_code == 422
+
+
+def test_the_runner_boots_the_console_the_image_states(
+    client: TestClient, register: Callable[..., dict[str, str]], spec_body: dict[str, Any]
+) -> None:
+    _register(client, manifest=MANIFEST | {"console": "hvc0"})
+    spec_body["image"] = {"id": "image_beta", "digest": DIGEST}
+    client.post("/api/v1/runs", json=spec_body, headers=KEY)
+    runner = register()
+    bearer = {"Authorization": f"Bearer {runner['token']}"}
+    path = f"/api/v1/runners/{runner['runner_id']}"
+    client.post(f"{path}/heartbeat", json={"capacity": 1}, headers=bearer)
+
+    [run] = client.get(f"{path}/runs", headers=bearer).json()["runs"]
+
+    assert run["console"] == "hvc0"
 
 
 @pytest.mark.parametrize(
@@ -117,12 +152,13 @@ def test_the_same_manifest_replays_and_another_is_a_conflict(client: TestClient)
 
 
 def test_a_delete_takes_the_agents_of_the_image(client: TestClient, db: Database) -> None:
-    _register(client, manifest=MANIFEST)
+    _register(client, manifest=MANIFEST | {"console": "hvc0"})
 
     assert client.delete("/api/v1/images/image_beta").status_code == 204
 
     with Session(db.engine) as session:
         assert session.exec(select(ImageHarness)).all() == []
+        assert session.exec(select(ImageConsole)).all() == []
     assert _register(client, manifest=MANIFEST | {"agents": AGENTS[:1]}).status_code == 201
 
 

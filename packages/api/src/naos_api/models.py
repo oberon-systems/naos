@@ -241,6 +241,15 @@ class ImageHarness(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# The console tty an image's build manifest states; written once with the image.
+class ImageConsole(SQLModel, table=True):
+    __tablename__ = "image_consoles"
+
+    image_id: str = Field(primary_key=True)
+    console: str
+    created_at: int = Field(default_factory=now_ts)
+
+
 # The tools a registered MCP server listed when a runner last asked it for the policy editor.
 class McpServerTools(SQLModel, table=True):
     __tablename__ = "mcp_server_tools"

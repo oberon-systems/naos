@@ -306,7 +306,7 @@ names a server, so the servers a Run held come from its `policy_history`.
 
 ## Console
 
-The runner ships the output of a VM's `ttyS0` as it appears
+The runner ships the output of a VM's console tty as it appears
 ([04](04-runner-design.md#console)). The API keeps it per Run, up to
 `NAOS_CONSOLE_LIMIT_BYTES`, and accepts it only from the runner whose lease
 holds the Run.
@@ -762,9 +762,10 @@ from anyone.
 ### Agents of an image
 
 The image build writes `naos-agents-<version>.json` next to the qcow2: the
-`sha256` of the qcow2 and the `agents` it installed, each with `name`,
-`title`, `apis` (the dialects of the providers whose models it can start on)
-and `subscription`. The release publishes the file with the image.
+`sha256` of the qcow2, the `console` the image logs `naos` in on, and the
+`agents` it installed, each with `name`, `title`, `apis` (the dialects of the
+providers whose models it can start on) and `subscription`. The release
+publishes the file with the image.
 
 - `POST /images` takes that file as an optional `manifest`. Its `sha256` must
   be the digest of the image and each agent is named once, otherwise 422.
@@ -774,6 +775,13 @@ and `subscription`. The release publishes the file with the image.
   gets 409, like any other fact.
 - Every image answer carries `agents`, sorted by name, or null when the image
   was registered without a manifest.
+- `console` is `hvc0`, the virtio console, or `ttyS0`, the serial port of
+  images built before it. A manifest without one states `ttyS0`. The API
+  keeps it in the table `image_consoles`, written and deleted like the agents,
+  and every image answer carries it, `ttyS0` for an image registered without a
+  manifest. The desired state hands it to the runner as `console` of each Run
+  ([05](05-vm-and-qemu.md#console-and-session)), so an image on `hvc0`
+  registered without its manifest boots with a console nobody logs in on.
 - `POST /runs` and a change of the model policy of a started Run refuse with
   422 an agent the image does not list, and a start model
   ([12](12-model-gateway.md#start-model)) whose provider speaks no api of the
