@@ -1,11 +1,13 @@
 from typing import Annotated, Any, Literal, Self
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
 from naos_api import consoles, gates, merges, runs
+from naos_api.auth import Requires
 from naos_api.clock import NowDep
+from naos_api.features import Feature
 from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Merge, Run, RunPolicy
 from naos_api.routes.deps import IdempotencyKey, SessionDep
@@ -154,7 +156,7 @@ class MergeDecisionIn(StrictModel):
 router = APIRouter()
 
 
-@router.post("/runs", status_code=201)
+@router.post("/runs", status_code=201, dependencies=[Depends(Requires(Feature.RUNS_START))])
 def create_run(
     spec: RunSpec,
     idempotency_key: IdempotencyKey,
@@ -201,7 +203,7 @@ def _held(session: Session, read: RunRead) -> RunRead:
     return read.model_copy(update={"policy_history": history})
 
 
-@router.post("/runs/{run_id}/policies")
+@router.post("/runs/{run_id}/policies", dependencies=[Depends(Requires(Feature.RUNS_OPERATE))])
 def change_policy(run_id: str, body: PolicyChangeIn, session: SessionDep) -> RunRead:
     run = runs.change_policy(
         session, run_id, body.kind, body.policy_id, body.document, body.name, save=body.save
@@ -209,12 +211,14 @@ def change_policy(run_id: str, body: PolicyChangeIn, session: SessionDep) -> Run
     return _held(session, RunRead.of(run))
 
 
-@router.delete("/runs/{run_id}", status_code=204)
+@router.delete(
+    "/runs/{run_id}", status_code=204, dependencies=[Depends(Requires(Feature.RUNS_OPERATE))]
+)
 def delete_run(run_id: str, session: SessionDep) -> None:
     runs.delete_run(session, run_id)
 
 
-@router.post("/runs/{run_id}/stop")
+@router.post("/runs/{run_id}/stop", dependencies=[Depends(Requires(Feature.RUNS_OPERATE))])
 def stop_run(run_id: str, session: SessionDep) -> RunRead:
     return RunRead.of(runs.stop_run(session, run_id))
 
@@ -224,12 +228,12 @@ def get_merge(run_id: str, session: SessionDep) -> MergeRead:
     return MergeRead.of(merges.get_merge(session, run_id))
 
 
-@router.post("/runs/{run_id}/merge")
+@router.post("/runs/{run_id}/merge", dependencies=[Depends(Requires(Feature.RUNS_MERGE))])
 def decide_merge(run_id: str, body: MergeDecisionIn, session: SessionDep, now: NowDep) -> MergeRead:
     return MergeRead.of(merges.decide(session, run_id, body.paths, body.resolutions, now))
 
 
-@router.post("/runs/{run_id}/merge/reject")
+@router.post("/runs/{run_id}/merge/reject", dependencies=[Depends(Requires(Feature.RUNS_MERGE))])
 def reject_merge(run_id: str, session: SessionDep, now: NowDep) -> MergeRead:
     return MergeRead.of(merges.decide(session, run_id, [], {}, now))
 

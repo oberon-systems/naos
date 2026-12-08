@@ -1,10 +1,12 @@
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from naos_api import runners
+from naos_api.auth import Requires
 from naos_api.clock import NowDep
+from naos_api.features import Feature
 from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Runner
 from naos_api.routes.deps import SessionDep, TokenTtlDep
@@ -109,14 +111,16 @@ def list_runners(
     ]
 
 
-@router.post("/runners/{runner_id}/revoke")
+@router.post(
+    "/runners/{runner_id}/revoke", dependencies=[Depends(Requires(Feature.RUNNERS_MANAGE))]
+)
 def revoke_runner(
     runner_id: str, session: SessionDep, now: NowDep, token_ttl: TokenTtlDep
 ) -> RunnerRead:
     return _read(session, runners.revoke_runner(session, runner_id, now), now, token_ttl)
 
 
-@router.post("/runners/{runner_id}/drain")
+@router.post("/runners/{runner_id}/drain", dependencies=[Depends(Requires(Feature.RUNNERS_MANAGE))])
 def drain_runner(
     runner_id: str, session: SessionDep, now: NowDep, token_ttl: TokenTtlDep
 ) -> RunnerRead:

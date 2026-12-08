@@ -1,9 +1,11 @@
 from typing import Annotated, Any, Literal, Self
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from naos_api import policies
+from naos_api.auth import Requires
+from naos_api.features import Feature
 from naos_api.mcp import McpPolicyIn
 from naos_api.model import ModelPolicyIn
 from naos_api.models import MAX_INT, Policy
@@ -88,7 +90,7 @@ def _read(session: SessionDep, policy: Policy) -> PolicyRead:
 router = APIRouter()
 
 
-@router.post("/policies", status_code=201)
+@router.post("/policies", status_code=201, dependencies=[Depends(Requires(Feature.POLICIES_WRITE))])
 def create_policy(
     body: PolicyCreate, session: SessionDep, roots: MountRootsDep, response: Response
 ) -> PolicyRead:
@@ -124,6 +126,10 @@ def get_policy(policy_id: str, session: SessionDep) -> PolicyRead:
     return _read(session, policies.get_policy(session, policy_id))
 
 
-@router.delete("/policies/{policy_id}", status_code=204)
+@router.delete(
+    "/policies/{policy_id}",
+    status_code=204,
+    dependencies=[Depends(Requires(Feature.POLICIES_WRITE))],
+)
 def delete_policy(policy_id: str, session: SessionDep) -> None:
     policies.delete_policy(session, policy_id)

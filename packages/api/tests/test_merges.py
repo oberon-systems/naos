@@ -15,9 +15,11 @@ from naos_api import runners
 from naos_api.auth import require_operator_connection
 from naos_api.content_hub import Absent, ContentHub, Piece
 from naos_api.errors import ContentUnavailableError
+from naos_api.features import EVERY
 from naos_api.lifecycle import RunStatus
 from naos_api.models import AuditEvent
 from naos_api.routes import content as content_routes
+from naos_api.users import Principal
 
 S = RunStatus
 LEASE_TTL = 60
@@ -65,6 +67,8 @@ SENSITIVE: dict[str, Any] = {
     "sensitive": True,
 }
 MERGEABLE = ["docs", "docs/x.md", "newdir", "newdir/f", "notes.txt"]
+
+OPERATOR = Principal(user_id="usr_" + "a" * 32, name="alpha", features=EVERY, must_change=False)
 
 
 def _bearer(runner: dict[str, str]) -> dict[str, str]:
@@ -341,7 +345,7 @@ NOTES = 4
 
 
 def _content(client: TestClient, run_id: str, index: int) -> WebSocketTestSession:
-    cast(FastAPI, client.app).dependency_overrides[require_operator_connection] = lambda: None
+    cast(FastAPI, client.app).dependency_overrides[require_operator_connection] = lambda: OPERATOR
     return client.websocket_connect(f"/api/v1/runs/{run_id}/merge/entries/{index}/content")
 
 

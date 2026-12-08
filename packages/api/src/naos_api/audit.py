@@ -90,7 +90,16 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "user_login_refused": frozenset({"reason"}),
     "user_password_changed": frozenset(),
     "user_created": frozenset({"user_id", "name"}),
-    "group_created": frozenset({"group_id", "name"}),
+    "user_renamed": frozenset({"user_id", "from", "to"}),
+    "user_deleted": frozenset({"user_id", "name"}),
+    "user_password_reset": frozenset({"user_id", "name"}),
+    "user_disabled": frozenset({"user_id", "name"}),
+    "user_enabled": frozenset({"user_id", "name"}),
+    "group_created": frozenset({"group_id", "name", "features"}),
+    "group_changed": frozenset({"group_id", "name", "features", "from"}),
+    "group_deleted": frozenset({"group_id", "name"}),
+    "group_member_added": frozenset({"group_id", "group", "user_id", "user"}),
+    "group_member_removed": frozenset({"group_id", "group", "user_id", "user"}),
     "runner_events_refused": frozenset({"count"}),
 }
 

@@ -1,10 +1,12 @@
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import AnyUrl, BaseModel, Field, UrlConstraints, field_validator
 from sqlmodel import Session
 
+from naos_api.auth import Requires
 from naos_api.errors import PolicyError
+from naos_api.features import Feature
 from naos_api.images import service as images
 from naos_api.images.agents import Agent, Console, Manifest
 from naos_api.models import MAX_INT, Image
@@ -77,7 +79,7 @@ class ImageRead(BaseModel):
 router = APIRouter()
 
 
-@router.post("/images", status_code=201)
+@router.post("/images", status_code=201, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))])
 def create_image(body: ImageCreate, session: SessionDep, response: Response) -> ImageRead:
     if body.manifest is not None and f"sha256:{body.manifest.sha256}" != body.digest:
         raise PolicyError(
@@ -122,6 +124,8 @@ def get_image(image_id: str, session: SessionDep) -> ImageRead:
     return _read(session, images.get_image(session, image_id))
 
 
-@router.delete("/images/{image_id}", status_code=204)
+@router.delete(
+    "/images/{image_id}", status_code=204, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))]
+)
 def delete_image(image_id: str, session: SessionDep) -> None:
     images.delete_image(session, image_id)

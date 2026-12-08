@@ -12,11 +12,16 @@ from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
 
 from naos_api import consoles, credentials, runners, users
-from naos_api.auth import require_operator_connection, require_runner_connection
+from naos_api.auth import (
+    RequiresConnection,
+    require_operator_connection,
+    require_runner_connection,
+)
 from naos_api.clock import clock_of
 from naos_api.console_hub import ConsoleHub, Outbox, OutboxFull
 from naos_api.db import Database
 from naos_api.errors import DomainError, LeaseError, NotFoundError
+from naos_api.features import Feature
 from naos_api.models import ConsoleSize
 from naos_api.routes.deps import ConsoleLimitDep
 from naos_api.runners import RunnerPrincipal
@@ -128,7 +133,9 @@ async def _until_disconnect(
         )
 
 
-@router.websocket("/runs/{run_id}/attach")
+@router.websocket(
+    "/runs/{run_id}/attach", dependencies=[Depends(RequiresConnection(Feature.RUNS_OPERATE))]
+)
 async def attach(websocket: WebSocket, run_id: str) -> None:
     db: Database = websocket.app.state.db
     hub: ConsoleHub = websocket.app.state.console_hub

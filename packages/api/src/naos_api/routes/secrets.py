@@ -1,10 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import Field, StrictInt
 
 from naos_api import secrets
+from naos_api.auth import Requires
 from naos_api.clock import NowDep
+from naos_api.features import Feature
 from naos_api.models import MAX_INT, Secret
 from naos_api.routes.deps import SessionDep
 from naos_api.secrets import (
@@ -46,7 +48,7 @@ def _view(session: SessionDep, secret: Secret, now: int) -> SecretView:
 router = APIRouter()
 
 
-@router.post("/secrets", status_code=201)
+@router.post("/secrets", status_code=201, dependencies=[Depends(Requires(Feature.SECRETS_WRITE))])
 def create_secret(body: SecretCreate, session: SessionDep, now: NowDep) -> SecretView:
     secret = secrets.create_secret(session, body.name, body.value, body.expires_at, body.mount)
     return _view(session, secret, now)
@@ -68,21 +70,23 @@ def get_secret(name: str, session: SessionDep, now: NowDep) -> SecretDetail:
     return secrets.detail_secret(session, name, now)
 
 
-@router.post("/secrets/{name}/rotate")
+@router.post("/secrets/{name}/rotate", dependencies=[Depends(Requires(Feature.SECRETS_WRITE))])
 def rotate_secret(name: str, body: SecretRotate, session: SessionDep, now: NowDep) -> SecretView:
     return _view(session, secrets.rotate_secret(session, name, body.value, now), now)
 
 
-@router.patch("/secrets/{name}")
+@router.patch("/secrets/{name}", dependencies=[Depends(Requires(Feature.SECRETS_WRITE))])
 def set_expiry(name: str, body: SecretExpiry, session: SessionDep, now: NowDep) -> SecretView:
     return _view(session, secrets.set_expiry(session, name, body.expires_at), now)
 
 
-@router.put("/secrets/{name}/mount")
+@router.put("/secrets/{name}/mount", dependencies=[Depends(Requires(Feature.SECRETS_WRITE))])
 def set_mount(name: str, body: SecretMount, session: SessionDep, now: NowDep) -> SecretView:
     return _view(session, secrets.set_mount(session, name, body.mount), now)
 
 
-@router.delete("/secrets/{name}", status_code=204)
+@router.delete(
+    "/secrets/{name}", status_code=204, dependencies=[Depends(Requires(Feature.SECRETS_WRITE))]
+)
 def delete_secret(name: str, session: SessionDep, now: NowDep) -> None:
     secrets.delete_secret(session, name, now)

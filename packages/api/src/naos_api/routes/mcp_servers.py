@@ -1,10 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from naos_api import mcp_servers, mcp_tools
+from naos_api.auth import Requires
 from naos_api.clock import NowDep
+from naos_api.features import Feature
 from naos_api.mcp_servers import ServerCreate, ServerPatch, ServerView
 from naos_api.models import MAX_INT, McpServer
 from naos_api.routes.deps import SessionDep
@@ -17,7 +19,9 @@ def _view(session: SessionDep, server: McpServer) -> ServerView:
 router = APIRouter()
 
 
-@router.post("/mcp-servers", status_code=201)
+@router.post(
+    "/mcp-servers", status_code=201, dependencies=[Depends(Requires(Feature.MCP_SERVERS_WRITE))]
+)
 def register_server(body: ServerCreate, session: SessionDep) -> ServerView:
     return _view(session, mcp_servers.register_server(session, body))
 
@@ -36,17 +40,21 @@ def get_server(name: str, session: SessionDep, now: NowDep) -> ServerView:
     return mcp_servers.get_server(session, name, now)
 
 
-@router.patch("/mcp-servers/{name}")
+@router.patch("/mcp-servers/{name}", dependencies=[Depends(Requires(Feature.MCP_SERVERS_WRITE))])
 def patch_server(name: str, body: ServerPatch, session: SessionDep, now: NowDep) -> ServerView:
     return _view(session, mcp_servers.patch_server(session, name, body, now))
 
 
-@router.post("/mcp-servers/{name}/disable")
+@router.post(
+    "/mcp-servers/{name}/disable", dependencies=[Depends(Requires(Feature.MCP_SERVERS_WRITE))]
+)
 def disable_server(name: str, session: SessionDep, now: NowDep) -> ServerView:
     return _view(session, mcp_servers.disable_server(session, name, now))
 
 
-@router.post("/mcp-servers/{name}/enable")
+@router.post(
+    "/mcp-servers/{name}/enable", dependencies=[Depends(Requires(Feature.MCP_SERVERS_WRITE))]
+)
 def enable_server(name: str, session: SessionDep, now: NowDep) -> ServerView:
     return _view(session, mcp_servers.enable_server(session, name, now))
 

@@ -16,14 +16,18 @@ from starlette.websockets import WebSocketDisconnect
 from naos_api import consoles, credentials
 from naos_api.auth import require_operator_connection
 from naos_api.console_hub import ConsoleHub, OutboxFull, Output
+from naos_api.features import EVERY
 from naos_api.models import AuditEvent, ConsoleChunk, UserPassword
 from naos_api.routes import console as console_routes
 from naos_api.settings import Settings
+from naos_api.users import Principal
 
 Register = Callable[..., dict[str, str]]
 CreateRun = Callable[[str], str]
 # what a tmux pane sends once a second while the guest says nothing
 REDRAW = b"\x1b[K\r\n" * 3 + b"\x1b[7m\x1b]0;naos\x07\x1b[m\x0f"
+
+OPERATOR = Principal(user_id="usr_" + "a" * 32, name="alpha", features=EVERY, must_change=False)
 
 
 def _bearer(runner: dict[str, str]) -> dict[str, str]:
@@ -46,7 +50,7 @@ def _leased(
 
 
 def _as_operator(client: TestClient) -> None:
-    cast(FastAPI, client.app).dependency_overrides[require_operator_connection] = lambda: None
+    cast(FastAPI, client.app).dependency_overrides[require_operator_connection] = lambda: OPERATOR
 
 
 def _ship(

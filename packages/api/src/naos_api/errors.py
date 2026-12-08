@@ -64,6 +64,36 @@ class PasswordUnchangedError(RefusalError):
     code = "password_unchanged"
 
 
+class FeatureRequiredError(RefusalError):
+    code = "feature_required"
+    status = 403
+
+
+class UserNameTakenError(RefusalError):
+    code = "user_name_taken"
+    status = 409
+
+
+class GroupNameTakenError(RefusalError):
+    code = "group_name_taken"
+    status = 409
+
+
+class LastAdminError(RefusalError):
+    code = "last_admin"
+    status = 409
+
+
+class OwnAccountError(RefusalError):
+    code = "own_account"
+    status = 409
+
+
+class BuiltinGroupError(RefusalError):
+    code = "builtin_group"
+    status = 409
+
+
 class PolicyNameError(DomainError):
     """The policy name is taken, or the document is already stored under another name."""
 

@@ -18,6 +18,7 @@ from naos_api.routes.runner import router as runner_router
 from naos_api.routes.runners import router as _runners_router
 from naos_api.routes.runs import router as _runs_router
 from naos_api.routes.secrets import router as _secrets_router
+from naos_api.routes.users import router as _users_router
 from naos_api.routes.wake import runner_router as runner_wake_router
 
 api_router = APIRouter()
@@ -29,6 +30,7 @@ api_router.include_router(_images_router)
 api_router.include_router(_secrets_router)
 api_router.include_router(_mcp_servers_router)
 api_router.include_router(_audit_router)
+api_router.include_router(_users_router)
 
 __all__ = [
     "api_router",

@@ -1,10 +1,12 @@
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from naos_api import profiles
+from naos_api.auth import Requires
 from naos_api.clock import NowDep
+from naos_api.features import Feature
 from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Profile
 from naos_api.routes.deps import IdempotencyKey, SessionDep
@@ -85,7 +87,7 @@ def list_profiles(
     return [ProfileRead.viewed(view) for view in profiles.view_profiles(session, page, now)]
 
 
-@router.post("/profiles", status_code=201)
+@router.post("/profiles", status_code=201, dependencies=[Depends(Requires(Feature.PROFILES_WRITE))])
 def create_profile(
     body: ProfileCreate, session: SessionDep, response: Response, now: NowDep
 ) -> ProfileRead:
@@ -100,19 +102,27 @@ def get_profile(profile_id: str, session: SessionDep, now: NowDep) -> ProfileRea
     return _read(session, profiles.get_profile(session, profile_id), now)
 
 
-@router.put("/profiles/{profile_id}")
+@router.put("/profiles/{profile_id}", dependencies=[Depends(Requires(Feature.PROFILES_WRITE))])
 def update_profile(
     profile_id: str, body: ProfileUpdate, session: SessionDep, now: NowDep
 ) -> ProfileRead:
     return _read(session, profiles.update_profile(session, profile_id, body.spec), now)
 
 
-@router.delete("/profiles/{profile_id}", status_code=204)
+@router.delete(
+    "/profiles/{profile_id}",
+    status_code=204,
+    dependencies=[Depends(Requires(Feature.PROFILES_WRITE))],
+)
 def delete_profile(profile_id: str, session: SessionDep) -> None:
     profiles.delete_profile(session, profile_id)
 
 
-@router.post("/profiles/{profile_id}/runs", status_code=201)
+@router.post(
+    "/profiles/{profile_id}/runs",
+    status_code=201,
+    dependencies=[Depends(Requires(Feature.RUNS_START))],
+)
 def run_from_profile(
     profile_id: str,
     body: ProfileRunCreate,

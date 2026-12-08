@@ -11,7 +11,8 @@ from starlette.types import Scope
 from naos_api import audit, credentials, runners, users
 from naos_api.clock import NowDep
 from naos_api.db import get_session, get_socket_session
-from naos_api.errors import PasswordChangeRequiredError
+from naos_api.errors import FeatureRequiredError, PasswordChangeRequiredError
+from naos_api.features import Feature
 from naos_api.runners import RunnerPrincipal, hash_token
 from naos_api.settings import get_settings
 from naos_api.users import Principal
@@ -94,6 +95,20 @@ async def require_principal(principal: Annotated[Principal, Depends(require_logi
     return principal
 
 
+class Requires:
+    """A route that changes something names the feature it needs; a test checks each one does."""
+
+    def __init__(self, feature: Feature) -> None:
+        self.feature = feature
+
+    async def __call__(
+        self, principal: Annotated[Principal, Depends(require_principal)]
+    ) -> Principal:
+        if self.feature not in principal.features:
+            raise FeatureRequiredError(f"{self.feature} is not granted to {principal.name}")
+        return principal
+
+
 async def require_operator_connection(
     websocket: WebSocket,
     session: Annotated[Session, Depends(get_socket_session)],
@@ -151,3 +166,15 @@ def require_runner(
             detail="runner credentials do not belong to this runner",
         )
     return principal
+
+
+class RequiresConnection:
+    def __init__(self, feature: Feature) -> None:
+        self.feature = feature
+
+    async def __call__(
+        self, principal: Annotated[Principal, Depends(require_operator_connection)]
+    ) -> Principal:
+        if self.feature not in principal.features:
+            raise WebSocketException(status.WS_1008_POLICY_VIOLATION, "operator is not authorized")
+        return principal
