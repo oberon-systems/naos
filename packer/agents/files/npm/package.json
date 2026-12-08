@@ -3,11 +3,11 @@
   "private": true,
   "description": "The agent CLIs install.sh puts in the image with npm ci; dependabot keeps it current.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.330",
+    "@anthropic-ai/claude-code": "2.1.332",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@google/gemini-cli": "0.70.0",
-    "@moonshot-ai/kimi-code": "2.7.2",
-    "@openai/codex": "0.171.0",
+    "@google/gemini-cli": "0.71.1",
+    "@moonshot-ai/kimi-code": "2.7.3",
+    "@openai/codex": "0.172.0",
     "opencode-ai": "1.19.6"
   },
   "overrides": {
