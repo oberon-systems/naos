@@ -1,0 +1,147 @@
+{
+  "id": "e172cefa-3915-809d-8009-1108b22d0a8a",
+  "name": "Text",
+  "type": "text",
+  "x": 1196,
+  "y": 3373,
+  "width": 47,
+  "height": 17,
+  "rotation": 0,
+  "selrect": {
+    "x": 1196,
+    "y": 3373,
+    "width": 47,
+    "height": 17,
+    "x1": 1196,
+    "y1": 3373,
+    "x2": 1243,
+    "y2": 3390
+  },
+  "points": [
+    {
+      "x": 1196,
+      "y": 3373
+    },
+    {
+      "x": 1243,
+      "y": 3373
+    },
+    {
+      "x": 1243,
+      "y": 3390
+    },
+    {
+      "x": 1196,
+      "y": 3390
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-1108b2331bb2",
+  "frameId": "e172cefa-3915-809d-8009-1108b2331bb2",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.2",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.2",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "14",
+                "fontWeight": "500",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "500",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#b42318",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "Log out"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "14",
+            "fontWeight": "500",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "500",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#b42318",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 1196,
+      "y": 3389.800001144409,
+      "width": 46.51250076293945,
+      "height": 16.80000114440918,
+      "x1": 0,
+      "y1": 0,
+      "x2": 46.51250076293945,
+      "y2": 16.80000114440918,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "14px",
+      "fontWeight": "500",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#b42318",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Log out"
+    }
+  ],
+  "pageId": "e172cefa-3915-809d-8009-110513d8b181"
+}

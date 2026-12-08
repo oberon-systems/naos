@@ -114,34 +114,34 @@
       }
     ]
   },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
   "constraintsV": "top",
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 2517,
       "y": 188.60000056028366,
-      "width": 13.21250057220459,
-      "height": 14.40000057220459,
-      "x1": 0,
-      "y1": -0.800000011920929,
-      "x2": 13.21250057220459,
-      "y2": 13.600000560283661,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "500",
+      "y1": -0.800000011920929,
+      "width": 13.21250057220459,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 2517,
+      "x1": 0,
+      "y2": 13.600000560283661,
       "fills": [
         {
           "fillColor": "#667085",
           "fillOpacity": 1
         }
       ],
+      "x2": 13.21250057220459,
       "direction": "ltr",
       "fontFamily": "\"JetBrains Mono\"",
+      "height": 14.40000057220459,
       "text": "12"
     }
-  ],
-  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b"
+  ]
 }

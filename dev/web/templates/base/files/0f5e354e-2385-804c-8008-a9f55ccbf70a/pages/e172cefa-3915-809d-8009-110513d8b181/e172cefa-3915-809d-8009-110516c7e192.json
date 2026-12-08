@@ -1,0 +1,116 @@
+{
+  "id": "e172cefa-3915-809d-8009-110516c7e192",
+  "name": "error 409",
+  "type": "frame",
+  "x": 2784,
+  "y": 822,
+  "width": 432,
+  "height": 54,
+  "rotation": 0,
+  "selrect": {
+    "x": 2784,
+    "y": 822,
+    "width": 432,
+    "height": 54,
+    "x1": 2784,
+    "y1": 822,
+    "x2": 3216,
+    "y2": 876
+  },
+  "points": [
+    {
+      "x": 2784,
+      "y": 822
+    },
+    {
+      "x": 3216,
+      "y": 822
+    },
+    {
+      "x": 3216,
+      "y": 876
+    },
+    {
+      "x": 2784,
+      "y": 876
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-110516c7e18e",
+  "frameId": "e172cefa-3915-809d-8009-110516c7e18e",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 10,
+    "p2": 12,
+    "p3": 10,
+    "p4": 12
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 8,
+  "showContent": false,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "e172cefa-3915-809d-8009-110513d8b181",
+  "layoutItemVSizing": "auto",
+  "r3": 8,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 8,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeColor": "#fecdca",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "shadow": [],
+  "r4": 8,
+  "layoutItemMargin": {
+    "m1": 0,
+    "m2": 0,
+    "m3": 0,
+    "m4": 0
+  },
+  "fills": [
+    {
+      "fillColor": "#fef3f2",
+      "fillOpacity": 1
+    }
+  ],
+  "layoutItemZIndex": 0,
+  "shapes": [
+    "e172cefa-3915-809d-8009-110516c7e193"
+  ]
+}

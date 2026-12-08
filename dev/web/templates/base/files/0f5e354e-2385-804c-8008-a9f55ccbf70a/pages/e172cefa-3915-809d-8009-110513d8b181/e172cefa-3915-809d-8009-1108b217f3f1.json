@@ -1,0 +1,147 @@
+{
+  "id": "e172cefa-3915-809d-8009-1108b217f3f1",
+  "name": "Text",
+  "type": "text",
+  "x": 1196,
+  "y": 3340,
+  "width": 112,
+  "height": 17,
+  "rotation": 0,
+  "selrect": {
+    "x": 1196,
+    "y": 3340,
+    "width": 112,
+    "height": 17,
+    "x1": 1196,
+    "y1": 3340,
+    "x2": 1308,
+    "y2": 3357
+  },
+  "points": [
+    {
+      "x": 1196,
+      "y": 3340
+    },
+    {
+      "x": 1308,
+      "y": 3340
+    },
+    {
+      "x": 1308,
+      "y": 3357
+    },
+    {
+      "x": 1196,
+      "y": 3357
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-1108b21db304",
+  "frameId": "e172cefa-3915-809d-8009-1108b21db304",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.2",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.2",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "14",
+                "fontWeight": "500",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "500",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#344054",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "Change password"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "14",
+            "fontWeight": "500",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "500",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#344054",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 1196,
+      "y": 3356.800001144409,
+      "width": 111.88750457763672,
+      "height": 16.80000114440918,
+      "x1": 0,
+      "y1": 0,
+      "x2": 111.88750457763672,
+      "y2": 16.80000114440918,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "14px",
+      "fontWeight": "500",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#344054",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Change password"
+    }
+  ],
+  "pageId": "e172cefa-3915-809d-8009-110513d8b181"
+}

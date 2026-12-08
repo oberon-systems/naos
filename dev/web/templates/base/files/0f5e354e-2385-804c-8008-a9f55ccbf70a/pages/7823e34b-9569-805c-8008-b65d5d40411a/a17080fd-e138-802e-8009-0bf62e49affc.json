@@ -122,53 +122,53 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "x": 3304,
       "y": 2245.600000202656,
-      "width": 578.9750366210938,
-      "height": 12.800000190734863,
-      "x1": 0,
-      "y1": 0.800000011920929,
-      "x2": 578.9750366210938,
-      "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 0.800000011920929,
+      "width": 578.9750366210938,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 3304,
+      "x1": 0,
+      "y2": 13.600000202655792,
       "fills": [
         {
           "fillColor": "#98a2b3",
           "fillOpacity": 1
         }
       ],
+      "x2": 578.9750366210938,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.800000190734863,
       "text": "Several lines are fine, e.g. JSON, up to 8 KiB. A final newline is kept for a mounted file and secrets__get, and dropped from a "
     },
     {
-      "x": 3304,
       "y": 2261,
-      "width": 329.51251220703125,
-      "height": 12.799999237060547,
-      "x1": 0,
-      "y1": 16.200000762939453,
-      "x2": 329.51251220703125,
-      "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
+      "y1": 16.200000762939453,
+      "width": 329.51251220703125,
       "textDecoration": "none",
       "letterSpacing": "normal",
+      "x": 3304,
+      "x1": 0,
+      "y2": 29,
       "fills": [
         {
           "fillColor": "#98a2b3",
           "fillOpacity": 1
         }
       ],
+      "x2": 329.51251220703125,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
+      "height": 12.799999237060547,
       "text": "header. Sent once; a form that failed comes back with this field empty."
     }
   ],
