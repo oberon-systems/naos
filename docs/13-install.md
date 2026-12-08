@@ -135,8 +135,8 @@ the other way round, is an ordinary upgrade. Run the installer again after a
 
 ## Upgrade
 
-To update, run the same install command again: the installer updates what is
-installed to the new release. It finds the layout and the settings of what is
+To update, run the same install command again, or pass `update`, which is the
+same as no command: the installer updates what is installed to the new release. It finds the layout and the settings of what is
 installed and asks nothing it already knows. The stack keeps `.env`, the tokens and the
 database, saves the old `compose.yaml` as `compose.yaml.prev`, pulls the new
 images, stops the api and the web UI, saves the database to `backups/` next to
@@ -152,9 +152,13 @@ runner takes them back. A unit from an older release does not have the setting
 until the installer writes it again, and a restart before that can end the VMs.
 
 ```bash
-curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh
-curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh -s -- update
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh -s -- update
 ```
+
+A checkout updates with `release/install-stack.sh update --from-source`. When
+`--release` names a release whose installer is older than `update`, the
+command is dropped before that installer runs, so it installs as without one.
 
 Secrets are encrypted with the key in `NAOS_SECRET_KEYS`, which the installer
 adds to `.env` once and never replaces. Keep a copy of it apart from the

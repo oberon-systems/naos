@@ -14,10 +14,10 @@ unit_name=naos-stack.service
 
 usage() {
     cat <<EOF
-usage: install-stack.sh [doctor|uninstall] [flags]
+usage: install-stack.sh [install|update|doctor|uninstall] [flags]
 
-Without a command it installs or upgrades the stack; uninstall removes all of it. Every value it lacks is
-asked on the terminal; --yes, or no terminal, takes the defaults.
+Without a command, or with install or update, it installs or upgrades the stack; uninstall removes
+all of it. Every value it lacks is asked on the terminal; --yes, or no terminal, takes the defaults.
 
   --release X.Y.Z             naos release to install (default: the latest)
   --from-source [DIR]         install the checkout in DIR instead of a release: api and web are built
@@ -69,6 +69,16 @@ delegate() {
     (cd "$dir" && grep ' install-stack.sh$' SHA256SUMS | sha256sum -c - >/dev/null) ||
         fail "install-stack.sh of $1 does not match its SHA256SUMS"
     shift
+    # A script older than the install and update commands installs without one, and refuses them.
+    previous=
+    for arg; do
+        shift
+        case "$previous" in
+        --release | --image | --layout | --bind | --api-port | --web-port | --mount-roots) set -- "$@" "$arg" ;;
+        *) case "$arg" in install | update) ;; *) set -- "$@" "$arg" ;; esac ;;
+        esac
+        previous="$arg"
+    done
     status=0
     NAOS_INSTALL_DELEGATED=1 sh "$dir/install-stack.sh" "$@" || status=$?
     rm -rf "$dir"
@@ -109,11 +119,12 @@ yes=''
 force=''
 while [ $# -gt 0 ]; do
     case "$1" in
+    install | update) command=install ;;
     doctor | uninstall) command="$1" ;;
     --release) need_value "$1" $# && shift ;;
     --from-source)
         case "${2:-}" in
-        '' | -* | doctor | uninstall) ;;
+        '' | -* | install | update | doctor | uninstall) ;;
         *) source_dir="$2" && shift ;;
         esac
         ;;
