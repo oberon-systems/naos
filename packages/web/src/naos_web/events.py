@@ -222,6 +222,16 @@ API: dict[str, Schema] = {
         {"expires_at": _count}, _data(lambda d: f"until {_until(d['expires_at'])}")
     ),
     "operator_logged_out": Schema({}, lambda row: "every credential ended"),
+    "user_logged_in": Schema(
+        {"expires_at": _count}, _data(lambda d: f"until {_until(d['expires_at'])}")
+    ),
+    "user_login_refused": Schema(
+        {"reason": _one_of("password", "disabled")},
+        _data(lambda d: "wrong password" if d["reason"] == "password" else "user disabled"),
+    ),
+    "user_password_changed": Schema({}, lambda row: "every other credential ended"),
+    "user_created": Schema({"user_id": _text, "name": _text}, _data(lambda d: str(d["name"]))),
+    "group_created": Schema({"group_id": _text, "name": _text}, _data(lambda d: str(d["name"]))),
     "profile_created": Schema(PROFILE, _data(lambda d: str(d["name"]))),
     "profile_updated": Schema(PROFILE, _data(lambda d: f"{d['name']} \u00b7 spec changed")),
     "profile_deleted": Schema(PROFILE, _data(lambda d: str(d["name"]))),
