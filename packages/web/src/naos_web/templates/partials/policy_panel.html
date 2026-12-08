@@ -12,17 +12,17 @@
             <span class="profile__tag">{{ policy.tag }}</span>
             <span class="table__secondary">{{ policy.kind }}</span>
             <div class="run__actions">
-                <a class="button button--outline"
-                   href="/policies/{{ policy.id }}/new"
-                   hx-get="/policies/{{ policy.id }}/new"
-                   hx-target="#overlay">New from this</a>
+                {% if can("policies.write") %}<a class="button button--outline"
+                                                 href="/policies/{{ policy.id }}/new"
+                                                 hx-get="/policies/{{ policy.id }}/new"
+                                                 hx-target="#overlay">New from this</a>{% endif %}
                 <button class="button button--outline"
                         type="button"
                         data-copy="{{ policy.id }}">Copy id</button>
-                <a class="button button--outline-danger"
-                   href="/policies/{{ policy.id }}/delete"
-                   hx-get="/policies/{{ policy.id }}/delete"
-                   hx-target="#overlay">Delete</a>
+                {% if can("policies.write") %}<a class="button button--outline-danger"
+                                                 href="/policies/{{ policy.id }}/delete"
+                                                 hx-get="/policies/{{ policy.id }}/delete"
+                                                 hx-target="#overlay">Delete</a>{% endif %}
                 {{ closer("/policies") }}
             </div>
         </div>

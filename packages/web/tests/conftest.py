@@ -1,20 +1,23 @@
 import copy
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from naos_web.app import create_app
 from naos_web.client import ApiClient
 from naos_web.clock import get_now
+from naos_web.sessions import COOKIE, Credential
 from naos_web.settings import get_settings
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from stub_api import MERGES, NOW, RUNNERS, RUNS, stub  # noqa: E402
+from stub_api import CHOSEN, LOGGED_OUT, MERGES, NOW, PEOPLE, RUNNERS, RUNS, stub  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -29,27 +32,45 @@ def test_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def fresh_runs() -> Iterator[None]:
     saved, runners, merges = copy.deepcopy(RUNS), copy.deepcopy(RUNNERS), copy.deepcopy(MERGES)
+    people = copy.deepcopy(PEOPLE)
     yield
+    PEOPLE.clear()
+    PEOPLE.update(people)
+    LOGGED_OUT.clear()
     RUNS[:] = saved
     RUNNERS[:] = runners
     MERGES.clear()
     MERGES.update(merges)
 
 
-@pytest.fixture
-def client() -> TestClient:
+def stubbed() -> FastAPI:
     app = create_app()
     app.state.api = ApiClient(
-        "http://api.example.com",
-        token="operator-token",  # noqa: S106  a stub api, not a credential
-        timeout=5.0,
-        transport=httpx.ASGITransport(app=stub),
+        "http://api.example.com", timeout=5.0, transport=httpx.ASGITransport(app=stub)
     )
     # The stub's rows are placed around one instant; the page reads the same one.
     app.dependency_overrides[get_now] = lambda: NOW
-    return TestClient(app)
+    return app
 
 
+def log_in(client: TestClient, name: str = "admin") -> None:
+    answer = client.post("/login", data={"name": name, "password": CHOSEN}, follow_redirects=False)
+    assert answer.status_code == 303, answer.text
+
+
+@pytest.fixture
+def client() -> TestClient:
+    signed_in = TestClient(stubbed())
+    log_in(signed_in)
+    return signed_in
+
+
+@pytest.fixture
+def anonymous() -> TestClient:
+    return TestClient(stubbed())
+
+
+# No api answers, so the session is put in place by hand rather than logged in for.
 @pytest.fixture
 def offline() -> TestClient:
     def refuse(request: httpx.Request) -> httpx.Response:
@@ -57,6 +78,12 @@ def offline() -> TestClient:
 
     app = create_app()
     app.state.api = ApiClient(
-        "http://api.example.com", token=None, timeout=5.0, transport=httpx.MockTransport(refuse)
+        "http://api.example.com", timeout=5.0, transport=httpx.MockTransport(refuse)
     )
-    return TestClient(app)
+    me = {"id": "usr_4e1f09", "name": "admin", "features": [], "must_change": False}
+    session = app.state.sessions.start(
+        me, Credential("k1.admin.0.4102444800." + "a" * 32, "b" * 64, 4102444800), int(time.time())
+    )
+    offline_client = TestClient(app)
+    offline_client.cookies.set(COOKIE, session.id)
+    return offline_client

@@ -327,21 +327,23 @@
         </div>
         {% if bar.action in ("merge", "again") %}
             {% set query = diff.selection.query() %}
-            <div class="changes__bar-actions">
-                <a class="button button--outline-danger"
-                   href="/runs/{{ run.id }}/merge/reject?{{ query }}"
-                   hx-get="/runs/{{ run.id }}/merge/reject?{{ query }}"
-                   hx-target="#overlay">Merge nothing</a>
-                {% set label = "Send decision again" if bar.action == "again" else "Merge " ~ bar.count ~ (" path" if bar.count == 1 else " paths") %}
-                {% if bar.ready %}
-                    <a class="button"
-                       href="/runs/{{ run.id }}/merge?{{ query }}"
-                       hx-get="/runs/{{ run.id }}/merge?{{ query }}"
-                       hx-target="#overlay">{{ label }}</a>
-                {% else %}
-                    <button class="button" type="button" disabled>{{ label }}</button>
-                {% endif %}
-            </div>
+            {% if can("runs.merge") %}
+                <div class="changes__bar-actions">
+                    <a class="button button--outline-danger"
+                       href="/runs/{{ run.id }}/merge/reject?{{ query }}"
+                       hx-get="/runs/{{ run.id }}/merge/reject?{{ query }}"
+                       hx-target="#overlay">Merge nothing</a>
+                    {% set label = "Send decision again" if bar.action == "again" else "Merge " ~ bar.count ~ (" path" if bar.count == 1 else " paths") %}
+                    {% if bar.ready %}
+                        <a class="button"
+                           href="/runs/{{ run.id }}/merge?{{ query }}"
+                           hx-get="/runs/{{ run.id }}/merge?{{ query }}"
+                           hx-target="#overlay">{{ label }}</a>
+                    {% else %}
+                        <button class="button" type="button" disabled>{{ label }}</button>
+                    {% endif %}
+                </div>
+            {% endif %}
         {% elif bar.action == "applying" %}
             <span class="changes__applying">{{ dot("blue", small=true) }} Applying on {{ run.runner }}</span>
         {% endif %}

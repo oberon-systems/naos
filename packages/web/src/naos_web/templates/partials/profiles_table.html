@@ -67,10 +67,12 @@
                     <div class="table__secondary">{{ profile.runs_note }}</div>
                 </td>
                 <td>
-                    <a class="action"
-                       href="/profiles/{{ profile.id }}/edit"
-                       hx-get="/profiles/{{ profile.id }}/edit"
-                       hx-target="#overlay">Edit</a>
+                    {% if can("profiles.write") %}
+                        <a class="action"
+                           href="/profiles/{{ profile.id }}/edit"
+                           hx-get="/profiles/{{ profile.id }}/edit"
+                           hx-target="#overlay">Edit</a>
+                    {% endif %}
                 </td>
             </tr>
         {% else %}

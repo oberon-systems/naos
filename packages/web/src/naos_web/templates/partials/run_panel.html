@@ -9,21 +9,23 @@
             {{ pill(run.status, run.tone) }}
             <span class="table__id">{{ run.id }}</span>
             <div class="run__actions">
-                {% if run.stoppable %}
-                    <a class="button button--secondary"
-                       href="/runs/{{ run.id }}/stop"
-                       hx-get="/runs/{{ run.id }}/stop"
-                       hx-target="#overlay">Stop run</a>
-                {% elif run.deletable %}
-                    <a class="button button--outline-danger"
-                       href="/runs/{{ run.id }}/delete"
-                       hx-get="/runs/{{ run.id }}/delete"
-                       hx-target="#overlay">Delete</a>
+                {% if can("runs.operate") %}
+                    {% if run.stoppable %}
+                        <a class="button button--secondary"
+                           href="/runs/{{ run.id }}/stop"
+                           hx-get="/runs/{{ run.id }}/stop"
+                           hx-target="#overlay">Stop run</a>
+                    {% elif run.deletable %}
+                        <a class="button button--outline-danger"
+                           href="/runs/{{ run.id }}/delete"
+                           hx-get="/runs/{{ run.id }}/delete"
+                           hx-target="#overlay">Delete</a>
+                    {% endif %}
                 {% endif %}
-                <a class="button button--secondary"
-                   href="/runs/{{ run.id }}/rerun"
-                   hx-get="/runs/{{ run.id }}/rerun"
-                   hx-target="#overlay">Rerun</a>
+                {% if can("runs.start") %}<a class="button button--secondary"
+                                             href="/runs/{{ run.id }}/rerun"
+                                             hx-get="/runs/{{ run.id }}/rerun"
+                                             hx-target="#overlay">Rerun</a>{% endif %}
                 {{ closer("/runs") }}
             </div>
         </div>

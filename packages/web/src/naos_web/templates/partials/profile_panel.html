@@ -10,12 +10,14 @@
             {{ pill(profile.pill, profile.pill_tone) }}
             <span class="table__id">{{ profile.id }}</span>
             <div class="run__actions">
-                {% for label, act, klass in (("Clone", "clone", "button--outline"), ("Edit", "edit", "button--outline"), ("Delete", "delete", "button--outline-danger")) %}
-                    <a class="button {{ klass }}"
-                       href="/profiles/{{ profile.id }}/{{ act }}"
-                       hx-get="/profiles/{{ profile.id }}/{{ act }}"
-                       hx-target="#overlay">{{ label }}</a>
-                {% endfor %}
+                {% if can("profiles.write") %}
+                    {% for label, act, klass in (("Clone", "clone", "button--outline"), ("Edit", "edit", "button--outline"), ("Delete", "delete", "button--outline-danger")) %}
+                        <a class="button {{ klass }}"
+                           href="/profiles/{{ profile.id }}/{{ act }}"
+                           hx-get="/profiles/{{ profile.id }}/{{ act }}"
+                           hx-target="#overlay">{{ label }}</a>
+                    {% endfor %}
+                {% endif %}
                 {{ closer("/profiles") }}
             </div>
         </div>

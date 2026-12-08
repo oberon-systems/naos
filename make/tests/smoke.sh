@@ -82,7 +82,7 @@ merge_state() {
 # the web's confirm, then posting the form it renders.
 decide() {
     merge_state | "$VENV/bin/python" -c '
-import html, json, re, sys
+import html, json, os, re, sys
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 web, run = sys.argv[2], sys.argv[3]
@@ -90,12 +90,13 @@ entries = json.load(sys.stdin)["entries"]
 paths = sorted({entry["path"] for entry in entries if entry["change"] != "rejected"})
 chosen = [(kind, path) for path, kind in json.loads(sys.argv[1]).items()]
 query = urlencode([("touched", "1")] + [("path", path) for path in paths] + chosen)
-page = urlopen(f"{web}/runs/{run}/merge?{query}").read().decode()
+cookie = {"Cookie": "naos_session=" + os.environ["NAOS_WEB_SESSION"]}
+page = urlopen(Request(f"{web}/runs/{run}/merge?{query}", headers=cookie)).read().decode()
 if "the audit keeps who decided" not in page:
     sys.exit("the merge confirm is missing")
 fields = re.findall(r"<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\">", page)
 body = urlencode([(name, html.unescape(value)) for name, value in fields]).encode()
-answer = urlopen(Request(f"{web}/runs/{run}/merge", data=body)).read().decode()
+answer = urlopen(Request(f"{web}/runs/{run}/merge", data=body, headers=cookie)).read().decode()
 if "role=\"alert\"" in answer:
     sys.exit("the web refused the merge decision")
 ' "$1" "$web" "$run"
@@ -153,7 +154,7 @@ fail() {
     exit 1
 }
 
-# An operator call is signed for its own method, target and body, so each one goes through
+# An admin call is signed for its own method, target and body, so each one goes through
 # naos-api sign; the body is written to a file first so the signature covers the exact bytes.
 acurl() {
     local args=() method="" url="" data=0 body line headers=()
@@ -186,7 +187,7 @@ acurl() {
     fi
     while IFS= read -r line; do headers+=(-H "$line"); done < <(
         "$VENV/bin/naos-api" sign "$method" "${url#"$api"}" --body "$body" \
-            --api "$api" --token-file "$TEMP_DIR/operator"
+            --api "$api" --user admin --password-file "$TEMP_DIR/operator"
     )
     [ "$data" = 0 ] || args+=(--data-binary @"$body")
     local status=0
@@ -737,7 +738,7 @@ import sys
 body = sys.stdin.read()
 wanted = {
     "conflicts": ["1 conflict · nothing was written", "CONFLICT · 1 OF 1", "Send decision again"],
-    "merged": ["Changes · merged", "REPORT", "WHERE THINGS WENT", "Decided by operator"],
+    "merged": ["Changes · merged", "REPORT", "WHERE THINGS WENT", "Decided by admin"],
 }[sys.argv[1]]
 missing = [text for text in wanted if text not in body]
 if missing:
@@ -780,6 +781,7 @@ print(next(at for at, entry in enumerate(entries) if entry["path"] == "notes.txt
         fail "the changes tab has no content pane for notes.txt"
     "$VENV/bin/python" - "$web" "$run" "$index" <<'CONTENT' || fail "the web did not read notes.txt"
 import json
+import os
 import sys
 
 import anyio
@@ -787,6 +789,8 @@ import httpx
 from httpx_ws import aconnect_ws
 
 SIDES = ("host", "agent")
+SESSION = {"naos_session": os.environ["NAOS_WEB_SESSION"]}
+
 
 
 async def read(ws: object, side: str) -> bytes:
@@ -805,7 +809,7 @@ async def main() -> None:
     # the runner dials its content socket on its own schedule
     for _ in range(20):
         try:
-            async with httpx.AsyncClient() as client, aconnect_ws(url, client) as ws:
+            async with httpx.AsyncClient(cookies=SESSION) as client, aconnect_ws(url, client) as ws:
                 read_sides = {side: await read(ws, side) for side in SIDES}
             break
         except LookupError as err:
@@ -1850,25 +1854,62 @@ STUB_IMAGE="$local_image" STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$ant
 stub=$!
 
 echo "starting api..."
-NAOS_OPERATOR_TOKEN_SHA256="$(printf '%s' "$operator" | sha256sum | cut -d' ' -f1)" \
 NAOS_MASTER_KEYS="{\"s1\": \"$master_key\"}" \
-NAOS_MASTER_KID=s1 \
-NAOS_SECRET_KEYS="{\"s1\": \"$secret_key\"}" \
-NAOS_SECRET_KID=s1 \
-NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256="$(sha256sum "$TEMP_DIR/enrollment" | cut -d' ' -f1)" \
-NAOS_DATABASE_URL="sqlite:///$TEMP_DIR/naos.db" \
-NAOS_DATABASE_AUTO_MIGRATE=true \
-NAOS_ALLOWED_MOUNT_ROOTS="[\"$TEMP_DIR/workspaces\"]" \
+    NAOS_MASTER_KID=s1 \
+    NAOS_SECRET_KEYS="{\"s1\": \"$secret_key\"}" \
+    NAOS_SECRET_KID=s1 \
+    NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256="$(sha256sum "$TEMP_DIR/enrollment" | cut -d' ' -f1)" \
+    NAOS_DATABASE_URL="sqlite:///$TEMP_DIR/naos.db" \
+    NAOS_DATABASE_AUTO_MIGRATE=true \
+    NAOS_ALLOWED_MOUNT_ROOTS="[\"$TEMP_DIR/workspaces\"]" \
     setsid "$MAKE" -C "$ROOT" run-api >"$TEMP_DIR/api.log" 2>&1 &
 server=$!
 wait_for 30 curl -fs -o /dev/null "$api/healthz"
 
+# The first start gives admin the password admin and opens nothing until it is changed.
+"$VENV/bin/python" - "$api" "$TEMP_DIR/operator" <<'PY' || fail "admin could not change the first password"
+import json
+import sys
+import time
+import urllib.request
+
+from naos_api import credentials
+
+api, chosen = sys.argv[1], open(sys.argv[2]).read()
+
+
+def post(path: str, body: dict, issued: credentials.Issued | None = None) -> dict:
+    data = json.dumps(body).encode()
+    headers = {"Content-Type": "application/json"}
+    if issued is not None:
+        headers |= credentials.headers(issued, "POST", path, data, int(time.time()))
+    request = urllib.request.Request(api + path, data=data, headers=headers)
+    return json.load(urllib.request.urlopen(request))
+
+
+first = post("/api/v1/auth/login", {"name": "admin", "password": "admin"})
+if not first["must_change"]:
+    sys.exit("the first admin password is not marked to change")
+issued = credentials.Issued(first["credential"], first["key"], first["expires_at"])
+post("/api/v1/auth/password", {"current": "admin", "new": chosen}, issued)
+PY
+
 echo "starting web..."
 NAOS_WEB_API_URL="$api" \
-    NAOS_WEB_OPERATOR_TOKEN_FILE="$TEMP_DIR/operator" \
     setsid "$MAKE" -C "$ROOT" run-web >"$TEMP_DIR/web.log" 2>&1 &
 ui=$!
 wait_for 30 curl -fs -o /dev/null "$web/healthz"
+
+# Every page asks for a session; curl and the python clients below carry its cookie.
+[ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/runs")" = "$web/login?next=/runs" ] ||
+    fail "the web served a page without a session"
+curl -fsS -o /dev/null -c "$TEMP_DIR/cookies" --data-urlencode name=admin \
+    --data-urlencode "password@$TEMP_DIR/operator" "$web/login"
+NAOS_WEB_SESSION="$(awk '$6 == "naos_session" { print $7 }' "$TEMP_DIR/cookies")"
+[ -n "$NAOS_WEB_SESSION" ] || fail "the web login set no session cookie"
+export NAOS_WEB_SESSION
+printf 'cookie = "%s"\n' "$TEMP_DIR/cookies" >"$TEMP_DIR/.curlrc"
+export CURL_HOME="$TEMP_DIR"
 
 # The guest's console output travels runner -> api -> web without a port on the runner.
 console_shipped() {
@@ -1882,7 +1923,7 @@ check_terminal() {
         fail "the terminal log misses the console output"
     local signed
     signed="$("$VENV/bin/naos-api" sign GET "/api/v1/runs/$run/attach" --api "$api" \
-        --token-file "$TEMP_DIR/operator")"
+        --user admin --password-file "$TEMP_DIR/operator")"
     NAOS_SIGNED="$signed" "$VENV/bin/python" - "$api" "$run" <<'PY' || fail "the api attach did not stream the console"
 import os
 import sys
@@ -1916,12 +1957,15 @@ if not rows or {row["actor"] for row in rows} != {"operator"}:
 check_terminal_input() {
     "$VENV/bin/python" - "$web" "$run" <<'INPUT' || fail "the browser could not type into the run"
 import json
+import os
 import re
 import sys
 
 import anyio
 import httpx
 from httpx_ws import aconnect_ws
+
+SESSION = {"naos_session": os.environ["NAOS_WEB_SESSION"]}
 
 # The guest prints what the typed line does not hold, so its own echo never counts.
 TYPED = b"echo NAOS-$((6*7))\r"
@@ -1942,7 +1986,7 @@ def said(frame: object) -> str:
 
 async def main() -> None:
     web, run = sys.argv[1], sys.argv[2]
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(cookies=SESSION) as client:
         async with aconnect_ws(f"{web}/runs/{run}/terminal/ws", client) as ws:
             # the socket takes the keyboard the way a browser does when it opens
             driving = False

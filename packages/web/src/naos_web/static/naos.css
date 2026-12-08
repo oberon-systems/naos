@@ -4161,3 +4161,117 @@ form {
   padding: 8px 12px 4px;
   border-top: 1px solid var(--border);
 }
+
+/* login and password pages */
+
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 100vh;
+}
+
+.gate__brand {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.panel--gate {
+  position: static;
+  width: min(440px, calc(100vw - 48px));
+  transform: none;
+  box-shadow: 0 12px 32px rgb(16 24 40 / 10%);
+}
+
+.panel--gate .field__input {
+  font-family: var(--font-sans);
+}
+
+/* user menu */
+
+.usermenu {
+  position: relative;
+}
+
+.usermenu__chip {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.usermenu__chip::-webkit-details-marker {
+  display: none;
+}
+
+.usermenu[open] .usermenu__chip {
+  background: var(--border);
+}
+
+.usermenu__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(16 24 40 / 12%);
+}
+
+.usermenu__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.usermenu__name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.usermenu__id {
+  font-family: var(--font-mono);
+  color: var(--soft);
+}
+
+.usermenu__note {
+  color: var(--faint);
+}
+
+.usermenu form {
+  margin: 0;
+}
+
+.usermenu__item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.usermenu__item:hover {
+  background: var(--grey-bg);
+}
+
+.usermenu__item--danger {
+  color: var(--red-text);
+}

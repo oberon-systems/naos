@@ -13,23 +13,25 @@
             {% if server.plain %}<span class="profile__tag profile__tag--danger">plain http</span>{% endif %}
             <span class="table__secondary">mcp server</span>
             <div class="run__actions">
-                {% if server.external %}
-                    <a class="button button--outline"
-                       href="/mcp/{{ server.name }}/edit"
-                       hx-get="/mcp/{{ server.name }}/edit"
-                       hx-target="#overlay">Edit</a>
-                    {% if server.disabled %}
-                        <form method="post"
-                              action="/mcp/{{ server.name }}/enable"
-                              hx-post="/mcp/{{ server.name }}/enable"
-                              hx-target="#overlay">
-                            <button class="button button--outline" type="submit">Enable</button>
-                        </form>
-                    {% else %}
-                        <a class="button button--outline-danger"
-                           href="/mcp/{{ server.name }}/disable"
-                           hx-get="/mcp/{{ server.name }}/disable"
-                           hx-target="#overlay">Disable</a>
+                {% if can("mcp_servers.write") %}
+                    {% if server.external %}
+                        <a class="button button--outline"
+                           href="/mcp/{{ server.name }}/edit"
+                           hx-get="/mcp/{{ server.name }}/edit"
+                           hx-target="#overlay">Edit</a>
+                        {% if server.disabled %}
+                            <form method="post"
+                                  action="/mcp/{{ server.name }}/enable"
+                                  hx-post="/mcp/{{ server.name }}/enable"
+                                  hx-target="#overlay">
+                                <button class="button button--outline" type="submit">Enable</button>
+                            </form>
+                        {% else %}
+                            <a class="button button--outline-danger"
+                               href="/mcp/{{ server.name }}/disable"
+                               hx-get="/mcp/{{ server.name }}/disable"
+                               hx-target="#overlay">Disable</a>
+                        {% endif %}
                     {% endif %}
                 {% endif %}
                 {{ closer("/mcp") }}

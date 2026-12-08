@@ -288,7 +288,7 @@ def test_a_merged_run_shows_every_outcome(client: TestClient) -> None:
     assert "REPORT Applied 4 Exported 0 Skipped 0 Backed up 2 Left out 0" in text
     assert "Runner alpha · archive/vm_3f0a/" in text
     assert 'href="/runners/rnr_8c1f42aa"' in body
-    assert _bar(body).startswith("Decided by operator 33m ago · 4 paths the runner reported")
+    assert _bar(body).startswith("Decided by alpha 33m ago · 4 paths the runner reported")
     assert "Changes · merged" in body
     assert 'id="merge-state"' not in body
     backed = _tab(client, MERGED, change="backed_up")

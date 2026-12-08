@@ -9,11 +9,13 @@
                    hx-get="/policies/{{ mcp.policy_id }}"
                    hx-target="#overlay">Open policy</a>
             {% endif %}
-            {% if mcp.changeable %}
-                <a class="button button--outline"
-                   href="/runs/{{ run.id }}/mcp"
-                   hx-get="/runs/{{ run.id }}/mcp"
-                   hx-target="#overlay">Change MCP policy</a>
+            {% if can("runs.operate") %}
+                {% if mcp.changeable %}
+                    <a class="button button--outline"
+                       href="/runs/{{ run.id }}/mcp"
+                       hx-get="/runs/{{ run.id }}/mcp"
+                       hx-target="#overlay">Change MCP policy</a>
+                {% endif %}
             {% endif %}
         </span>
     </div>

@@ -337,9 +337,87 @@ STATES = {
 stub = FastAPI()
 
 
-@stub.post("/api/v1/auth/credential")
-def credential() -> dict[str, Any]:
-    return {"credential": "k1.0.4102444800." + "a" * 32, "key": "b" * 64, "expires_at": 4102444800}
+EVERY = [
+    "images.write",
+    "mcp_servers.write",
+    "policies.write",
+    "profiles.write",
+    "runners.manage",
+    "runs.merge",
+    "runs.operate",
+    "runs.start",
+    "secrets.write",
+    "users.manage",
+]
+CHOSEN = "alpha-chosen-0001"
+# The credential carries the user's name, so the stub tells who signed a call without keys.
+PEOPLE: dict[str, Row] = {
+    "admin": {"id": "usr_4e1f09", "features": EVERY, "must_change": False},
+    "beta": {"id": "usr_2b9c7e", "features": [], "must_change": False},
+    "gamma": {"id": "usr_0f3a55", "features": ["runs.start"], "must_change": True},
+}
+LOGGED_OUT: list[str] = []
+
+
+def _issued(name: str) -> Row:
+    return {
+        "credential": f"k1.{name}.0.4102444800.{'a' * 32}",
+        "key": "b" * 64,
+        "expires_at": 4102444800,
+        "must_change": PEOPLE[name]["must_change"],
+    }
+
+
+def _signer(credential: str | None) -> str | None:
+    parts = (credential or "").split(".")
+    return parts[1] if len(parts) == 5 and parts[1] in PEOPLE else None
+
+
+def _refused_login(code: str, status: int) -> JSONResponse:
+    return JSONResponse({"error": code, "error_id": "e0a1b2c3"}, status_code=status)
+
+
+@stub.post("/api/v1/auth/login", response_model=None)
+def login(body: dict[str, str]) -> Row | JSONResponse:
+    if body.get("name") not in PEOPLE or body.get("password") != CHOSEN:
+        return _refused_login("login_refused", 401)
+    return _issued(body["name"])
+
+
+@stub.post("/api/v1/auth/credential", response_model=None)
+def credential(x_credential: Annotated[str | None, Header()] = None) -> Row | JSONResponse:
+    name = _signer(x_credential)
+    return _refused_login("unauthorized", 401) if name is None else _issued(name)
+
+
+@stub.get("/api/v1/auth/me", response_model=None)
+def me(x_credential: Annotated[str | None, Header()] = None) -> Row | JSONResponse:
+    name = _signer(x_credential)
+    if name is None:
+        return _refused_login("unauthorized", 401)
+    person = PEOPLE[name]
+    return {"id": person["id"], "name": name, **{k: person[k] for k in ("features", "must_change")}}
+
+
+@stub.post("/api/v1/auth/password", response_model=None)
+def password(
+    body: dict[str, str], x_credential: Annotated[str | None, Header()] = None
+) -> Row | JSONResponse:
+    name = _signer(x_credential)
+    if name is None:
+        return _refused_login("unauthorized", 401)
+    if body.get("current") != CHOSEN:
+        return _refused_login("password_wrong", 422)
+    if len(body.get("new", "")) < 12:
+        return _refused_login("password_too_short", 422)
+    PEOPLE[name]["must_change"] = False
+    return _issued(name)
+
+
+@stub.post("/api/v1/auth/logout")
+def logout(x_credential: Annotated[str | None, Header()] = None) -> Response:
+    LOGGED_OUT.append(_signer(x_credential) or "")
+    return Response(status_code=204)
 
 
 RUN_SEQS = [row["seq"] for row in RUNS]
@@ -1415,7 +1493,8 @@ RUN_EVENTS: list[Row] = [
         "run_created",
         {"workspace": "alpha", "profile": "build-small"},
         actor="operator",
-    ),
+    )
+    | {"user": "admin", "user_id": "usr_4e1f09"},
     _event(2, NOW - 138, "run_assigned", {"lease_id": "lease_5d2a91", "slot": 1, "slots": 2}),
     _event(
         3,
@@ -1566,7 +1645,8 @@ def reject_merge(run_id: str) -> Row | JSONResponse:
 MERGE_EVENTS: dict[str, list[Row]] = {
     "run_0d4492": [
         _runner(1, NOW - 2270, "vm_created", {}, vm_id="vm_3f0a"),
-        _event(2, NOW - 1980, "merge_decided", {"paths": 4, "resolutions": 0}, actor="operator"),
+        _event(2, NOW - 1980, "merge_decided", {"paths": 4, "resolutions": 0}, actor="operator")
+        | {"user": "alpha"},
     ],
 }
 

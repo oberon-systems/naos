@@ -36,7 +36,7 @@ def test_the_tab_reads_the_timeline_of_the_run(client: TestClient) -> None:
     assert f"{len(RUN_EVENTS)} entries" in body
     rows = _rows(body)
     assert [row[2] for row in rows[:3]] == ["run_created", "run_assigned", "run_transition"]
-    assert rows[0][1:] == ["api", "run_created", "operator", "alpha · profile build-small"]
+    assert rows[0][1:] == ["api", "run_created", "admin", "alpha · profile build-small"]
     assert rows[1][3:] == ["system", "lease_5d2a91 · slot 1 of 2"]
     assert rows[2][3:] == ["runner:alpha", "PENDING \u2192 STARTING"]
     assert rows[4][4] == "1 name · ttl 45m"

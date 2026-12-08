@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from urllib.parse import urlencode
 
-from naos_web import format
+from naos_web import events, format
 from naos_web.client import Row
 from naos_web.pages import Tone
 
@@ -596,7 +596,7 @@ def _bar(merge: Row, kind: State, rows: list[EntryRow], sel: Selection, ctx: Con
     if kind == "merged":
         decided = ctx.decided or {"actor": "operator", "at": None}
         when = "" if decided["at"] is None else f" {format.ago(decided['at'], ctx.now)}"
-        actor = decided["actor"]
+        actor = events.actor(decided)
         return Bar(
             " · ".join([f"Decided by {actor}{when}", picked] + ([summary] if summary else [])),
             f"the runner reported the merge {format.ago(merge['updated_at'], ctx.now)}; "

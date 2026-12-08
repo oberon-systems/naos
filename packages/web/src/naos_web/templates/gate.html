@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="naos-build" content="{{ build }}">
+        <title>{{ title }} · naos</title>
+        <link rel="stylesheet" href="{{ static('naos.css') }}">
+    </head>
+    <body class="gate">
+        <span class="gate__brand">naos</span>
+        <section class="panel panel--gate" aria-label="{{ title }}">
+            <header class="panel__header">
+                <div class="panel__title">
+                    <h1 class="panel__name">{{ title }}</h1>
+                </div>
+                <p class="panel__facts">{{ note }}</p>
+            </header>
+            {% block form %}{% endblock %}
+        </section>
+    </body>
+</html>

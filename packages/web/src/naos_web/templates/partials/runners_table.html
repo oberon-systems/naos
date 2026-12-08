@@ -59,11 +59,13 @@
                 <td class="runners-table__seen{{ " tone-amber" if runner.status == "stale" }}">{{ runner.seen }}</td>
                 <td class="runners-table__rotates">{{ runner.rotates }}</td>
                 <td class="runners-table__action">
-                    {% if runner.revocable %}
-                        <a class="button button--small button--outline-danger"
-                           href="/runners/{{ runner.id }}/revoke"
-                           hx-get="/runners/{{ runner.id }}/revoke"
-                           hx-target="#overlay">Revoke</a>
+                    {% if can("runners.manage") %}
+                        {% if runner.revocable %}
+                            <a class="button button--small button--outline-danger"
+                               href="/runners/{{ runner.id }}/revoke"
+                               hx-get="/runners/{{ runner.id }}/revoke"
+                               hx-target="#overlay">Revoke</a>
+                        {% endif %}
                     {% endif %}
                 </td>
             </tr>

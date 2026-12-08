@@ -283,3 +283,20 @@ def test_a_secret_event_is_in_one_scope(event: str, scope: str) -> None:
     scopes = [name for name, _ in events.SECRET_SCOPES if name != "all"]
 
     assert [s for s in scopes if events._in_secret_scope({"event": event}, s)] == [scope]
+
+
+@pytest.mark.parametrize(
+    ("row", "shown"),
+    [
+        ({"actor": "operator", "user": "alpha"}, "alpha"),
+        ({"actor": "operator", "user": None}, "operator"),
+        ({"actor": "operator", "user": "<b>alpha</b>"}, "operator"),
+        ({"actor": "system", "user": "alpha"}, "system"),
+        ({"actor": "runner", "runner_id": "rnr_8c1f42aa"}, "runner:alpha"),
+        ({"actor": "intruder"}, "unknown"),
+    ],
+)
+def test_an_operator_event_is_shown_under_the_user_who_made_it(
+    row: dict[str, Any], shown: str
+) -> None:
+    assert events.actor(row, {"rnr_8c1f42aa": "alpha"}) == shown

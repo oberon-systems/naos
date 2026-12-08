@@ -1,4 +1,5 @@
 import re
+import time
 
 DASH = "\u2014"
 MINUTE = 60
@@ -87,3 +88,7 @@ def spelled(text: str) -> str:
         return f"\\u{code:04x}" if code > 0xFF else f"\\x{code:02x}"
 
     return _HIDDEN.sub(escaped, text)
+
+
+def clock(then: int) -> str:
+    return time.strftime("%H:%M UTC", time.gmtime(then))

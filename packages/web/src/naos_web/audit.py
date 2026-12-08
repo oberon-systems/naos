@@ -204,7 +204,7 @@ def audit_row(row: Row, seqs: dict[str, int], names: dict[str, str], now: int) -
         age=format.ago(row["at"], now),
         event=logged.event,
         kind=kind,
-        actor=str(row["actor"]) if row["actor"] in events.ACTORS else "unknown",
+        actor=events.actor(row),
         source=logged.kind,
         run_id=row.get("run_id"),
         run=run,
@@ -335,7 +335,7 @@ def detail(
         when=[
             Fact("At", at),
             Fact("Seq", _number(row["seq"])),
-            Fact("Actor", str(row["actor"]) if row["actor"] in events.ACTORS else "unknown"),
+            Fact("Actor", events.actor(row)),
             Fact("Reached the API", _reached(row)),
         ],
         correlation=[

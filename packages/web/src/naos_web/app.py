@@ -13,9 +13,11 @@ from starlette.staticfiles import PathLike
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from naos_web import format
-from naos_web.client import ApiClient, read_token
+from naos_web.client import ApiClient
 from naos_web.guard import Guard
+from naos_web.login import router as login_router
 from naos_web.routes import router
+from naos_web.sessions import Gate, Sessions, can, who
 from naos_web.settings import get_settings
 
 HERE = Path(__file__).parent
@@ -114,22 +116,22 @@ def create_app() -> FastAPI:
     templates.env.globals["static"] = static_urls(HERE / "static")
     build = build_of(HERE / "static")
     templates.env.globals["build"] = build
+    templates.env.globals["can"] = can
+    templates.env.globals["who"] = who
     app.state.templates = templates
     app.state.api_endpoint = api_endpoint(settings.api_base_url)
     app.state.api_attach_url = api_attach_url(settings.api_base_url)
-    # The token is read once, held by the client and never put in a template context.
-    app.state.api = ApiClient(
-        settings.api_url,
-        read_token(settings.operator_token_file),
-        settings.api_timeout_seconds,
-    )
+    app.state.api = ApiClient(settings.api_url, settings.api_timeout_seconds)
+    app.state.sessions = Sessions()
     app.mount("/static", Static(directory=HERE / "static"), name="static")
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(login_router)
     app.include_router(router)
+    app.add_middleware(Gate)
     app.add_middleware(Built, build=build)
     app.add_middleware(Guard, hosts=settings.allowed_hosts)
     return app

@@ -140,11 +140,12 @@ def test_no_row_action_addresses_the_api_itself(client: TestClient) -> None:
     assert "/api/v1/" not in body
 
 
-def test_the_operator_token_never_reaches_the_page(client: TestClient) -> None:
+def test_the_credential_and_its_key_never_reach_the_page(client: TestClient) -> None:
     body = client.get("/runs").text
 
-    assert "operator-token" not in body
-    assert "Authorization" not in body
+    assert "k1.admin." not in body
+    assert "b" * 64 not in body
+    assert "X-Credential" not in body
     assert "Bearer" not in body
 
 

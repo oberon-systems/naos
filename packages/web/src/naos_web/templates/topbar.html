@@ -13,10 +13,29 @@
             <span class="chip chip--mono tone-grey">
                 <span>api</span><span>{{ api_endpoint }}</span>
             </span>
-            <a class="button"
-               href="/runs/new"
-               hx-get="/runs/new"
-               hx-target="#overlay">New Run</a>
+            {% if can("runs.start") %}
+                <a class="button"
+                   href="/runs/new"
+                   hx-get="/runs/new"
+                   hx-target="#overlay">New Run</a>
+            {% endif %}
+            {% set me = who() %}
+            {% if me %}
+                <details class="usermenu">
+                    <summary class="chip usermenu__chip">{{ me.name }} ▾</summary>
+                    <div class="usermenu__menu">
+                        <div class="usermenu__who">
+                            <span class="usermenu__name">{{ me.name }}</span>
+                            <span class="usermenu__id">{{ me.user_id }}</span>
+                            <span class="usermenu__note">session ends {{ fmt.clock(me.ends_at) }}</span>
+                        </div>
+                        <a class="usermenu__item" href="/password">Change password</a>
+                        <form method="post" action="/logout">
+                            <button class="usermenu__item usermenu__item--danger" type="submit">Log out</button>
+                        </form>
+                    </div>
+                </details>
+            {% endif %}
         </div>
     </div>
 </header>

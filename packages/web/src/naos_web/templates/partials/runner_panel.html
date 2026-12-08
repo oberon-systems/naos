@@ -10,17 +10,19 @@
             <h2 class="panel__name">{{ runner.name }}</h2>
             <span class="table__id">{{ runner.id }}</span>
             <div class="run__actions">
-                {% if runner.drainable %}
-                    <a class="button button--outline"
-                       href="/runners/{{ runner.id }}/drain"
-                       hx-get="/runners/{{ runner.id }}/drain"
-                       hx-target="#overlay">Drain</a>
-                {% endif %}
-                {% if runner.revocable %}
-                    <a class="button button--outline-danger"
-                       href="/runners/{{ runner.id }}/revoke"
-                       hx-get="/runners/{{ runner.id }}/revoke"
-                       hx-target="#overlay">Revoke</a>
+                {% if can("runners.manage") %}
+                    {% if runner.drainable %}
+                        <a class="button button--outline"
+                           href="/runners/{{ runner.id }}/drain"
+                           hx-get="/runners/{{ runner.id }}/drain"
+                           hx-target="#overlay">Drain</a>
+                    {% endif %}
+                    {% if runner.revocable %}
+                        <a class="button button--outline-danger"
+                           href="/runners/{{ runner.id }}/revoke"
+                           hx-get="/runners/{{ runner.id }}/revoke"
+                           hx-target="#overlay">Revoke</a>
+                    {% endif %}
                 {% endif %}
                 {{ closer("/runners") }}
             </div>

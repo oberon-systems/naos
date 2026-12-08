@@ -1,0 +1,46 @@
+{% extends "gate.html" %}
+{% block form %}
+    <form class="dialog" method="post" action="/login">
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="dialog__body">
+            <div class="dialog__fields">
+                <div class="field">
+                    <label class="field__label" for="login-name">Name</label>
+                    <span class="field__box">
+                        <input class="field__input"
+                               id="login-name"
+                               name="name"
+                               value="{{ name }}"
+                               maxlength="64"
+                               autocomplete="username"
+                               autocapitalize="off"
+                               spellcheck="false"
+                               required
+                               {% if not name %}autofocus{% endif %}>
+                    </span>
+                    <span class="field__hint">the first start creates admin with the password admin</span>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="login-password">Password</label>
+                    <span class="field__box">
+                        <input class="field__input"
+                               id="login-password"
+                               name="password"
+                               type="password"
+                               maxlength="1024"
+                               autocomplete="current-password"
+                               required
+                               {% if name %}autofocus{% endif %}>
+                    </span>
+                    <span class="field__hint">10 wrong passwords in 15 minutes lock the name for the rest of the window.</span>
+                </div>
+            </div>
+            {% if notice %}<p class="dialog__error" role="alert">{{ notice }}</p>{% endif %}
+        </div>
+        <footer class="dialog__footer dialog__footer--end">
+            <div class="dialog__actions">
+                <button class="button" type="submit">Sign in</button>
+            </div>
+        </footer>
+    </form>
+{% endblock %}

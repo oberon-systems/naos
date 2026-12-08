@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -453,8 +454,17 @@ def clock(at: int) -> str:
     return datetime.fromtimestamp(at, UTC).strftime("%H:%M:%S")
 
 
-def _actor(row: Row, runners: dict[str, str]) -> str:
-    if row["actor"] != "runner":
+PERSON = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
+# An operator event names the user it was made under; one from before logins had none.
+def actor(row: Row, runners: dict[str, str] | None = None) -> str:
+    if row["actor"] not in ACTORS:
+        return "unknown"
+    if row["actor"] == "operator":
+        user = row.get("user")
+        return user if isinstance(user, str) and PERSON.fullmatch(user) else "operator"
+    if row["actor"] != "runner" or runners is None:
         return str(row["actor"])
     runner_id = row["runner_id"]
     return f"runner:{runners.get(runner_id) or runner_id or 'unknown'}"
@@ -493,7 +503,7 @@ def log_row(row: Row, runners: dict[str, str]) -> LogRow:
             time=clock(row["at"]),
             kind=source if source in SCHEMAS else "unknown",
             event=row["event"] if schema is not None else "unknown event",
-            actor=_actor(row, runners) if row["actor"] in ACTORS else "unknown",
+            actor=actor(row, runners),
             detail=f"refused: {refusal}",
             error=True,
             refused=True,
@@ -502,7 +512,7 @@ def log_row(row: Row, runners: dict[str, str]) -> LogRow:
         time=clock(row["at"]),
         kind=source,
         event=row["event"],
-        actor=_actor(row, runners),
+        actor=actor(row, runners),
         detail=schema.detail(row),
         error=schema.error(row["data"]),
         refused=False,
@@ -577,7 +587,7 @@ def _audit_row(row: Row, logged: LogRow, seqs: dict[str, int], now: int) -> Runn
         event=logged.event,
         run_id=run_id if run_id in seqs else None,
         run=f"#{seqs[run_id]}" if run_id in seqs else (run_id or format.DASH),
-        actor=str(row["actor"]) if row["actor"] in ACTORS else "unknown",
+        actor=actor(row),
         detail=logged.detail,
         error=logged.error,
         refused=logged.refused,

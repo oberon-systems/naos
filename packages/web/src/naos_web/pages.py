@@ -18,6 +18,7 @@ class Action:
     label: str
     href: str
     overlay: bool = False
+    feature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("revoked", "Revoked", "red"),
             Tile("slots_busy", "Slots busy", "blue"),
         ),
-        action=Action("Enroll runner", "/runners/enroll"),
+        action=Action("Enroll runner", "/runners/enroll", feature="runners.manage"),
         chip=Chip("enrollment open", "green"),
     ),
     ListPage(
@@ -74,7 +75,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("unused", "Unused", "faint"),
             Tile("catalog_size", "Catalog size", "grey"),
         ),
-        action=Action("Register image", "/images/register", overlay=True),
+        action=Action("Register image", "/images/register", overlay=True, feature="images.write"),
         chip=Chip("rows are immutable", "grey"),
     ),
     ListPage(
@@ -87,7 +88,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("secrets", "Secrets", "amber"),
             Tile("runs_24h", "Runs 24h", "grey"),
         ),
-        action=Action("New profile", "/profiles/new", overlay=True),
+        action=Action("New profile", "/profiles/new", overlay=True, feature="profiles.write"),
         chip=Chip("a Run copies, never references", "grey"),
     ),
     ListPage(
@@ -101,7 +102,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("mcp", "MCP", "grey"),
             Tile("model", "Model", "violet"),
         ),
-        action=Action("New policy", "/policies/new", overlay=True),
+        action=Action("New policy", "/policies/new", overlay=True, feature="policies.write"),
         chip=Chip("immutable \u00b7 a new document is a new id", "blue"),
     ),
     ListPage(
@@ -114,7 +115,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("named", "Named by policies", "amber"),
             Tile("held", "Held by Runs", "grey"),
         ),
-        action=Action("Register server", "/mcp/_new", overlay=True),
+        action=Action("Register server", "/mcp/_new", overlay=True, feature="mcp_servers.write"),
         chip=Chip("credentials by name only", "blue"),
         heading="MCP servers",
     ),
@@ -128,7 +129,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("expiring", "Expiring", "amber"),
             Tile("held", "Held by Runs", "grey"),
         ),
-        action=Action("New secret", "/secrets/_new", overlay=True),
+        action=Action("New secret", "/secrets/_new", overlay=True, feature="secrets.write"),
         chip=Chip("values are never shown", "blue"),
     ),
     ListPage(

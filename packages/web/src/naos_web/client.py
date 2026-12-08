@@ -1,16 +1,18 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import httpx
 from httpx_ws import AsyncWebSocketSession, HTTPXWSException, WebSocketDisconnect, aconnect_ws
+
+from naos_web.sessions import Credential, Session, current
 
 Row = dict[str, Any]
 
@@ -39,7 +41,7 @@ class ApiError(Exception):
 SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
 
-# Ids come from the page's own path, so one carrying ?, # or / would point the operator token
+# Ids come from the page's own path, so one carrying ?, # or / would point the user's credential
 # at another api path; every segment is checked before a request is made.
 def checked(path: str) -> None:
     if not all(SEGMENT.fullmatch(part) for part in path.split("/")[1:]):
@@ -56,6 +58,16 @@ REFUSALS = {
         "Refused: a model policy with a subscription serves the claude agent only. Pick Claude "
         "Code, or a model policy without a subscription."
     ),
+    "login_refused": "The name or the password is wrong, or the account is disabled.",
+    "login_locked": (
+        "Too many wrong passwords for this name: it is locked for up to 15 minutes. Try again "
+        "later."
+    ),
+    "password_wrong": "The current password is wrong.",
+    "password_too_short": "The new password needs at least 12 characters.",
+    "password_unchanged": "The new password is the current one. Choose another.",
+    "password_change_required": "Change your password first.",
+    "feature_required": "Refused: your groups do not grant this change. Ask an admin.",
     "secret_granted_to_naos": (
         "Refused: the mcp policy grants the agent a secret naos uses as a key itself. Drop that "
         "grant from the mcp policy."
@@ -173,23 +185,6 @@ class ImageDetail:
     profiles: list[Row]
 
 
-def read_token(path: Path | None) -> str | None:
-    if path is None:
-        return None
-    token = path.read_text().strip()
-    return token or None
-
-
-RENEW_BEFORE = 300
-
-
-@dataclass(frozen=True)
-class Credential:
-    credential: str
-    key: str
-    expires_at: int
-
-
 def signed_headers(
     credential: Credential, method: str, target: str, body: bytes, now: int
 ) -> dict[str, str]:
@@ -206,47 +201,45 @@ def signed_headers(
     }
 
 
-class OperatorAuth(httpx.Auth):
-    """Signs every call with a short-lived credential the operator token logs in for.
+class SessionAuth(httpx.Auth):
+    """Signs every call as the user of the session the request runs in.
 
-    The token only ever travels to the login route; the credential and its key stay in memory."""
+    A 401 means the api no longer takes the credential, so the session ends."""
 
     requires_request_body = True
-
-    def __init__(self, token: str | None, login: Callable[[str], Awaitable[Credential]]) -> None:
-        self._token = token
-        self._login = login
-        self._credential: Credential | None = None
-
-    async def _current(self, renew: bool) -> Credential | None:
-        if self._token is None:
-            return None
-        held = self._credential
-        if renew or held is None or held.expires_at - int(time.time()) < RENEW_BEFORE:
-            self._credential = held = await self._login(self._token)
-        return held
 
     async def async_auth_flow(
         self, request: httpx.Request
     ) -> AsyncGenerator[httpx.Request, httpx.Response]:
-        for renew in (False, True):
-            credential = await self._current(renew)
-            if credential is not None:
-                target = request.url.raw_path.decode("ascii")
-                headers = signed_headers(
-                    credential, request.method, target, request.content, int(time.time())
+        session = current.get()
+        if session is not None:
+            target = request.url.raw_path.decode("ascii")
+            request.headers.update(
+                signed_headers(
+                    session.credential, request.method, target, request.content, int(time.time())
                 )
-                request.headers.update(headers)
-            response = yield request
-            if response.status_code != 401 or credential is None:
-                return
+            )
+        response = yield request
+        if response.status_code == 401 and session is not None:
+            session.ended = True
+
+
+@dataclass(frozen=True)
+class LoggedIn:
+    credential: Credential
+    must_change: bool
+
+
+def _issued(response: httpx.Response) -> LoggedIn:
+    body = response.json()
+    credential = Credential(body["credential"], body["key"], int(body["expires_at"]))
+    return LoggedIn(credential, bool(body["must_change"]))
 
 
 class ApiClient:
     def __init__(
         self,
         api_url: str,
-        token: str | None,
         timeout: float,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -255,21 +248,65 @@ class ApiClient:
             base_url=base_url, timeout=timeout, transport=transport
         )
         self._http = httpx.AsyncClient(
-            base_url=base_url,
-            auth=OperatorAuth(token, self._log_in),
-            timeout=timeout,
-            transport=transport,
+            base_url=base_url, auth=SessionAuth(), timeout=timeout, transport=transport
         )
 
-    async def _log_in(self, token: str) -> Credential:
+    async def _auth(
+        self, path: str, credential: Credential | None, body: Row | None = None
+    ) -> httpx.Response:
+        content = b"" if body is None else json.dumps(body).encode()
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        if credential is not None:
+            target = f"/api/v1{path}"
+            headers |= signed_headers(credential, "POST", target, content, int(time.time()))
         try:
-            response = await self._login_http.post(
-                "/auth/credential", headers={"Authorization": f"Bearer {token}"}
-            )
+            response = await self._login_http.post(path, content=content, headers=headers)
             response.raise_for_status()
-            return Credential(**response.json())
-        except (httpx.HTTPError, ValueError, TypeError) as err:
-            raise ApiError("the api refused the operator login", 401) from err
+        except httpx.HTTPStatusError as err:
+            status = err.response.status_code
+            raise ApiError(
+                refusal_of(err.response) or f"the api answered {status}", status
+            ) from err
+        except httpx.HTTPError as err:
+            raise ApiError("the api did not answer") from err
+        return response
+
+    async def login(self, name: str, password: str) -> LoggedIn:
+        return _issued(await self._auth("/auth/login", None, {"name": name, "password": password}))
+
+    async def change_password(self, session: Session, current: str, new: str) -> None:
+        body = {"current": current, "new": new}
+        issued = _issued(await self._auth("/auth/password", session.credential, body))
+        session.credential, session.must_change = issued.credential, issued.must_change
+
+    # A transport failure keeps the session: the page then says the api is unreachable.
+    async def renew(self, session: Session) -> None:
+        try:
+            issued = _issued(await self._auth("/auth/credential", session.credential))
+        except ApiError as err:
+            if err.status in (401, 403):
+                session.ended = True
+            return
+        session.credential, session.must_change = issued.credential, issued.must_change
+        try:
+            me = await self.me(issued.credential)
+        except ApiError:
+            return
+        session.name, session.features = str(me["name"]), frozenset(me["features"])
+
+    async def me(self, credential: Credential) -> Row:
+        target = "/api/v1/auth/me"
+        headers = signed_headers(credential, "GET", target, b"", int(time.time()))
+        try:
+            response = await self._login_http.get("/auth/me", headers=headers)
+            response.raise_for_status()
+        except httpx.HTTPError as err:
+            raise ApiError("the api did not answer who logged in") from err
+        row: Row = response.json()
+        return row
+
+    async def logout(self, session: Session) -> None:
+        await self._auth("/auth/logout", session.credential)
 
     async def aclose(self) -> None:
         await self._http.aclose()
