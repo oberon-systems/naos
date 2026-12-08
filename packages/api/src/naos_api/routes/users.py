@@ -30,6 +30,7 @@ class UserRead(BaseModel):
     created_at: int
     disabled_at: int | None
     must_change: bool
+    password_changed_at: int | None
     groups: list[MemberRead]
 
     @classmethod
@@ -41,6 +42,7 @@ class UserRead(BaseModel):
             created_at=view.created_at,
             disabled_at=view.disabled_at,
             must_change=view.must_change,
+            password_changed_at=view.password_changed_at,
             groups=groups,
         )
 

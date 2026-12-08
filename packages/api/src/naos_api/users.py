@@ -192,6 +192,7 @@ class UserView:
     created_at: int
     disabled_at: int | None
     must_change: bool
+    password_changed_at: int | None
     groups: list[Member]
 
 
@@ -252,8 +253,8 @@ def users_view(session: Session, user_id: str | None = None) -> list[UserView]:
         query = query.where(col(User.id) == user_id)
     found = session.exec(query).all()
     ids = [user.id for user in found]
-    changes = {
-        row.user_id: row.must_change
+    passwords = {
+        row.user_id: row
         for row in session.exec(select(UserPassword).where(col(UserPassword.user_id).in_(ids)))
     }
     rows = session.exec(
@@ -271,7 +272,8 @@ def users_view(session: Session, user_id: str | None = None) -> list[UserView]:
             name=user.name,
             created_at=user.created_at,
             disabled_at=user.disabled_at,
-            must_change=changes.get(user.id, False),
+            must_change=user.id in passwords and passwords[user.id].must_change,
+            password_changed_at=passwords[user.id].changed_at if user.id in passwords else None,
             groups=groups.get(user.id, []),
         )
         for user in found

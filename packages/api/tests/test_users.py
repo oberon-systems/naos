@@ -87,6 +87,7 @@ def test_a_new_user_must_change_the_password_given(admin_client: TestClient) -> 
 
     assert created["name"] == "beta"
     assert created["must_change"] is True
+    assert created["password_changed_at"] == created["created_at"]
     assert created["groups"] == []
     assert [row["name"] for row in admin_client.get("/api/v1/users").json()] == ["admin", "beta"]
 
