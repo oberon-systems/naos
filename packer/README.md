@@ -50,7 +50,7 @@ make -C packer build
 
 The artifacts land in `build/<image>/naos-<image>-<version>.qcow2`, next to a `manifest.json`, where `<version>` is `commitizen.version` in `packer/.cz.yaml`. Both `build/` and `.packer/` are gitignored.
 
-The agents build also writes `build/agents/naos-agents-<version>.json`: the `sha256` of the qcow2 and the agents of `packer/agents/agents.json`, each with the apis it speaks. The build fails when one of them is not installed in the image.
+The agents build also writes `build/agents/naos-agents-<version>.json`: the `sha256` of the qcow2, `"console": "hvc0"` and the agents of `packer/agents/agents.json`, each with the apis it speaks. The build fails when one of them is not installed in the image.
 
 Boot a throwaway copy the way the runner does: no network, the console on this terminal, the probes in `build/agents-boot.log`. Quit QEMU with `Ctrl-a x`; the disk is attached with `snapshot=on`, so the artifact never changes.
 
@@ -96,7 +96,7 @@ curl -X POST https://api.example.com/api/v1/images \
   -d '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2"}'
 ```
 
-To state which agents the image carries, add the release's `naos-agents-<version>.json` as `manifest`; the API then refuses a Run of an agent the image lacks ([03 - API Design](../docs/03-api-design.md#agents-of-an-image)):
+To state which agents the image carries and its console, add the release's `naos-agents-<version>.json` as `manifest`. The API then refuses a Run of an agent the image lacks, and the runner wires `console.sock` to `hvc0`; without the manifest it wires `ttyS0`, where this image logs nobody in ([03 - API Design](../docs/03-api-design.md#agents-of-an-image)):
 
 ```bash
 curl -fsSL -o manifest.json https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.json
@@ -119,7 +119,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Alpine | 3.24.1, `alpine-virt` x86_64, ISO checksum pinned |
 | Disk | 1G, no swap |
 | Accounts | `root` with the build password; `naos` with home `/home/naos`, no password, not in `wheel` |
-| ttyS0 | `agetty` logs `naos` in automatically; the runner exposes it as the console |
+| hvc0 | `agetty` logs `naos` in automatically on the virtio console; the runner exposes it as the console |
 | ttyS1 | kernel messages and probes; the runner writes it to `boot.log` |
 | Services | `naos-probe`, `acpid`, `sshd` for the build only |
 
@@ -145,7 +145,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
 | Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Gemini CLI, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
-| Console | a login on `ttyS0` attaches to the `agent` session |
+| Console | a login on `hvc0` attaches to the `agent` session |
 | Sealed | sshd removed from the runlevels, host keys deleted, `root` and `naos` locked, only `lo` configured |
 
 Every agent gets default instructions that describe the environment: no direct network, outside access only through MCP gates, changes reaching the host only through review and merge, and no credentials in the VM. They are guidance for the agent, not a security boundary.

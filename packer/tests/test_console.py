@@ -9,7 +9,7 @@ TMUX = (PACKER / "agents" / "files" / "tmux.conf").read_text().splitlines()
 
 
 def test_the_console_logs_in_as_xterm() -> None:
-    assert "--noclear 115200 ttyS0 xterm-256color'" in BASE
+    assert "--noclear 115200 hvc0 xterm-256color'" in BASE
 
 
 def test_tmux_passes_the_colours_on_to_the_agents() -> None:

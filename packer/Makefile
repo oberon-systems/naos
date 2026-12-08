@@ -44,7 +44,9 @@ run:
 	qemu-system-x86_64 -enable-kvm -cpu host -m 2048 -smp 2 \
 		-drive file=$(BUILD)/agents/naos-agents-$$(sed -n 's/^  version: //p' .cz.yaml).qcow2,if=virtio,snapshot=on \
 		-fw_cfg name=opt/naos/session,string='{"agent":"$(AGENT)"}' \
-		-nic none -nographic -serial mon:stdio -serial file:$(BUILD)/agents-boot.log
+		-nic none -display none -serial null -serial file:$(BUILD)/agents-boot.log \
+		-device virtio-serial-pci -chardev stdio,id=console,mux=on,signal=off \
+		-device virtconsole,chardev=console -mon chardev=console
 
 clean:
 	rm -rf $(BUILD)

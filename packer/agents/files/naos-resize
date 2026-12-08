@@ -2,8 +2,8 @@
 # shellcheck shell=sh
 # shellcheck disable=SC2034  # openrc reads $description itself
 #
-# The serial console negotiates no size, so the runner sends the viewer's grid
-# over the naos.ctl port and this applies it to ttyS0. tmux follows the winsize.
+# The virtio console negotiates no size, so the runner sends the viewer's grid
+# over the naos.ctl port and this applies it to hvc0. tmux follows the winsize.
 
 description="Follow the size the console viewer asks for"
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Reads one {"cols":N,"rows":M} per line from the control port and resizes
-# ttyS0, which is the tty tmux sizes its session to. The port gives EOF while
+# hvc0, which is the tty tmux sizes its session to. The port gives EOF while
 # the runner holds no connection, so the read is reopened rather than trusted.
 
 port=""
@@ -21,7 +21,7 @@ while true; do
         if [ -z "$cols" ] || [ -z "$rows" ]; then
             continue
         fi
-        stty -F /dev/ttyS0 rows "$rows" cols "$cols" 2>/dev/null || true
+        stty -F /dev/hvc0 rows "$rows" cols "$cols" 2>/dev/null || true
     done <"$port"
     sleep 1
 done

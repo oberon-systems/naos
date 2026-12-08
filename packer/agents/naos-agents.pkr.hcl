@@ -143,7 +143,7 @@ build {
   # Registering the image with this file tells the api which agents it carries.
   post-processor "shell-local" {
     inline = [
-      "cd ${local.output_directory} && printf '{\"sha256\": \"%s\", \"agents\": %s}\\n' \"$(sha256sum naos-agents-${local.version}.qcow2 | cut -d' ' -f1)\" '${jsonencode(local.agents)}' > naos-agents-${local.version}.json",
+      "cd ${local.output_directory} && printf '{\"sha256\": \"%s\", \"console\": \"hvc0\", \"agents\": %s}\\n' \"$(sha256sum naos-agents-${local.version}.qcow2 | cut -d' ' -f1)\" '${jsonencode(local.agents)}' > naos-agents-${local.version}.json",
     ]
   }
 }
