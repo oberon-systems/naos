@@ -103,7 +103,12 @@ The other flags are `--name`, `--capacity`, `--zone`, `--labels`,
 `--systemd`/`--no-systemd`, `--linger`/`--no-linger`, `--release` and `--yes`;
 `--help` lists them. Give `--web-url` when the web UI runs where a Run's MCP
 server could reach it, on this host above all
-([08](08-mcp-gate.md#local-servers)). The settings land in `runner.env`, which the unit hands
+([08](08-mcp-gate.md#local-servers)). A first install on a terminal asks for
+`--allowed-unsecured-connections` when it is not given: the `IP:PORT` of
+plain http MCP servers off loopback, `none` by default. Without a terminal, or
+with `--yes`, it asks nothing and the list stays empty. The installer stops on
+a name or a malformed address in the list, `localhost` included, before it
+installs anything. The settings land in `runner.env`, which the unit hands
 to the runner through `NAOS_AGENT_ENV_FILE`.
 
 ## Install from a checkout

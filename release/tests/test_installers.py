@@ -87,3 +87,73 @@ def test_another_release_gets_no_install_or_update_command(
 
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "args").read_text().splitlines() == ["--release", "0.0.1", *handed]
+
+
+CHECK = r"""
+eval "$(sed -n '/^fail() {/,/^}/p; /^say() {/,/^}/p; /^interactive() {/,/^}/p;
+    /^check_unsecured() {/,/^}/p; /^ask_unsecured() {/,/^}/p' "$1")"
+unsecured="$2"; env_file="$3"; yes="$4"
+ask_unsecured
+check_unsecured "$unsecured"
+printf '[%s]' "$unsecured"
+"""
+
+
+def _unsecured(tmp_path: Path, given: str, yes: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        [
+            "/bin/sh",
+            "-euc",
+            CHECK,
+            "check",
+            str(RELEASE / "install-runner.sh"),
+            given,
+            str(tmp_path / "runner.env"),
+            yes,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "given", ["192.0.2.10:8765", "192.0.2.10:8765,198.51.100.7:80", "[2001:db8::1]:443"]
+)
+def test_an_address_list_passes_as_given(tmp_path: Path, given: str) -> None:
+    done = _unsecured(tmp_path, given)
+
+    assert (done.returncode, done.stdout) == (0, f"[{given}]"), done.stderr
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "localhost:8765",
+        "mcp.example.com:80",
+        "192.0.2.10",
+        "192.0.2.10:0",
+        "192.0.2.10:65536",
+        "192.0.2.300:80",
+        "192.0.2:80",
+        "192.0.2.10:80,,",
+        "[mcp.example.com]:80",
+        "*:80",
+    ],
+)
+def test_a_name_or_a_malformed_address_stops_the_install(tmp_path: Path, given: str) -> None:
+    done = _unsecured(tmp_path, given)
+
+    assert done.returncode != 0
+    assert "refuses names such as localhost" in done.stderr
+
+
+@pytest.mark.parametrize("yes", ["", "1"])
+def test_without_a_terminal_nothing_is_asked_and_the_list_stays_empty(
+    tmp_path: Path, yes: str
+) -> None:
+    done = _unsecured(tmp_path, "", yes)
+
+    assert (done.returncode, done.stdout, done.stderr) == (0, "[]", "")

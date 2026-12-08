@@ -173,6 +173,52 @@ ask() {
     fi
 }
 
+# Loopback needs no entry; the runner refuses the rest of what it cannot reach safely.
+check_unsecured() {
+    set -f
+    old_ifs="$IFS"
+    IFS=,
+    for entry in $1; do
+        case "$entry" in
+        \[*\]:*) host="${entry%]:*}" && host="${host#[}" && port="${entry##*]:}" && family=6 ;;
+        *:*) host="${entry%:*}" && port="${entry##*:}" && family=4 ;;
+        *) host='' && port='' && family='' ;;
+        esac
+        valid=yes
+        case "$port" in '' | *[!0-9]* | 0*) valid=no ;; *) [ "$port" -le 65535 ] || valid=no ;; esac
+        case "$family" in
+        4)
+            IFS=.
+            # shellcheck disable=SC2086  # the split into octets is the point
+            set -- $host
+            IFS=,
+            [ $# -eq 4 ] || valid=no
+            for octet; do
+                case "$octet" in '' | *[!0-9]*) valid=no ;; *) [ "$octet" -le 255 ] || valid=no ;; esac
+            done
+            ;;
+        6) case "$host" in '' | *[!0-9a-fA-F:.]* | *:*:*:*:*:*:*:*:*:*) valid=no ;; *:*) ;; *) valid=no ;; esac ;;
+        *) valid=no ;;
+        esac
+        [ "$valid" = yes ] || {
+            IFS="$old_ifs"
+            set +f
+            fail "$entry is not an address: --allowed-unsecured-connections takes IP:PORT or [IPv6]:PORT, comma separated, and refuses names such as localhost"
+        }
+    done
+    IFS="$old_ifs"
+    set +f
+}
+
+# Only a first install on a terminal asks; without one the list stays empty, as the flag left it.
+ask_unsecured() {
+    [ -z "$unsecured" ] && [ ! -f "$env_file" ] && interactive || return 0
+    say "a Run reaches plain http MCP servers on loopback always; list the IP:PORT of any other, names such as localhost are refused"
+    printf '%s [none]: ' "plain http MCP servers off this host, IP:PORT,..." >/dev/tty
+    read -r answer </dev/tty || answer=
+    case "$answer" in none | '') ;; *) unsecured="$answer" ;; esac
+}
+
 ask_yes() {
     eval "current=\${$1}"
     [ -z "$current" ] || return 0
@@ -574,6 +620,9 @@ ask name "runner name" "$(uname -n)" --name
 if [ ! -f "$env_file" ]; then
     ask capacity "Runs at once" 1 --capacity
 fi
+ask_unsecured
+unsecured="$(printf '%s' "$unsecured" | tr -d ' ')"
+[ -z "$unsecured" ] || check_unsecured "$unsecured"
 if command -v systemctl >/dev/null; then
     ask_yes systemd "install the systemd unit?"
 else

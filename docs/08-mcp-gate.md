@@ -297,7 +297,9 @@ name, `localhost` included.
 - The runner decides on every call, from its own settings
   ([04](04-runner-design.md#configuration)): loopback (`127.0.0.0/8`, `::1`)
   always, another address only when `NAOS_AGENT_ALLOWED_UNSECURED_CONNECTIONS`
-  lists exactly that `IP:port`. The API cannot widen it.
+  lists exactly that `IP:port`. The API cannot widen it. `install-runner.sh`
+  asks for the list on a first install at a terminal
+  ([13](13-install.md#install-a-runner)).
 - The API and the web UI of naos are refused whatever the list says: their
   `host:port` from `NAOS_AGENT_API_URL` and `NAOS_AGENT_WEB_URL`, and their
   ports on any loopback address. A naos service reached at another address of
