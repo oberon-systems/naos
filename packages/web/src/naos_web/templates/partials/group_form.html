@@ -1,0 +1,95 @@
+{% from "components.html" import closer, scrim with context %}
+{% if form.id %}
+    {% set action = "/groups/" ~ form.id %}
+    {% set title = form.name if form.builtin else "Edit " ~ form.name %}
+{% else %}
+    {% set action, title = '/groups/_new', 'New group' %}
+{% endif %}
+{{ scrim("/groups") }}
+<section class="panel panel--dialog panel--register"
+         role="dialog"
+         aria-label="{{ title }}">
+    <header class="panel__header">
+        <div class="panel__title">
+            <h2 class="panel__name">{{ title }}</h2>
+            {{ closer("/groups") }}
+        </div>
+        <p class="panel__facts">
+            {% if form.builtin %}
+                admins holds every feature, new ones too, and cannot be renamed or deleted; only its members change.
+            {% elif form.id %}
+                {{ form.subject }}
+            {% else %}
+                Members are added once the group exists. Reading needs no feature.
+            {% endif %}
+        </p>
+    </header>
+    <form class="dialog"
+          method="post"
+          action="{{ action }}"
+          hx-post="{{ action }}"
+          hx-target="#overlay"
+          autocomplete="off">
+        <div class="dialog__body">
+            <div class="dialog__fields">
+                <div class="field">
+                    <label class="field__label" for="group-name">Name</label>
+                    <span class="field__box{{ " secret__fixed" if form.builtin }}">
+                        <input class="field__input"
+                               id="group-name"
+                               name="name"
+                               value="{{ form.name }}"
+                               maxlength="64"
+                               pattern="[a-z0-9][a-z0-9._\-]{0,63}"
+                               autocapitalize="off"
+                               spellcheck="false"
+                               required
+                               {% if form.builtin %}readonly{% endif %}>
+                    </span>
+                    <span class="field__hint">{{ name_hint }}{% if form.id %}; renaming keeps the id and the members{% endif %}</span>
+                </div>
+                <fieldset class="field features">
+                    <legend class="field__label">Features</legend>
+                    <div class="features__grid">
+                        {% for box in form.features %}
+                            <label class="features__item">
+                                <input type="checkbox"
+                                       name="feature"
+                                       value="{{ box.key }}"
+                                       {% if box.checked or form.builtin %}checked{% endif %}
+                                       {% if form.builtin %}disabled{% endif %}>
+                                <span class="features__text">
+                                    <span class="features__key">{{ box.key }}</span>
+                                    <span class="features__note">{{ box.note }}</span>
+                                </span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    <span class="field__hint">Reading needs no feature. A user holds every feature of every group they are in.</span>
+                </fieldset>
+                {% if form.id %}
+                    {% include "partials/group_members.html" %}
+                {% endif %}
+            </div>
+            {% if notice %}<p class="dialog__error" role="alert">{{ notice }}</p>{% endif %}
+        </div>
+        <footer class="dialog__footer">
+            <div class="dialog__actions">
+                {% if form.id and not form.builtin %}
+                    <a class="button button--outline-danger"
+                       href="/groups/{{ form.id }}/delete"
+                       hx-get="/groups/{{ form.id }}/delete"
+                       hx-target="#overlay">Delete group</a>
+                {% endif %}
+            </div>
+            <div class="dialog__actions">
+                {% if form.builtin %}
+                    {{ closer("/groups", label="Close", klass="button") }}
+                {% else %}
+                    {{ closer("/groups", label="Cancel", klass="button button--outline") }}
+                    <button class="button" type="submit">{{ "Save" if form.id else "Create" }}</button>
+                {% endif %}
+            </div>
+        </footer>
+    </form>
+</section>

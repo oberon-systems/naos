@@ -1,0 +1,83 @@
+{% from "components.html" import closer, scrim with context %}
+{% if mode == "new" %}
+    {% set title, action, submit = 'New user', '/users/_new', 'Create' %}
+    {% set note = "The password given is temporary: the user changes it at the first login. Groups are given on the Groups page." %}
+{% elif mode == "rename" %}
+    {% set title, action, submit = "Rename " ~ user.name, "/users/" ~ user.id ~ "/rename", "Rename" %}
+    {% set note = "The id stays, and so do the groups and the sessions. The audit keeps the name each event was made under." %}
+{% else %}
+    {% set title, action, submit = "Reset the password of " ~ user.name, "/users/" ~ user.id ~ "/password", "Reset password" %}
+    {% set note = "Every session of " ~ user.name ~ " ends now. The new password is temporary: " ~ user.name ~ " changes it at the next login." %}
+{% endif %}
+{{ scrim("/users") }}
+<section class="panel panel--dialog panel--register"
+         role="dialog"
+         aria-label="{{ title }}">
+    <header class="panel__header">
+        <div class="panel__title">
+            <h2 class="panel__name">{{ title }}</h2>
+            {{ closer("/users") }}
+        </div>
+        <p class="panel__facts">{{ note }}</p>
+    </header>
+    <form class="dialog"
+          method="post"
+          action="{{ action }}"
+          hx-post="{{ action }}"
+          hx-target="#overlay"
+          autocomplete="off">
+        <div class="dialog__body">
+            <div class="dialog__fields">
+                {% if mode == "reset" %}
+                    <div class="field">
+                        <span class="field__label">User</span>
+                        <span class="field__box secret__fixed">{{ user.name }}</span>
+                        <span class="field__hint">{{ subject }}</span>
+                    </div>
+                {% else %}
+                    <div class="field">
+                        <label class="field__label" for="user-name">Name</label>
+                        <span class="field__box">
+                            <input class="field__input"
+                                   id="user-name"
+                                   name="name"
+                                   value="{{ name }}"
+                                   maxlength="64"
+                                   pattern="[a-z0-9][a-z0-9._\-]{0,63}"
+                                   autocapitalize="off"
+                                   spellcheck="false"
+                                   required
+                                   autofocus>
+                        </span>
+                        <span class="field__error">{{ name_hint }}</span>
+                        <span class="field__hint">{{ name_hint }}{% if mode == "new" %}; it can be renamed later{% endif %}</span>
+                    </div>
+                {% endif %}
+                {% if mode != "rename" %}
+                    <div class="field">
+                        <label class="field__label" for="user-password">Temporary password</label>
+                        <span class="field__box">
+                            <input class="field__input"
+                                   id="user-password"
+                                   name="password"
+                                   type="password"
+                                   minlength="12"
+                                   maxlength="1024"
+                                   autocomplete="new-password"
+                                   required>
+                        </span>
+                        <span class="field__error">at least 12 characters</span>
+                        <span class="field__hint">{{ password_hint }}</span>
+                    </div>
+                {% endif %}
+            </div>
+            {% if notice %}<p class="dialog__error" role="alert">{{ notice }}</p>{% endif %}
+        </div>
+        <footer class="dialog__footer dialog__footer--end">
+            <div class="dialog__actions">
+                {{ closer("/users", label="Cancel", klass="button button--outline") }}
+                <button class="button" type="submit">{{ submit }}</button>
+            </div>
+        </footer>
+    </form>
+</section>

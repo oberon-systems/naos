@@ -4275,3 +4275,94 @@ form {
 .usermenu__item--danger {
   color: var(--red-text);
 }
+
+/* users and groups */
+
+.card--menus {
+  overflow: visible;
+}
+
+.usermenu--row {
+  display: inline-block;
+}
+
+.usermenu--row .usermenu__chip {
+  font-weight: 500;
+}
+
+.usermenu--row .usermenu__menu {
+  width: 180px;
+}
+
+.usermenu--row .usermenu__item {
+  font-size: 13px;
+}
+
+.features {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.features__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 4px 0 6px;
+}
+
+.features__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.features__item input {
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+
+.features__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.features__key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.features__note {
+  font-size: 11px;
+  color: var(--soft);
+}
+
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.members__pick {
+  width: 180px;
+}
+
+.members__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.members__remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--soft);
+  cursor: pointer;
+}

@@ -11,7 +11,7 @@ STATIC = Path(__file__).parents[1] / "src/naos_web/static"
 
 PATHS = [page.href for page in NAV]
 # The pages not built yet are still the bare shell 10a built; those tiles stay empty.
-BUILT = {"runs", "runners", "images", "profiles", "policies", "mcp", "secrets", "audit"}
+BUILT = {"runs", "runners", "images", "profiles", "policies", "mcp", "secrets", "audit", "users"}
 UNFILLED = [page.href for page in NAV if page.key not in BUILT]
 
 

@@ -17,7 +17,19 @@ from naos_web.settings import get_settings
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from stub_api import CHOSEN, LOGGED_OUT, MERGES, NOW, PEOPLE, RUNNERS, RUNS, stub  # noqa: E402
+from stub_api import (  # noqa: E402
+    ACCOUNT_WRITES,
+    CHOSEN,
+    GROUPS,
+    LOGGED_OUT,
+    MERGES,
+    NOW,
+    PEOPLE,
+    RUNNERS,
+    RUNS,
+    USERS,
+    stub,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -32,11 +44,14 @@ def test_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def fresh_runs() -> Iterator[None]:
     saved, runners, merges = copy.deepcopy(RUNS), copy.deepcopy(RUNNERS), copy.deepcopy(MERGES)
-    people = copy.deepcopy(PEOPLE)
+    people, users, groups = copy.deepcopy(PEOPLE), copy.deepcopy(USERS), copy.deepcopy(GROUPS)
     yield
     PEOPLE.clear()
     PEOPLE.update(people)
+    USERS[:] = users
+    GROUPS[:] = groups
     LOGGED_OUT.clear()
+    ACCOUNT_WRITES.clear()
     RUNS[:] = saved
     RUNNERS[:] = runners
     MERGES.clear()
@@ -80,7 +95,7 @@ def offline() -> TestClient:
     app.state.api = ApiClient(
         "http://api.example.com", timeout=5.0, transport=httpx.MockTransport(refuse)
     )
-    me = {"id": "usr_4e1f09", "name": "admin", "features": [], "must_change": False}
+    me = {"id": "usr_4e1f09" + "0" * 26, "name": "admin", "features": [], "must_change": False}
     session = app.state.sessions.start(
         me, Credential("k1.admin.0.4102444800." + "a" * 32, "b" * 64, 4102444800), int(time.time())
     )

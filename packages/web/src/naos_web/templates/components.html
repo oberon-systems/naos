@@ -78,6 +78,9 @@
         {% if page.chip or page.action %}
             <div class="page-header__actions">
                 {% if page.chip %}{{ chip(page.chip.label, page.chip.tone, dotted=true) }}{% endif %}
+                {% if page.link %}<a class="button button--outline"
+                                     href="{{ page.link.href }}"
+                                     hx-boost="true">{{ page.link.label }}</a>{% endif %}
                 {% if page.action and (not page.action.feature or can(page.action.feature)) %}{{ button(page.action.label, page.action.href, page.action.overlay) }}{% endif %}
             </div>
         {% endif %}

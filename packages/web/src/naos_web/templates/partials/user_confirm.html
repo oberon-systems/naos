@@ -1,0 +1,50 @@
+{% from "components.html" import closer, scrim with context %}
+{% set verb = "Disable" if act == "disable" else "Delete" %}
+{% set action = "/users/" ~ user.id ~ "/" ~ act %}
+{{ scrim("/users") }}
+<section class="panel panel--dialog panel--delete"
+         role="dialog"
+         aria-label="{{ verb }} {{ user.name }}">
+    <header class="panel__header">
+        <div class="panel__title">
+            <h2 class="panel__name">
+                {% if refusal %}
+                    {{ user.name }} cannot be {{ "disabled" if act == "disable" else "deleted" }}
+                {% else %}
+                    {{ verb }} {{ user.name }}?
+                {% endif %}
+            </h2>
+            {{ closer("/users") }}
+        </div>
+        <p class="panel__facts">{{ subject }}</p>
+    </header>
+    <form class="dialog"
+          method="post"
+          action="{{ action }}"
+          hx-post="{{ action }}"
+          hx-target="#overlay">
+        <div class="dialog__body">
+            {% if refusal %}
+                <p class="dialog__error" role="alert">{{ refusal }}</p>
+            {% elif act == "disable" %}
+                <p class="confirm__question">
+                    Every session of {{ user.name }} ends now and the next login is refused. The account, its groups and its audit stay; Enable brings it back as it was.
+                </p>
+            {% else %}
+                <p class="confirm__question">
+                    The account, its password and its sessions are erased and cannot be brought back. Its audit events stay under the name {{ user.name }}.
+                </p>
+            {% endif %}
+        </div>
+        <footer class="dialog__footer dialog__footer--end">
+            <div class="dialog__actions">
+                {% if refusal %}
+                    {{ closer("/users", label="OK", klass="button") }}
+                {% else %}
+                    {{ closer("/users", label="No", klass="button button--outline") }}
+                    <button class="button button--danger" type="submit">{{ verb }}</button>
+                {% endif %}
+            </div>
+        </footer>
+    </form>
+</section>

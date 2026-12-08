@@ -13,6 +13,7 @@ from starlette.staticfiles import PathLike
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from naos_web import format
+from naos_web.account_routes import router as account_router
 from naos_web.client import ApiClient
 from naos_web.guard import Guard
 from naos_web.login import router as login_router
@@ -130,6 +131,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(login_router)
+    app.include_router(account_router)
     app.include_router(router)
     app.add_middleware(Gate)
     app.add_middleware(Built, build=build)

@@ -37,6 +37,9 @@ class ListPage:
     chip: Chip | None = None
     header: bool = True
     heading: str = ""
+    feature: str | None = None
+    section: str = ""
+    link: Action | None = None
 
 
 NAV: tuple[ListPage, ...] = (
@@ -145,9 +148,40 @@ NAV: tuple[ListPage, ...] = (
         action=Action("Export", "/audit/export"),
         chip=Chip("live tail", "green"),
     ),
+    ListPage(
+        key="users",
+        title="Users",
+        href="/users",
+        tiles=(
+            Tile("users", "Users", "blue"),
+            Tile("admins", "Admins", "green"),
+            Tile("must_change", "Must change", "amber"),
+            Tile("groups", "Groups", "grey"),
+        ),
+        action=Action("New user", "/users/_new", overlay=True),
+        chip=Chip("passwords are never shown", "blue"),
+        feature="users.manage",
+        link=Action("Groups", "/groups"),
+    ),
+)
+GROUPS = ListPage(
+    key="groups",
+    title="Groups",
+    href="/groups",
+    tiles=(
+        Tile("groups", "Groups", "blue"),
+        Tile("members", "Members", "green"),
+        Tile("features", "Features", "amber"),
+        Tile("alone", "Without a group", "grey"),
+    ),
+    action=Action("New group", "/groups/_new", overlay=True),
+    chip=Chip("reading needs no feature", "blue"),
+    feature="users.manage",
+    section="users",
+    link=Action("Users", "/users"),
 )
 
-PAGES: dict[str, ListPage] = {page.key: page for page in NAV}
+PAGES: dict[str, ListPage] = {page.key: page for page in (*NAV, GROUPS)}
 
 
 @dataclass

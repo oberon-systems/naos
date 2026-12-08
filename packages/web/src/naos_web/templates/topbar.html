@@ -3,8 +3,8 @@
         <div class="topbar__brand">
             <a class="brand" href="/runs">naos</a>
             <nav class="nav" hx-boost="true">
-                {% for item in nav %}
-                    <a class="nav__item{{ " nav__item--active" if item.key == page.key }}"
+                {% for item in nav if not item.feature or can(item.feature) %}
+                    <a class="nav__item{{ " nav__item--active" if item.key == (page.section or page.key) }}"
                        href="{{ item.href }}">{{ item.title }}</a>
                 {% endfor %}
             </nav>

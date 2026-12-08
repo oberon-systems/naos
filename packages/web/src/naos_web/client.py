@@ -68,6 +68,13 @@ REFUSALS = {
     "password_unchanged": "The new password is the current one. Choose another.",
     "password_change_required": "Change your password first.",
     "feature_required": "Refused: your groups do not grant this change. Ask an admin.",
+    "last_admin": (
+        "Refused: admins must keep one enabled member. Add another user to admins first."
+    ),
+    "own_account": "Refused: no one disables or deletes their own account.",
+    "builtin_group": "Refused: admins holds every feature and cannot be changed or deleted.",
+    "user_name_taken": "Refused: another user already has this name.",
+    "group_name_taken": "Refused: another group already has this name.",
     "secret_granted_to_naos": (
         "Refused: the mcp policy grants the agent a secret naos uses as a key itself. Drop that "
         "grant from the mcp policy."
@@ -756,3 +763,65 @@ class ApiClient:
             self.policies(), self.images(), self.runners()
         )
         return Choices(policies=policies, images=images, runners=runners)
+
+    async def users(self) -> list[Row]:
+        rows: list[Row] = await self._call("GET", "/users")
+        return rows
+
+    async def user(self, user_id: str) -> Row:
+        row: Row = await self._call("GET", f"/users/{user_id}")
+        return row
+
+    async def create_user(self, name: str, password: str) -> Row:
+        body = {"name": name, "password": password}
+        row: Row = await self._call("POST", "/users", json=body)
+        return row
+
+    async def rename_user(self, user_id: str, name: str) -> Row:
+        row: Row = await self._call("PATCH", f"/users/{user_id}", json={"name": name})
+        return row
+
+    async def reset_password(self, user_id: str, password: str) -> Row:
+        body = {"password": password}
+        row: Row = await self._call("POST", f"/users/{user_id}/password", json=body)
+        return row
+
+    async def switch_user(self, user_id: str, act: str) -> Row:
+        row: Row = await self._call("POST", f"/users/{user_id}/{act}")
+        return row
+
+    async def delete_user(self, user_id: str) -> None:
+        await self._request("DELETE", f"/users/{user_id}")
+
+    async def groups(self) -> list[Row]:
+        rows: list[Row] = await self._call("GET", "/groups")
+        return rows
+
+    async def group(self, group_id: str) -> Row:
+        row: Row = await self._call("GET", f"/groups/{group_id}")
+        return row
+
+    async def features(self) -> list[str]:
+        names: list[str] = await self._call("GET", "/features")
+        return names
+
+    async def create_group(self, name: str, features: list[str]) -> Row:
+        body = {"name": name, "features": features}
+        row: Row = await self._call("POST", "/groups", json=body)
+        return row
+
+    async def change_group(self, group_id: str, name: str, features: list[str]) -> Row:
+        body = {"name": name, "features": features}
+        row: Row = await self._call("PATCH", f"/groups/{group_id}", json=body)
+        return row
+
+    async def delete_group(self, group_id: str) -> None:
+        await self._request("DELETE", f"/groups/{group_id}")
+
+    async def add_member(self, group_id: str, user_id: str) -> Row:
+        row: Row = await self._call("PUT", f"/groups/{group_id}/members/{user_id}")
+        return row
+
+    async def remove_member(self, group_id: str, user_id: str) -> Row:
+        row: Row = await self._call("DELETE", f"/groups/{group_id}/members/{user_id}")
+        return row

@@ -352,9 +352,9 @@ EVERY = [
 CHOSEN = "alpha-chosen-0001"
 # The credential carries the user's name, so the stub tells who signed a call without keys.
 PEOPLE: dict[str, Row] = {
-    "admin": {"id": "usr_4e1f09", "features": EVERY, "must_change": False},
-    "beta": {"id": "usr_2b9c7e", "features": [], "must_change": False},
-    "gamma": {"id": "usr_0f3a55", "features": ["runs.start"], "must_change": True},
+    "admin": {"id": "usr_4e1f09" + "0" * 26, "features": EVERY, "must_change": False},
+    "beta": {"id": "usr_2b9c7e" + "0" * 26, "features": [], "must_change": False},
+    "gamma": {"id": "usr_0f3a55" + "0" * 26, "features": ["runs.start"], "must_change": True},
 }
 LOGGED_OUT: list[str] = []
 
@@ -412,6 +412,225 @@ def password(
         return _refused_login("password_too_short", 422)
     PEOPLE[name]["must_change"] = False
     return _issued(name)
+
+
+ADMINS = "grp_4e1f09" + "0" * 26
+ACCOUNT_WRITES: list[tuple[str, str, Row]] = []
+
+
+def _member(row: Row) -> Row:
+    return {"id": row["id"], "name": row["name"]}
+
+
+USERS: list[Row] = [
+    {
+        "id": PEOPLE["admin"]["id"],
+        "name": "admin",
+        "created_at": NOW - 12 * 86400,
+        "disabled_at": None,
+        "must_change": False,
+        "password_changed_at": NOW - 3 * 86400,
+        "groups": [{"id": ADMINS, "name": "admins"}],
+    },
+    {
+        "id": PEOPLE["beta"]["id"],
+        "name": "beta",
+        "created_at": NOW - 30 * 86400,
+        "disabled_at": NOW - 2 * 86400,
+        "must_change": False,
+        "password_changed_at": NOW - 30 * 86400,
+        "groups": [{"id": "grp_2b9c7e" + "0" * 26, "name": "operators"}],
+    },
+    {
+        "id": PEOPLE["gamma"]["id"],
+        "name": "gamma",
+        "created_at": NOW - 300,
+        "disabled_at": None,
+        "must_change": True,
+        "password_changed_at": NOW - 300,
+        "groups": [],
+    },
+]
+GROUPS: list[Row] = [
+    {
+        "id": ADMINS,
+        "name": "admins",
+        "builtin": True,
+        "created_at": NOW - 12 * 86400,
+        "features": EVERY,
+        "members": [{"id": PEOPLE["admin"]["id"], "name": "admin"}],
+    },
+    {
+        "id": "grp_8c21d0" + "0" * 26,
+        "name": "builders",
+        "builtin": False,
+        "created_at": NOW - 9 * 86400,
+        "features": ["images.write", "runs.start"],
+        "members": [],
+    },
+    {
+        "id": "grp_2b9c7e" + "0" * 26,
+        "name": "operators",
+        "builtin": False,
+        "created_at": NOW - 30 * 86400,
+        "features": ["runs.merge", "runs.operate", "runs.start"],
+        "members": [{"id": PEOPLE["beta"]["id"], "name": "beta"}],
+    },
+]
+
+
+def _account(rows: list[Row], key: str) -> Row | None:
+    return next((row for row in rows if row["id"] == key), None)
+
+
+def _the_last_admin(user_id: str) -> bool:
+    return bool(user_id == PEOPLE["admin"]["id"])
+
+
+@stub.get("/api/v1/features")
+def list_features() -> list[str]:
+    return EVERY
+
+
+@stub.get("/api/v1/users")
+def list_users() -> list[Row]:
+    return USERS
+
+
+@stub.get("/api/v1/users/{user_id}", response_model=None)
+def get_user(user_id: str) -> Row | JSONResponse:
+    return _account(USERS, user_id) or _missing("user")
+
+
+@stub.post("/api/v1/users", status_code=201, response_model=None)
+def create_user(body: dict[str, str]) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("create_user", "", body))
+    if any(user["name"] == body["name"] for user in USERS):
+        return _refused_login("user_name_taken", 409)
+    created = {
+        "id": "usr_" + "d" * 32,
+        "name": body["name"],
+        "created_at": NOW,
+        "disabled_at": None,
+        "must_change": True,
+        "password_changed_at": NOW,
+        "groups": [],
+    }
+    USERS.append(created)
+    return created
+
+
+@stub.patch("/api/v1/users/{user_id}", response_model=None)
+def rename_user(user_id: str, body: dict[str, str]) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("rename_user", user_id, body))
+    user = _account(USERS, user_id)
+    if user is None:
+        return _missing("user")
+    user["name"] = body["name"]
+    return user
+
+
+@stub.post("/api/v1/users/{user_id}/password", response_model=None)
+def reset_user_password(user_id: str, body: dict[str, str]) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("reset_password", user_id, body))
+    user = _account(USERS, user_id)
+    if user is None:
+        return _missing("user")
+    user["must_change"] = True
+    return user
+
+
+@stub.post("/api/v1/users/{user_id}/{act}", response_model=None)
+def switch_user(user_id: str, act: str) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append((act, user_id, {}))
+    user = _account(USERS, user_id)
+    if user is None:
+        return _missing("user")
+    if act == "disable" and _the_last_admin(user_id):
+        return _refused_login("last_admin", 409)
+    user["disabled_at"] = NOW if act == "disable" else None
+    return user
+
+
+@stub.delete("/api/v1/users/{user_id}", response_model=None)
+def delete_user(user_id: str) -> Response:
+    ACCOUNT_WRITES.append(("delete_user", user_id, {}))
+    if _the_last_admin(user_id):
+        return _refused_login("last_admin", 409)
+    USERS[:] = [user for user in USERS if user["id"] != user_id]
+    return Response(status_code=204)
+
+
+@stub.get("/api/v1/groups")
+def list_groups() -> list[Row]:
+    return GROUPS
+
+
+@stub.get("/api/v1/groups/{group_id}", response_model=None)
+def get_group(group_id: str) -> Row | JSONResponse:
+    return _account(GROUPS, group_id) or _missing("group")
+
+
+@stub.post("/api/v1/groups", status_code=201, response_model=None)
+def create_group(body: dict[str, Any]) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("create_group", "", body))
+    if any(group["name"] == body["name"] for group in GROUPS):
+        return _refused_login("group_name_taken", 409)
+    created = {
+        "id": "grp_" + "e" * 32,
+        "name": body["name"],
+        "builtin": False,
+        "created_at": NOW,
+        "features": sorted(body["features"]),
+        "members": [],
+    }
+    GROUPS.append(created)
+    return created
+
+
+@stub.patch("/api/v1/groups/{group_id}", response_model=None)
+def change_group(group_id: str, body: dict[str, Any]) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("change_group", group_id, body))
+    group = _account(GROUPS, group_id)
+    if group is None:
+        return _missing("group")
+    if group["builtin"]:
+        return _refused_login("builtin_group", 409)
+    group["name"], group["features"] = body["name"], sorted(body["features"])
+    return group
+
+
+@stub.delete("/api/v1/groups/{group_id}", response_model=None)
+def delete_group(group_id: str) -> Response:
+    ACCOUNT_WRITES.append(("delete_group", group_id, {}))
+    if group_id == ADMINS:
+        return _refused_login("builtin_group", 409)
+    GROUPS[:] = [group for group in GROUPS if group["id"] != group_id]
+    return Response(status_code=204)
+
+
+@stub.put("/api/v1/groups/{group_id}/members/{user_id}", response_model=None)
+def add_member(group_id: str, user_id: str) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("add_member", group_id, {"user_id": user_id}))
+    group, user = _account(GROUPS, group_id), _account(USERS, user_id)
+    if group is None or user is None:
+        return _missing("group or user")
+    group["members"].append(_member(user))
+    user["groups"].append(_member(group))
+    return group
+
+
+@stub.delete("/api/v1/groups/{group_id}/members/{user_id}", response_model=None)
+def remove_member(group_id: str, user_id: str) -> Row | JSONResponse:
+    ACCOUNT_WRITES.append(("remove_member", group_id, {"user_id": user_id}))
+    group, user = _account(GROUPS, group_id), _account(USERS, user_id)
+    if group is None or user is None:
+        return _missing("group or user")
+    if group["builtin"] and _the_last_admin(user_id):
+        return _refused_login("last_admin", 409)
+    group["members"] = [m for m in group["members"] if m["id"] != user_id]
+    user["groups"] = [g for g in user["groups"] if g["id"] != group_id]
+    return group
 
 
 @stub.post("/api/v1/auth/logout")

@@ -28,11 +28,12 @@ def flat(body: str) -> str:
 def test_the_nav_places_mcp_between_policies_and_secrets(client: TestClient) -> None:
     body = client.get("/mcp").text
 
-    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-4:] == [
+    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-5:] == [
         "/policies",
         "/mcp",
         "/secrets",
         "/audit",
+        "/users",
     ]
     assert "MCP servers</h1>" in body
 

@@ -1,0 +1,93 @@
+{% from "components.html" import column_header, footer_note, pill %}
+<div class="card__header">
+    <input type="hidden" id="user-state" name="state" value="{{ state }}">
+    <input class="search"
+           id="user-search"
+           type="search"
+           name="q"
+           value="{{ query }}"
+           placeholder="Search user or group…"
+           aria-label="Search users"
+           hx-get="/users"
+           hx-include="#user-state"
+           hx-target="#users"
+           hx-swap="outerHTML"
+           hx-trigger="input changed delay:300ms"
+           hx-push-url="true"
+           hx-preserve="true">
+    <div class="filters">
+        {% for item in user_filters %}
+            <a class="filter{{ " filter--active" if item.key == state }}"
+               href="{{ item.href(query) }}"
+               hx-get="{{ item.href(query) }}"
+               hx-target="#users"
+               hx-swap="outerHTML"
+               hx-push-url="true">{{ item.label }}</a>
+        {% endfor %}
+    </div>
+</div>
+<table class="table users-table">
+    {{ column_header(user_columns) }}
+    <tbody>
+        {% for user in users %}
+            <tr>
+                <td>
+                    <div class="runners-table__name{{ " secret__name--muted" if user.muted }}">
+                        <span class="dot tone-{{ user.tone }}"></span>
+                        <span>{{ user.name }}</span>
+                    </div>
+                    <div class="table__id">{{ user.short_id }}</div>
+                </td>
+                <td>
+                    {{ pill(user.pill, user.pill_tone) }}
+                    <div class="table__secondary">{{ user.state_note }}</div>
+                </td>
+                <td>
+                    <div class="run__mono">{{ user.groups }}</div>
+                    <div class="table__secondary">{{ user.groups_note }}</div>
+                </td>
+                <td>
+                    <div class="profile__tags">
+                        {% for tag in user.tags %}<span class="profile__tag">{{ tag }}</span>{% endfor %}
+                    </div>
+                    <div class="table__secondary">{{ user.features_note }}</div>
+                </td>
+                <td>
+                    <div class="run__mono">{{ user.password }}</div>
+                    <div class="table__secondary">{{ user.password_note }}</div>
+                </td>
+                <td>
+                    <div>{{ user.created }}</div>
+                    <div class="table__secondary">{{ user.created_note }}</div>
+                </td>
+                <td>
+                    <details class="usermenu usermenu--row">
+                        <summary class="action usermenu__chip">Manage ▾</summary>
+                        <div class="usermenu__menu">
+                            {% for act in user.acts %}
+                                {% if act.post %}
+                                    <form method="post"
+                                          action="{{ act.href }}"
+                                          hx-post="{{ act.href }}"
+                                          hx-target="#overlay">
+                                        <button class="usermenu__item" type="submit">{{ act.label }}</button>
+                                    </form>
+                                {% else %}
+                                    <a class="usermenu__item{{ " usermenu__item--danger" if act.danger }}"
+                                       href="{{ act.href }}"
+                                       hx-get="{{ act.href }}"
+                                       hx-target="#overlay">{{ act.label }}</a>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    </details>
+                </td>
+            </tr>
+        {% else %}
+            <tr>
+                <td class="table__secondary" colspan="{{ user_columns | length }}">no user matches</td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{{ footer_note(users_note) }}

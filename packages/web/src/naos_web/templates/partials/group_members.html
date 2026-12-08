@@ -1,0 +1,37 @@
+<div class="field" id="group-members">
+    <span class="field__label">Members</span>
+    <div class="members">
+        {% if form.candidates %}
+            <select class="field__box field__select members__pick"
+                    id="member-pick"
+                    name="user_id"
+                    aria-label="Add a user">
+                <option value="">add a user…</option>
+                {% for user in form.candidates %}
+                    <option value="{{ user.id }}">{{ user.name }}{{ " · disabled" if user.disabled }}</option>
+                {% endfor %}
+            </select>
+            <button class="button button--outline button--small"
+                    type="button"
+                    hx-post="/groups/{{ form.id }}/members"
+                    hx-include="#member-pick"
+                    hx-vals='{"act": "add"}'
+                    hx-target="#group-members"
+                    hx-swap="outerHTML">Add</button>
+        {% endif %}
+        {% for member in form.members %}
+            <span class="profile__tag members__tag{{ " profile__tag--off" if member.disabled }}">
+                {{ member.name }}
+                <button class="members__remove"
+                        type="button"
+                        aria-label="Remove {{ member.name }}"
+                        hx-post="/groups/{{ form.id }}/members"
+                        hx-vals='{"act": "remove", "user_id": "{{ member.id }}"}'
+                        hx-target="#group-members"
+                        hx-swap="outerHTML">✕</button>
+            </span>
+        {% endfor %}
+    </div>
+    {% if member_notice %}<p class="dialog__error" role="alert">{{ member_notice }}</p>{% endif %}
+    <span class="field__hint">Add or remove a member at once; it needs no Save. admins keeps at least one enabled member.</span>
+</div>

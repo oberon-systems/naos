@@ -30,12 +30,13 @@ def writes() -> Iterator[list[Any]]:
 def test_the_nav_places_policies_between_profiles_and_mcp(client: TestClient) -> None:
     body = client.get("/policies").text
 
-    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-5:] == [
+    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-6:] == [
         "/profiles",
         "/policies",
         "/mcp",
         "/secrets",
         "/audit",
+        "/users",
     ]
 
 
