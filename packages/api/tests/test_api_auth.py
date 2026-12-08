@@ -249,6 +249,24 @@ def test_an_operator_event_names_the_user_behind_it(api: TestClient, login: Logi
     assert who is not None and who.user_name == "admin"
 
 
+def test_the_audit_reads_name_the_user_an_event_was_made_under(
+    api: TestClient, login: Login
+) -> None:
+    issued = login()
+    path = "/api/v1/audit?event=user_created&event=user_logged_in"
+    rows = api.get(path, headers=signed(issued, "GET", path)).json()
+    one = f"/api/v1/audit/{rows[-1]['id']}"
+    read = api.get(one, headers=signed(issued, "GET", one)).json()
+
+    assert [(row["event"], row["user"]) for row in rows] == [
+        ("user_created", None),
+        ("user_logged_in", "admin"),
+        ("user_logged_in", "admin"),
+    ]
+    assert rows[-1]["user_id"].startswith("usr_")
+    assert read["user"] == "admin"
+
+
 def test_the_bearer_login_is_gone(api: TestClient) -> None:
     bearer = {"Authorization": "Bearer operator-alpha-" + "0" * 32}
 

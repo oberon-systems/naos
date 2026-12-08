@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Query
@@ -21,10 +22,21 @@ class AuditEventRead(BaseModel):
     vm_id: str | None
     runner_id: str | None
     data: dict[str, Any]
+    user_id: str | None = None
+    user: str | None = None
 
     @classmethod
-    def of(cls, event: AuditEvent) -> Self:
-        return cls.model_validate(event, from_attributes=True)
+    def of(cls, event: AuditEvent, who: audit.Who | None = None) -> Self:
+        read = cls.model_validate(event, from_attributes=True)
+        if who is not None:
+            read.user_id, read.user = who.user_id, who.name
+        return read
+
+
+# The user is the name an event was made under, kept even after a rename or a delete.
+def _read(session: SessionDep, events: Sequence[AuditEvent]) -> list[AuditEventRead]:
+    people = audit.users_of(session, [event.id for event in events])
+    return [AuditEventRead.of(event, people.get(event.id)) for event in events]
 
 
 router = APIRouter()
@@ -37,7 +49,7 @@ def run_events(
     limit: Annotated[int, Query(ge=1, le=10_000)] = 1000,
 ) -> list[AuditEventRead]:
     runs.get_run(session, run_id)
-    return [AuditEventRead.of(event) for event in audit.timeline(session, run_id, limit)]
+    return _read(session, audit.timeline(session, run_id, limit))
 
 
 @router.get("/audit")
@@ -71,7 +83,7 @@ def search_events(
         decision=decision,
         server=server,
     )
-    return [AuditEventRead.of(row) for row in found]
+    return _read(session, found)
 
 
 @router.get("/audit/summary")
@@ -81,4 +93,4 @@ def summarize_events(session: SessionDep, now: NowDep) -> audit.Summary:
 
 @router.get("/audit/{event_id}")
 def read_event(event_id: str, session: SessionDep) -> AuditEventRead:
-    return AuditEventRead.of(audit.find(session, event_id))
+    return _read(session, [audit.find(session, event_id)])[0]

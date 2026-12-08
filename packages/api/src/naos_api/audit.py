@@ -233,6 +233,15 @@ def link(session: Session, event_id: str, who: Who) -> None:
     session.add(AuditEventUser(event_id=event_id, user_id=who.user_id, user_name=who.name))
 
 
+def users_of(session: Session, event_ids: Sequence[str]) -> dict[str, Who]:
+    if not event_ids:
+        return {}
+    rows = session.exec(
+        select(AuditEventUser).where(col(AuditEventUser.event_id).in_(list(event_ids)))
+    ).all()
+    return {row.event_id: Who(row.user_id, row.user_name) for row in rows}
+
+
 def transitioned(
     session: Session,
     run_id: str,
