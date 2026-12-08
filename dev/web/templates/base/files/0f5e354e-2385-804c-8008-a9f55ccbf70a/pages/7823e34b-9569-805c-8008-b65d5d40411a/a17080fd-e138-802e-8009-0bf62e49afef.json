@@ -3,36 +3,36 @@
   "name": "label",
   "type": "text",
   "x": 3304,
-  "y": 2357,
+  "y": 2372,
   "width": 34,
   "height": 17,
   "rotation": 0,
   "selrect": {
     "x": 3304,
-    "y": 2357,
+    "y": 2372,
     "width": 34,
     "height": 17,
     "x1": 3304,
-    "y1": 2357,
+    "y1": 2372,
     "x2": 3338,
-    "y2": 2374
+    "y2": 2389
   },
   "points": [
     {
       "x": 3304,
-      "y": 2357
+      "y": 2372
     },
     {
       "x": 3338,
-      "y": 2357
+      "y": 2372
     },
     {
       "x": 3338,
-      "y": 2374
+      "y": 2389
     },
     {
       "x": 3304,
-      "y": 2374
+      "y": 2389
     }
   ],
   "transform": {
@@ -122,7 +122,7 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 2372.999999821186,
+      "y": 2387.999999821186,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "12px",

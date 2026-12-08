@@ -3,36 +3,36 @@
   "name": "Text",
   "type": "text",
   "x": 523,
-  "y": 1747,
+  "y": 1762,
   "width": 79,
   "height": 19,
   "rotation": 0,
   "selrect": {
     "x": 523,
-    "y": 1747,
+    "y": 1762,
     "width": 79,
     "height": 19,
     "x1": 523,
-    "y1": 1747,
+    "y1": 1762,
     "x2": 602,
-    "y2": 1766
+    "y2": 1781
   },
   "points": [
     {
       "x": 523,
-      "y": 1747
+      "y": 1762
     },
     {
       "x": 602,
-      "y": 1747
+      "y": 1762
     },
     {
       "x": 602,
-      "y": 1766
+      "y": 1781
     },
     {
       "x": 523,
-      "y": 1766
+      "y": 1781
     }
   ],
   "transform": {
@@ -122,7 +122,7 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 1763.8000019192696,
+      "y": 1778.8000019192696,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "13px",

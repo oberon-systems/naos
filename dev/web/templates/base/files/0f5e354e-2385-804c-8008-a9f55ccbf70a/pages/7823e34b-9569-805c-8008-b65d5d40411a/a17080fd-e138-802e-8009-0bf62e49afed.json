@@ -3,36 +3,36 @@
   "name": "hint",
   "type": "text",
   "x": 3304,
-  "y": 2418,
+  "y": 2433,
   "width": 592,
   "height": 47,
   "rotation": 0,
   "selrect": {
     "x": 3304,
-    "y": 2418,
+    "y": 2433,
     "width": 592,
     "height": 47,
     "x1": 3304,
-    "y1": 2418,
+    "y1": 2433,
     "x2": 3896,
-    "y2": 2465
+    "y2": 2480
   },
   "points": [
     {
       "x": 3304,
-      "y": 2418
+      "y": 2433
     },
     {
       "x": 3896,
-      "y": 2418
+      "y": 2433
     },
     {
       "x": 3896,
-      "y": 2465
+      "y": 2480
     },
     {
       "x": 3304,
-      "y": 2465
+      "y": 2480
     }
   ],
   "transform": {
@@ -122,7 +122,7 @@
   "constraintsH": "left",
   "positionData": [
     {
-      "y": 2431.600000202656,
+      "y": 2446.600000202656,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
@@ -147,7 +147,7 @@
       "text": "Below /run/secrets or /home/naos, never over a file that is already there; filled in as /run/secrets/<name>. The agent can only "
     },
     {
-      "y": 2447,
+      "y": 2462,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
@@ -172,7 +172,7 @@
       "text": "read it. The file is there when an mcp policy grants the secret with no call limit, or when a model policy uses it as a "
     },
     {
-      "y": 2462.400001525879,
+      "y": 2477.400001525879,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",

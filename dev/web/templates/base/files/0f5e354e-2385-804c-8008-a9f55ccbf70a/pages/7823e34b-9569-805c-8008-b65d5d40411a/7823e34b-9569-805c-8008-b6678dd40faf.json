@@ -5,17 +5,17 @@
   "x": 24,
   "y": 2340,
   "width": 592,
-  "height": 16,
+  "height": 31,
   "rotation": 0,
   "selrect": {
     "x": 24,
     "y": 2340,
     "width": 592,
-    "height": 16,
+    "height": 31,
     "x1": 24,
     "y1": 2340,
     "x2": 616,
-    "y2": 2356
+    "y2": 2371
   },
   "points": [
     {
@@ -28,11 +28,11 @@
     },
     {
       "x": 616,
-      "y": 2356
+      "y": 2371
     },
     {
       "x": 24,
-      "y": 2356
+      "y": 2371
     }
   ],
   "transform": {
@@ -88,7 +88,7 @@
                   }
                 ],
                 "fontFamily": "Inter Tight",
-                "text": "Several lines are fine, e.g. JSON, up to 8 KiB. Sent once; a form that failed comes back with this field empty."
+                "text": "Several lines are fine, e.g. JSON, up to 8 KiB. A final newline is kept for a mounted file and secrets__get, and dropped from a header. Sent once; a form that failed comes back with this field empty."
               }
             ],
             "typographyRefId": null,
@@ -117,34 +117,59 @@
   },
   "layoutItemHSizing": "fill",
   "pageId": "7823e34b-9569-805c-8008-b65d5d40411a",
-  "layoutItemVSizing": "fix",
+  "layoutItemVSizing": "auto",
   "constraintsV": "top",
   "constraintsH": "left",
   "positionData": [
     {
+      "x": 24,
       "y": 2353.600000202656,
+      "width": 578.9750366210938,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 578.9750366210938,
+      "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
       "fontSize": "11px",
       "fontWeight": "400",
-      "y1": 0.800000011920929,
-      "width": 502.4125061035156,
       "textDecoration": "none",
       "letterSpacing": "normal",
-      "x": 24,
-      "x1": 0,
-      "y2": 13.600000202655792,
       "fills": [
         {
           "fillColor": "#98a2b3",
           "fillOpacity": 1
         }
       ],
-      "x2": 502.4125061035156,
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "height": 12.800000190734863,
-      "text": "Several lines are fine, e.g. JSON, up to 8 KiB. Sent once; a form that failed comes back with this field empty."
+      "text": "Several lines are fine, e.g. JSON, up to 8 KiB. A final newline is kept for a mounted file and secrets__get, and dropped from a "
+    },
+    {
+      "x": 24,
+      "y": 2369,
+      "width": 329.51251220703125,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 329.51251220703125,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "header. Sent once; a form that failed comes back with this field empty."
     }
   ],
   "strokes": [],
