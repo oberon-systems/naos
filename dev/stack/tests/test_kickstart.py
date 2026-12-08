@@ -1,8 +1,10 @@
+import hashlib
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,11 +16,12 @@ RELEASES = """[
   {"tag_name": "image-1.0.0"}
 ]"""
 CURL = r"""#!/bin/bash
-url=""; posted=""
+url=""; posted=""; out=""
 while [ $# -gt 0 ]; do
     case "$1" in
     --data-binary) posted="$2"; shift ;;
-    -o | -H | -w | -X) shift ;;
+    -o) out="$2"; shift ;;
+    -H | -w | -X) shift ;;
     http*) url="$1" ;;
     esac
     shift
@@ -26,6 +29,7 @@ done
 case "$url" in
 */releases\?*) cat "$FAKE/releases" ;;
 */image-2.0.0/SHA256SUMS) cat "$FAKE/sums" ;;
+*/image-2.0.0/naos-agents-2.0.0.json) cat "$FAKE/manifest" >"$out" ;;
 */api/v1/images)
     if [ -n "$posted" ]; then printf '%s' "$posted" >"$FAKE/posted"; else cat "$FAKE/images"; fi
     ;;
@@ -79,6 +83,35 @@ def test_a_stand_registers_the_newest_release_through_the_api(stand: Path) -> No
         "digest": f"sha256:{SUM}",
         "url": f"{release}/naos-agents-2.0.0.qcow2",
     }
+
+
+def _release_manifest(stand: Path, listed: str | None = None) -> dict[str, Any]:
+    manifest: dict[str, Any] = {"sha256": SUM, "console": "hvc0", "agents": [{"name": "goose"}]}
+    text = json.dumps(manifest)
+    (stand / "fake/manifest").write_text(text)
+    listed = listed or hashlib.sha256(text.encode()).hexdigest()
+    with (stand / "fake/sums").open("a") as sums:
+        sums.write(f"{listed}  naos-agents-2.0.0.json\n")
+    return manifest
+
+
+def test_the_release_manifest_goes_with_the_image(stand: Path) -> None:
+    manifest = _release_manifest(stand)
+
+    done = _register(stand)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads((stand / "fake/posted").read_text())["manifest"] == manifest
+
+
+def test_a_manifest_off_its_checksum_stops_the_start(stand: Path) -> None:
+    _release_manifest(stand, listed="ef" * 32)
+
+    done = _register(stand)
+
+    assert done.returncode != 0
+    assert "does not match" in done.stderr
+    assert not (stand / "fake/posted").exists()
 
 
 def test_a_catalog_with_other_images_still_gets_the_newest(stand: Path) -> None:

@@ -34,7 +34,9 @@ Every kickstart registers the project's newest image: it reads the newest
 `image-<version>` release of the repository on GitHub and registers
 `naos-agents-<version>.qcow2` as `naos-agents-<version>` through
 `POST /api/v1/images`, with the url of the asset and the sha256 from
-`SHA256SUMS`. It skips the post only when that digest is already in the
+`SHA256SUMS`. When the release lists `naos-agents-<version>.json`, it checks
+that file against `SHA256SUMS` and posts it as the `manifest`, which tells the
+API the agents of the image and its console. It skips the post only when that digest is already in the
 catalog, so a new release reaches a running stand on its next kickstart.
 Every later run reuses the same tokens and skips whatever is already up.
 

@@ -132,9 +132,9 @@ has_digest() {
 }
 
 # Every start registers the project's newest image; the id carries the version because
-# the catalog keeps one image per id.
+# the catalog keeps one image per id. Its manifest tells the api the agents and the console.
 register_image() {
-    local repo version release image sum
+    local repo version release image sums sum manifest="" stated=""
     repo="$(git -C "$ROOT" remote get-url origin |
         sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
     # The repository tags runners and packages as well, so the newest image- tag is taken.
@@ -143,10 +143,21 @@ register_image() {
     [ -n "$version" ] || fail "no image release in $repo"
     release="https://github.com/$repo/releases/download/image-$version"
     image="naos-agents-$version.qcow2"
-    sum="$(curl -fsSL "$release/SHA256SUMS" | awk -v name="$image" '$2 == name { print $1 }')"
+    sums="$(curl -fsSL "$release/SHA256SUMS")"
+    sum="$(awk -v name="$image" '$2 == name { print $1 }' <<<"$sums")"
     [ -n "$sum" ] || fail "$image is not listed in $release/SHA256SUMS"
     if has_digest "sha256:$sum"; then return; fi
-    local body="{\"id\": \"naos-agents-$version\", \"version\": \"$version\", \"digest\": \"sha256:$sum\", \"url\": \"$release/$image\"}"
+    manifest="$(awk -v name="${image%.qcow2}.json" '$2 == name { print $1 }' <<<"$sums")"
+    if [ -n "$manifest" ]; then
+        local file
+        file="$(mktemp)"
+        curl -fsSL -o "$file" "$release/${image%.qcow2}.json"
+        [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$manifest" ] ||
+            fail "${image%.qcow2}.json does not match $release/SHA256SUMS"
+        stated=", \"manifest\": $(cat "$file")"
+        rm -f "$file"
+    fi
+    local body="{\"id\": \"naos-agents-$version\", \"version\": \"$version\", \"digest\": \"sha256:$sum\", \"url\": \"$release/$image\"$stated}"
     curl -fsS -o /dev/null -H @<(signed POST /api/v1/images --data "$body") \
         -H "Content-Type: application/json" --data-binary "$body" "$api/api/v1/images"
     echo "registered $image from $release"
