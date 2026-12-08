@@ -78,7 +78,7 @@ Views:
   the policy history. `Change MCP policy` edits what the Run holds, kept
   temporary or saved as a new policy, or picks a stored policy, and asks to
   confirm with the servers and secrets the agent gains or loses;
-- secrets, write-only: see state, expiry, who names and which Runs hold each one, create, rotate, re-date and delete; a value is typed once and never rendered; Mount yes with no path takes `/run/secrets/<name>`;
+- secrets, write-only: see state, expiry, who names and which Runs hold each one, create, rotate, re-date and delete; a value is typed once and never rendered, and keeps a final newline, which a mounted file and `secrets__get` get as typed and a header to an MCP server or a model provider drops; Mount yes with no path takes `/run/secrets/<name>`;
 - a refusal the API answers with a code and an error id shows the web's own sentence for that code and the id, never a text of the API;
 - images: the catalog, registering one, and deleting one from its popup after a confirm; an image a Run that has not ended still boots is refused with the Runs named. Registering takes the build's agents manifest as an optional file, which the browser reads and the dialog summarizes before it is posted, saying whether its sha256 is the digest. The popup's Agents tab lists every agent naos knows as in the image, not in it, or not stated for an image registered without a manifest, with its apis, access, and the profiles and Runs that use it; Facts counts them. The new-run dialog offers only the agents of the chosen image.
 

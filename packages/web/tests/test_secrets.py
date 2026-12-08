@@ -173,6 +173,19 @@ def test_line_breaks_reach_the_api_as_they_were_typed(
     assert writes[0][2]["value"] == '{\n  "key": 1\n}'
 
 
+@pytest.mark.parametrize("path", ["/secrets/_new", "/secrets/alpha-token/rotate"])
+def test_a_final_newline_is_kept_and_the_hint_says_where_it_counts(
+    client: TestClient, writes: list[Any], path: str
+) -> None:
+    dialog = flat(client.get(path, headers=HX).text)
+    form = {"name": "delta-token", "value": "-----END KEY-----\r\n", "term": "1d"}
+    client.post(path, data=form if path.endswith("_new") else {"value": form["value"]}, headers=HX)
+
+    assert "A final newline is kept for a mounted file and secrets__get" in dialog
+    assert "and dropped from a header." in dialog
+    assert writes[0][2]["value"] == "-----END KEY-----\n"
+
+
 def test_a_refused_form_comes_back_without_the_value(client: TestClient) -> None:
     refused = "alpha-secret-\u00e9-0002"
     form = {"name": "delta-token", "value": refused, "term": "3h"}
