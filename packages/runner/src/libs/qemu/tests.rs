@@ -16,6 +16,15 @@ fn args_for(workspace: Option<WorkspaceMode>, model_cid: Option<u32>) -> Vec<Str
 }
 
 fn args_of(workspace: Option<WorkspaceMode>, model_cid: Option<u32>, secrets: bool) -> Vec<String> {
+    args_on(workspace, model_cid, secrets, Console::TtyS0)
+}
+
+fn args_on(
+    workspace: Option<WorkspaceMode>,
+    model_cid: Option<u32>,
+    secrets: bool,
+    console: Console,
+) -> Vec<String> {
     let runtime = RuntimeSpec {
         cpu: 2,
         memory_mib: 1024,
@@ -29,6 +38,7 @@ fn args_of(workspace: Option<WorkspaceMode>, model_cid: Option<u32>, secrets: bo
         workspace,
         model_cid,
         secrets,
+        console,
     )
     .into_iter()
     .map(|arg| arg.into_string().expect("utf-8"))
@@ -140,6 +150,28 @@ fn the_guest_gets_exactly_one_disk_and_the_two_ports_it_needs() {
     assert!(chardevs.contains(
         &format!("socket,id=control,path={VM_DIR}/control.sock,server=on,wait=off").as_str()
     ));
+}
+
+#[test]
+fn the_console_socket_is_wired_to_the_tty_the_image_logs_in_on() {
+    let socket = format!(
+        "socket,id=console,path={VM_DIR}/console.sock,server=on,wait=off,logfile={VM_DIR}/console.log,logappend=on"
+    );
+    for (console, serial, virtconsole) in [
+        (Console::TtyS0, "chardev:console", false),
+        (Console::Hvc0, "null", true),
+    ] {
+        let args = args_on(None, None, false, console);
+
+        assert!(value_of(&args, "-chardev").contains(&socket.as_str()));
+        assert_eq!(value_of(&args, "-serial"), vec![serial, "chardev:boot"]);
+        assert_eq!(
+            value_of(&args, "-device").contains(&"virtconsole,bus=naos-serial.0,chardev=console"),
+            virtconsole,
+            "{console:?}"
+        );
+        assert_no_implicit_host_path(&args);
+    }
 }
 
 #[test]

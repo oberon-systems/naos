@@ -199,8 +199,8 @@ $NAOS_AGENT_VM_DIR/vm_<32 hex>/
   session.json   run_id, vm_id, agent, workspace; handed to the guest through fw_cfg
   overlay.qcow2  the guest's writable disk
   qmp.sock       QEMU monitor
-  console.sock   guest ttyS0
-  console.log    what the guest wrote to ttyS0, shipped to the API
+  console.sock   guest hvc0, or ttyS0 on an older image
+  console.log    what the guest wrote to its console, shipped to the API
   mcp.sock       guest virtio-serial port naos.mcp
   boot.log       guest ttyS1
   qemu.log       QEMU stderr, mode 0600
@@ -255,8 +255,9 @@ the next cycle; fencing does not wait for it.
 
 ## Console
 
-The console of a running VM is its `ttyS0`, where the guest image attaches the
-agent's tmux session. From the runner host:
+The console of a running VM is the tty its image states, `hvc0` or `ttyS0`
+on an image built before the virtio console, where the guest image attaches
+the agent's tmux session. From the runner host:
 
 ```bash
 naos-runner console run_0123456789abcdef0123456789abcdef
@@ -270,7 +271,7 @@ directory fails the checks the service applies to it, or when the spool does
 not take the event, since the attach would then go unrecorded. The socket
 sits in a 0700 directory, so only the runner's user can open it.
 
-QEMU also appends everything the guest writes to `ttyS0` to `console.log`.
+QEMU also appends everything the guest writes to its console to `console.log`.
 Both logs sit on the runner's disk, so once a second the agent checks their
 size: a `console.log` past 1 GiB, the largest console the API holds, or a
 `boot.log` past 1 MiB writes `run_failed` naming the log and kills the VM,

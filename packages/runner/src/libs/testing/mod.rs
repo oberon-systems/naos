@@ -9,9 +9,9 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::libs::api::{
-    Api, Beat, ConsoleReply, DesiredRun, DesiredState, DiffReport, EventsReply, HeartbeatReply,
-    ImageRef, IssuedToken, LeaseGrant, MergeReport, Registration, RunSpec, RunStatus, RuntimeSpec,
-    Transition,
+    Api, Beat, Console, ConsoleReply, DesiredRun, DesiredState, DiffReport, EventsReply,
+    HeartbeatReply, ImageRef, IssuedToken, LeaseGrant, MergeReport, Registration, RunSpec,
+    RunStatus, RuntimeSpec, Transition,
 };
 use crate::libs::audit::Event;
 use crate::libs::credentials::Credentials;
@@ -98,6 +98,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         status,
         spec: spec(),
         image_url: "https://images.example.com/naos-agents-1.0.0.qcow2".into(),
+        console: Console::TtyS0,
         policies: BTreeMap::new(),
         credentials: BTreeMap::new(),
         secrets: BTreeMap::new(),

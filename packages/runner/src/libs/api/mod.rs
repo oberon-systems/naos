@@ -80,6 +80,16 @@ pub struct RuntimeSpec {
     pub disk_gib: u32,
 }
 
+/// The guest tty the console socket is wired to, as the image's manifest states it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub enum Console {
+    #[default]
+    #[serde(rename = "ttyS0")]
+    TtyS0,
+    #[serde(rename = "hvc0")]
+    Hvc0,
+}
+
 fn default_harness() -> String {
     "goose".into()
 }
@@ -116,6 +126,9 @@ pub struct DesiredRun {
     pub status: RunStatus,
     pub spec: RunSpec,
     pub image_url: String,
+    /// An API older than the virtio console sends none, and its images log in on ttyS0.
+    #[serde(default)]
+    pub console: Console,
     #[serde(default)]
     pub policies: BTreeMap<String, Option<serde_json::Value>>,
     #[serde(default)]

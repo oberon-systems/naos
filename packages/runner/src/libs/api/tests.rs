@@ -1,4 +1,6 @@
-use crate::libs::api::{safe_segment, Api, Beat, HttpApi, RunStatus, Transition, MAX_BODY};
+use crate::libs::api::{
+    safe_segment, Api, Beat, Console, HttpApi, RunStatus, Transition, MAX_BODY,
+};
 use crate::libs::audit::Event;
 use crate::libs::config::parse_api_url;
 use crate::libs::credentials::Credentials;
@@ -218,7 +220,47 @@ async fn desired_runs_carry_spec_image_url_and_policies() {
     };
     assert_eq!(run.spec.runtime.disk_gib, 4);
     assert_eq!(run.image_url, IMAGE_URL);
+    assert_eq!(run.console, Console::TtyS0);
     assert_eq!(run.granted_policies(), vec!["mount"]);
+}
+
+#[tokio::test]
+async fn a_desired_run_names_the_console_its_image_logs_in_on() {
+    let server = MockServer::start().await;
+    let run = |id: &str, console: &str| {
+        json!({
+            "id": id,
+            "status": "PENDING",
+            "spec": {
+                "image": { "id": "image_alpha", "digest": digest() },
+                "runtime": { "cpu": 2, "memory_mib": 1024, "disk_gib": 4 },
+            },
+            "image_url": IMAGE_URL,
+            "console": console,
+        })
+    };
+    Mock::given(path(format!("{RUNNER}/runs")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "lease_id": "lease_alpha",
+            "runs": [run("run_a", "hvc0"), run("run_b", "ttyS0")],
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path(format!("{RUNNER}/runs")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "lease_id": "lease_alpha",
+            "runs": [run("run_a", "ttyS2")],
+        })))
+        .mount(&server)
+        .await;
+
+    let state = api(&server).desired(&credentials()).await.expect("desired");
+    let refused = api(&server).desired(&credentials()).await;
+
+    let consoles: Vec<Console> = state.runs.iter().map(|run| run.console).collect();
+    assert_eq!(consoles, vec![Console::Hvc0, Console::TtyS0]);
+    assert!(matches!(refused, Err(AgentError::Transport(_))));
 }
 
 #[tokio::test]

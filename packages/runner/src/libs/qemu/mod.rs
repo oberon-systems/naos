@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-use crate::libs::api::RuntimeSpec;
+use crate::libs::api::{Console, RuntimeSpec};
 use crate::libs::error::AgentError;
 
 pub const QMP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -111,6 +111,7 @@ impl VmPaths {
 }
 
 /// The complete QEMU command line: every device and host path the guest can reach is listed here.
+#[allow(clippy::too_many_arguments)]
 pub fn argv(
     vm_id: &str,
     base: &Path,
@@ -119,6 +120,7 @@ pub fn argv(
     workspace: Option<WorkspaceMode>,
     model_cid: Option<u32>,
     secrets: bool,
+    console: Console,
 ) -> Vec<OsString> {
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
     // vhost-user-fs maps guest memory into its server, so the RAM has to be a shared memfd.
@@ -176,7 +178,11 @@ pub fn argv(
             text(paths.console_log())
         ),
         "-serial".into(),
-        "chardev:console".into(),
+        match console {
+            Console::TtyS0 => "chardev:console".into(),
+            // Holds ttyS0 so the boot log stays on ttyS1, where the kernel writes.
+            Console::Hvc0 => "null".into(),
+        },
         "-device".into(),
         "virtio-serial-pci,id=naos-serial".into(),
         "-chardev".into(),
@@ -199,6 +205,12 @@ pub fn argv(
         "-fw_cfg".into(),
         format!("name={SESSION_FW_CFG},file={}", text(paths.session())),
     ];
+    if console == Console::Hvc0 {
+        args.extend([
+            "-device".into(),
+            "virtconsole,bus=naos-serial.0,chardev=console".into(),
+        ]);
+    }
     if shared {
         args.extend([
             "-object".into(),

@@ -55,7 +55,8 @@ shell. Everything the guest can reach is on this list:
 | `-blockdev` base, `read-only` | the verified image through `/proc/<pid>/fd/<n>` |
 | `-blockdev` overlay with `backing` set to the base | the only writable disk, inside the VM directory |
 | `-device virtio-blk-pci,drive=disk` | the single disk the guest sees |
-| `-chardev socket` + `-serial` | `ttyS0` on `console.sock` |
+| `-chardev socket` + `-device virtconsole` + `-serial null` | `hvc0` on `console.sock`; the null serial holds `ttyS0` so the boot log stays on `ttyS1` |
+| `-chardev socket` + `-serial` | `ttyS0` on `console.sock`, in place of the line above, for an image whose console is `ttyS0` |
 | `-device virtio-serial-pci` + `-device virtserialport,name=naos.mcp` | the MCP port on `mcp.sock` |
 | `-chardev file` + `-serial` | `ttyS1` into `boot.log` |
 | `-qmp unix:qmp.sock` | monitor for readiness and power-down |
@@ -132,12 +133,19 @@ nothing, and its probe fails over the share it does not know.
 
 ## Console and session
 
-The guest has two serial ports and one virtio-serial port for gates. `ttyS0` is
-interactive: the runner exposes it as `console.sock`, and the image logs `naos`
-in there as `xterm-256color`, the xterm.js of the web terminal, and attaches
+The guest has a virtio console, two serial ports and a virtio-serial port for
+gates. The console `hvc0` is interactive: the runner exposes it as
+`console.sock`, and the image logs `naos` in there as `xterm-256color`, the xterm.js of the web terminal, and attaches
 to the agent's tmux session. `/etc/tmux.conf` passes 256 colours and 24-bit
 colour on to the panes as `tmux-256color` with `COLORTERM=truecolor`, so the
-agents draw in colour. `ttyS1` carries kernel
+agents draw in colour. The virtio console moves buffers rather than one byte
+per VM exit, which a serial port does; on `ttyS0` the console peaked at about
+36 KiB/s, and a key typed while a pane drew took 50 ms or more to echo. An
+image built before it states no console, or `ttyS0`, in its manifest
+([03](03-api-design.md#agents-of-an-image)), and the runner wires `ttyS0` to
+`console.sock` for it as before. `ttyS0` is otherwise a null port. A runner
+released before the virtio console wires `ttyS0` for every image, so an image
+on `hvc0` needs a runner that knows it. `ttyS1` carries kernel
 messages and the isolation probes into `boot.log`. The virtio-serial port
 `naos.mcp` is the agent's way to the gates: the runner serves it on
 `mcp.sock`, and [08](08-mcp-gate.md) describes what flows over it. The

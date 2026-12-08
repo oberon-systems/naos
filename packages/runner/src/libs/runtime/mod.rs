@@ -730,6 +730,7 @@ impl QemuRuntime {
                 workspace.map(|workspace| workspace.mode),
                 model_cid,
                 !mounts.is_empty(),
+                run.console,
             ))
             .current_dir(&paths.dir)
             .stdin(Stdio::null())
