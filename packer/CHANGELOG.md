@@ -1,3 +1,18 @@
+## image-0.7.0 (2026-12-09)
+
+### Features
+
+- **image**: log naos in on the virtio console hvc0
+
+### Build
+
+- **image**: pin minimatch 11.0.10 under the agent clis
+- **image**: Bump @anthropic-ai/claude-code
+
+### Documentation
+
+- **docs**: describe users, groups and the first login
+
 ## image-0.6.1 (2026-12-06)
 
 ### Bug Fixes
