@@ -62,6 +62,18 @@ API_EVENTS: dict[str, frozenset[str]] = {
         {"outcome", "applied", "skipped", "exported", "backed_up", "conflicts"}
     ),
     "merge_content_viewed": frozenset({"path", "index"}),
+    "checkpoint_requested": frozenset({"seq"}),
+    "checkpoint_reported": frozenset(
+        {"seq", "entries", "rejected", "sensitive", "skipped_before", "policy", "decided"}
+    ),
+    "checkpoint_decided": frozenset({"seq", "paths", "resolutions"}),
+    "checkpoint_merged": frozenset(
+        {"seq", "outcome", "applied", "skipped", "exported", "backed_up", "conflicts"}
+    ),
+    "checkpoint_rejected": frozenset({"seq"}),
+    "checkpoint_cancelled": frozenset({"seq", "status"}),
+    "checkpoint_failed": frozenset({"seq", "reason"}),
+    "checkpoint_content_viewed": frozenset({"seq", "path", "index"}),
     "policy_created": frozenset({"policy_id", "kind"}),
     "policy_named": frozenset({"policy_id", "kind", "name"}),
     "policy_deleted": frozenset({"policy_id", "kind", "name"}),

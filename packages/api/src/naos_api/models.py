@@ -148,6 +148,25 @@ class Merge(SQLModel, table=True):
     updated_at: int = Field(default_factory=now_ts)
 
 
+class RunCheckpoint(SQLModel, table=True):
+    __tablename__ = "run_checkpoints"
+
+    run_id: str = Field(primary_key=True)
+    seq: int = Field(primary_key=True)
+    status: str
+    entries: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    decision: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    conflicts: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    reason: str | None = None
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+
+
 # The value lives on the table class only, so nothing built from SecretMeta can carry it.
 class SecretMeta(SQLModel):
     id: str = Field(primary_key=True)

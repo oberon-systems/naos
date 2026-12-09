@@ -19,7 +19,14 @@ from naos_api.errors import (
     SubscriptionMountError,
 )
 from naos_api.images.service import booted_image, check_agent, check_image
-from naos_api.lifecycle import ACTIVE, TERMINAL, RunStatus, ensure_transition
+from naos_api.lifecycle import (
+    ACTIVE,
+    CHECKPOINT_OPEN,
+    TERMINAL,
+    CheckpointStatus,
+    RunStatus,
+    ensure_transition,
+)
 from naos_api.mcp import McpPolicyIn, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
 from naos_api.models import (
@@ -30,6 +37,7 @@ from naos_api.models import (
     Policy,
     Profile,
     Run,
+    RunCheckpoint,
     Runner,
     RunPolicy,
 )
@@ -402,6 +410,8 @@ def transition_run(
         audit.transitioned(
             session, run_id, expected, target, reason, actor=actor, runner_id=runner_id
         )
+        if expected is RunStatus.STARTED or target in TERMINAL:
+            cancel_checkpoints(session, run_id, now, target in TERMINAL, actor, runner_id)
     session.commit()
 
     run = get_run(session, run_id)
@@ -410,12 +420,54 @@ def transition_run(
     raise InvalidTransitionError(f"run {run_id} is {run.status}, expected {expected}")
 
 
+# A checkpoint whose decision is on its way to the host outlives the stop; the end of the Run
+# ends it too. What it left on the host, the final collection sees as unchanged.
+def cancel_checkpoints(
+    session: Session,
+    run_id: str,
+    now: int,
+    decided_too: bool,
+    actor: Actor,
+    runner_id: str | None,
+) -> None:
+    statement = select(RunCheckpoint).where(
+        col(RunCheckpoint.run_id) == run_id, col(RunCheckpoint.status).in_(CHECKPOINT_OPEN)
+    )
+    for checkpoint in session.exec(statement).all():
+        if checkpoint.decision is not None and not decided_too:
+            continue
+        seq, was = checkpoint.seq, checkpoint.status
+        cancelled = session.exec(
+            update(RunCheckpoint)
+            .where(
+                col(RunCheckpoint.run_id) == run_id,
+                col(RunCheckpoint.seq) == seq,
+                col(RunCheckpoint.status) == was,
+            )
+            .values(status=CheckpointStatus.CANCELLED, updated_at=now)
+        )
+        if cancelled.rowcount == 1:
+            audit.record(
+                session,
+                "checkpoint_cancelled",
+                actor=actor,
+                run_id=run_id,
+                runner_id=runner_id,
+                seq=seq,
+                status=was,
+            )
+
+
+# Every table naming a Run, cleared when the Run is deleted; the audit trail is history and stays.
+RUN_DEPENDENTS = (RunPolicy, Merge, RunCheckpoint, ConsoleChunk, ConsoleSize)
+
+
 # A finished Run goes with its console, merge and policy edits; the audit trail stays.
 def delete_run(session: Session, run_id: str) -> None:
     run = get_run(session, run_id)
     if run.status not in TERMINAL:
         raise InvalidTransitionError(f"run #{run.seq} is {run.status}: stop it before deleting")
-    for table in (RunPolicy, Merge, ConsoleChunk, ConsoleSize):
+    for table in RUN_DEPENDENTS:
         session.exec(delete(table).where(col(table.run_id) == run_id))
     session.exec(delete(Run).where(col(Run.id) == run_id))
     audit.record(

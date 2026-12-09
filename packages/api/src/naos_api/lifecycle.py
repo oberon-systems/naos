@@ -57,3 +57,18 @@ CREDENTIAL_BOUND = frozenset({S.PENDING, S.STARTING, S.STARTED})
 def ensure_transition(current: RunStatus, target: RunStatus) -> None:
     if target not in targets(current):
         raise InvalidTransitionError(f"transition {current} -> {target} is not allowed")
+
+
+class CheckpointStatus(StrEnum):
+    REQUESTED = "requested"
+    COLLECTING = "collecting"
+    WAITING = "waiting"
+    APPLIED = "applied"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
+CHECKPOINT_OPEN = frozenset(
+    {CheckpointStatus.REQUESTED, CheckpointStatus.COLLECTING, CheckpointStatus.WAITING}
+)

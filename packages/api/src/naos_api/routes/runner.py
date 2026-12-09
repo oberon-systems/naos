@@ -1,14 +1,15 @@
 from typing import Annotated, Any, Literal, Self
 
-from fastapi import APIRouter, Body, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
-from naos_api import audit, consoles, merges, runners
+from naos_api import audit, checkpoints, consoles, merges, runners
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.images.agents import Console
 from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Lease
+from naos_api.routes.checkpoints import CheckpointSummary
 from naos_api.routes.deps import (
     ConsoleLimitDep,
     CredentialTtlDep,
@@ -130,6 +131,18 @@ class MergeResultIn(StrictModel):
         return self
 
 
+class LeaseIn(StrictModel):
+    lease_id: LeaseId
+
+
+class CheckpointFailIn(StrictModel):
+    lease_id: LeaseId
+    reason: Reason
+
+
+Seq = Annotated[int, Path(ge=1, le=MAX_INT)]
+
+
 class EventsIn(StrictModel):
     events: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=1000)]
 
@@ -191,6 +204,7 @@ class DesiredRunOut(BaseModel):
     secrets: dict[str, CredentialOut]
     mounts: dict[str, str]
     merge: dict[str, Any] | None
+    checkpoint: dict[str, Any] | None = None
 
 
 class DesiredStateOut(BaseModel):
@@ -272,6 +286,7 @@ def desired_runs(
                 secrets=_issued(item.secrets),
                 mounts=item.mounts,
                 merge=item.merge,
+                checkpoint=item.checkpoint,
             )
             for item in desired
         ],
@@ -324,6 +339,66 @@ def report_merge(
         now,
     )
     return RunRead.of(run)
+
+
+def _merge_result(body: MergeResultIn) -> tuple[dict[str, Any] | None, list[dict[str, Any]] | None]:
+    if body.outcome == "applied":
+        return body.model_dump(include={"applied", "skipped", "exported", "backed_up"}), None
+    return None, [conflict.model_dump() for conflict in body.conflicts]
+
+
+@router.post("/{runner_id}/runs/{run_id}/checkpoints/{seq}/collecting")
+def checkpoint_collecting(
+    run_id: str, seq: Seq, body: LeaseIn, principal: PrincipalDep, session: SessionDep, now: NowDep
+) -> CheckpointSummary:
+    checkpoint = checkpoints.collecting(
+        session, principal.runner_id, run_id, seq, body.lease_id, now
+    )
+    return CheckpointSummary.of(checkpoint)
+
+
+@router.post("/{runner_id}/runs/{run_id}/checkpoints/{seq}/diff")
+def checkpoint_diff(
+    run_id: str, seq: Seq, body: DiffIn, principal: PrincipalDep, session: SessionDep, now: NowDep
+) -> CheckpointSummary:
+    entries = [
+        entry.model_dump(mode="json", by_alias=True, exclude_none=True) for entry in body.entries
+    ]
+    checkpoint = checkpoints.report_diff(
+        session, principal.runner_id, run_id, seq, body.lease_id, entries, now
+    )
+    return CheckpointSummary.of(checkpoint)
+
+
+@router.post("/{runner_id}/runs/{run_id}/checkpoints/{seq}/merge")
+def checkpoint_merge(
+    run_id: str,
+    seq: Seq,
+    body: MergeResultIn,
+    principal: PrincipalDep,
+    session: SessionDep,
+    now: NowDep,
+) -> CheckpointSummary:
+    report, conflicts = _merge_result(body)
+    checkpoint = checkpoints.report_merge(
+        session, principal.runner_id, run_id, seq, body.lease_id, report, conflicts, now
+    )
+    return CheckpointSummary.of(checkpoint)
+
+
+@router.post("/{runner_id}/runs/{run_id}/checkpoints/{seq}/fail")
+def checkpoint_fail(
+    run_id: str,
+    seq: Seq,
+    body: CheckpointFailIn,
+    principal: PrincipalDep,
+    session: SessionDep,
+    now: NowDep,
+) -> CheckpointSummary:
+    checkpoint = checkpoints.fail(
+        session, principal.runner_id, run_id, seq, body.lease_id, body.reason, now
+    )
+    return CheckpointSummary.of(checkpoint)
 
 
 @router.post("/{runner_id}/events")

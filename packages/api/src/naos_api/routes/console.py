@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from functools import partial
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, WebSocketException, status
@@ -136,7 +136,7 @@ async def _until_disconnect(
 @router.websocket(
     "/runs/{run_id}/attach", dependencies=[Depends(RequiresConnection(Feature.RUNS_OPERATE))]
 )
-async def attach(websocket: WebSocket, run_id: str) -> None:
+async def attach(websocket: WebSocket, run_id: str, replay: Literal["all", "none"] = "all") -> None:
     db: Database = websocket.app.state.db
     hub: ConsoleHub = websocket.app.state.console_hub
     try:
@@ -157,6 +157,9 @@ async def attach(websocket: WebSocket, run_id: str) -> None:
     try:
         # registered before the history is read, so nothing that arrives meanwhile is lost
         with hub.viewer(run_id) as live:
+            # A terminal client starts at the live end; the guest redraws once it takes the size.
+            if replay == "none":
+                offset = await _in_session(db, partial(consoles.held, run_id=run_id))
             while not listener.done() and not watcher.done():
                 tail = await _in_session(db, partial(consoles.tail, run_id=run_id, after=offset))
                 if tail.end > offset:

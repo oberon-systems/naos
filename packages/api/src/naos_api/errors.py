@@ -94,6 +94,31 @@ class BuiltinGroupError(RefusalError):
     status = 409
 
 
+class CheckpointRunError(RefusalError):
+    code = "checkpoint_run_not_started"
+    status = 409
+
+
+class CheckpointWorkspaceError(RefusalError):
+    code = "checkpoint_workspace_read_only"
+    status = 409
+
+
+class CheckpointPolicyError(RefusalError):
+    code = "checkpoint_merge_never"
+    status = 409
+
+
+class CheckpointOpenError(RefusalError):
+    code = "checkpoint_open"
+    status = 409
+
+
+class CheckpointStateError(RefusalError):
+    code = "checkpoint_not_waiting"
+    status = 409
+
+
 class PolicyNameError(DomainError):
     """The policy name is taken, or the document is already stored under another name."""
 

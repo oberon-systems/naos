@@ -544,3 +544,16 @@ def test_an_open_runner_socket_ends_when_its_lease_lapses(
                 shipped.receive_text()
 
     assert closed.value.code == 1008
+
+
+def test_attach_without_replay_starts_at_the_live_end(
+    client: TestClient, register: Register, create_run: CreateRun
+) -> None:
+    runner, run_id = _leased(client, register, create_run)
+    _ship(client, runner, run_id, 0, b"login: naos\r\n")
+    client.post(f"/api/v1/runs/{run_id}/stop")
+    _as_operator(client)
+
+    attach = client.websocket_connect(f"/api/v1/runs/{run_id}/attach?replay=none")
+    with attach as websocket, pytest.raises(WebSocketDisconnect):
+        websocket.receive_bytes()

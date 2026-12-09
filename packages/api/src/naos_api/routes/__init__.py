@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from naos_api.routes.audit import router as _audit_router
+from naos_api.routes.checkpoints import router as _checkpoints_router
 from naos_api.routes.console import router as console_router
 from naos_api.routes.console import runner_router as runner_console_router
 from naos_api.routes.content import router as content_router
@@ -23,6 +24,7 @@ from naos_api.routes.wake import runner_router as runner_wake_router
 
 api_router = APIRouter()
 api_router.include_router(_runs_router)
+api_router.include_router(_checkpoints_router)
 api_router.include_router(_runners_router)
 api_router.include_router(_policies_router)
 api_router.include_router(_profiles_router)

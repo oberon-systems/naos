@@ -11,8 +11,8 @@ from naos_api import audit, runs
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.agents import Console
 from naos_api.images.service import check_image, consoles_of
-from naos_api.lifecycle import CREDENTIAL_BOUND, TERMINAL, RunStatus
-from naos_api.models import Image, Lease, Merge, Policy, Run, Runner
+from naos_api.lifecycle import CHECKPOINT_OPEN, CREDENTIAL_BOUND, TERMINAL, RunStatus
+from naos_api.models import Image, Lease, Merge, Policy, Run, RunCheckpoint, Runner
 from naos_api.policies import held_document
 from naos_api.secrets import IssuedCredential, issue_credentials, mounts_of
 from naos_api.spec import PolicyKind, RunSpec
@@ -98,6 +98,7 @@ class DesiredRun:
     secrets: dict[str, IssuedCredential]
     mounts: dict[str, str]
     merge: dict[str, Any] | None
+    checkpoint: dict[str, Any] | None
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -253,6 +254,7 @@ def _fail_bound(
             audit.transitioned(
                 session, run_id, S(status), S.FAILED, reason, actor=actor, runner_id=runner_id
             )
+            runs.cancel_checkpoints(session, run_id, now, True, actor, runner_id)
 
 
 def _lapse(
@@ -565,6 +567,17 @@ def _decision(session: Session, run: Run) -> dict[str, Any] | None:
     return merge.decision if merge else None
 
 
+def _checkpoint(session: Session, run: Run) -> dict[str, Any] | None:
+    checkpoint = session.exec(
+        select(RunCheckpoint).where(
+            col(RunCheckpoint.run_id) == run.id, col(RunCheckpoint.status).in_(CHECKPOINT_OPEN)
+        )
+    ).first()
+    if checkpoint is None:
+        return None
+    return {"seq": checkpoint.seq, "status": checkpoint.status, "decision": checkpoint.decision}
+
+
 def desired_state(
     session: Session, runner_id: str, now: int, credential_ttl: int
 ) -> tuple[str, list[DesiredRun]]:
@@ -595,6 +608,7 @@ def desired_state(
                 secrets=secrets,
                 mounts=mounts,
                 merge=_decision(session, run),
+                checkpoint=_checkpoint(session, run),
             )
         )
     session.commit()

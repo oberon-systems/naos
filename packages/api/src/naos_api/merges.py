@@ -2,12 +2,12 @@ from bisect import bisect_left
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlmodel import Session, col, update
+from sqlmodel import Session, col, select, update
 
 from naos_api import audit, runners, runs
 from naos_api.errors import InvalidTransitionError, MergeError, NotFoundError
-from naos_api.lifecycle import RunStatus
-from naos_api.models import Lease, Merge, Run
+from naos_api.lifecycle import CheckpointStatus, RunStatus
+from naos_api.models import Lease, Merge, Run, RunCheckpoint
 from naos_api.spec import RunSpec
 
 S = RunStatus
@@ -15,17 +15,49 @@ REJECTED = "rejected"
 FILE = "file"
 
 
-def _live(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+def live(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [entry for entry in entries if entry["change"] != REJECTED]
 
 
-def _policy_decision(policy: str, entries: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    live = _live(entries)
+# An entry left out before waits for the operator like a sensitive one, so always never takes it.
+def policy_decision(policy: str, entries: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    changed = live(entries)
     if policy == "never":
         return {"paths": [], "resolutions": {}}
-    if policy == "always" and not any(entry.get("sensitive") for entry in live):
-        return {"paths": sorted({entry["path"] for entry in live}), "resolutions": {}}
+    held = any(entry.get("sensitive") or entry.get("skipped_before") for entry in changed)
+    if policy == "always" and not held:
+        return {"paths": sorted({entry["path"] for entry in changed}), "resolutions": {}}
     return None
+
+
+IDENTITY = ("change", "kind", "sha256", "mode", "target", "from")
+
+
+def _identity(entry: Mapping[str, Any]) -> tuple[Any, ...]:
+    return tuple(entry.get(key) for key in IDENTITY)
+
+
+def flag_skipped(
+    session: Session, run_id: str, entries: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Marks what an earlier checkpoint of the Run left out and the agent has not touched since."""
+    left: dict[str, tuple[Any, ...] | None] = {}
+    closed = (CheckpointStatus.APPLIED, CheckpointStatus.REJECTED)
+    earlier = session.exec(
+        select(RunCheckpoint)
+        .where(col(RunCheckpoint.run_id) == run_id, col(RunCheckpoint.status).in_(closed))
+        .order_by(col(RunCheckpoint.seq))
+    ).all()
+    for checkpoint in earlier:
+        applied = set((checkpoint.report or {}).get("applied", []))
+        for entry in live(checkpoint.entries or []):
+            left[entry["path"]] = None if entry["path"] in applied else _identity(entry)
+    flagged: list[dict[str, Any]] = []
+    for entry in entries:
+        was = left.get(entry["path"])
+        same = entry["change"] != REJECTED and was is not None and was == _identity(entry)
+        flagged.append({**entry, "skipped_before": True} if same else dict(entry))
+    return flagged
 
 
 def get_merge(session: Session, run_id: str) -> Merge:
@@ -73,7 +105,8 @@ def report_diff(
     run = runners.owned_run(session, runner_id, run_id, lease_id, now)
     if session.get(Merge, run_id) is None:
         policy = RunSpec.model_validate(run.spec).merge.policy
-        decision = _policy_decision(policy, entries)
+        entries = flag_skipped(session, run_id, entries)
+        decision = policy_decision(policy, entries)
         session.add(
             Merge(
                 run_id=run_id,
@@ -90,7 +123,7 @@ def report_diff(
             run_id=run_id,
             runner_id=runner_id,
             entries=len(entries),
-            rejected=len(entries) - len(_live(entries)),
+            rejected=len(entries) - len(live(entries)),
             sensitive=sum(1 for entry in entries if entry.get("sensitive")),
             policy=policy,
             decided=decision is not None,
@@ -157,26 +190,28 @@ def report_merge(
     return run
 
 
-def _check_selection(
+def check_selection(
     entries: Sequence[Mapping[str, Any]], paths: set[str], resolutions: Mapping[str, str]
 ) -> None:
-    live = _live(entries)
-    unknown = sorted((paths | set(resolutions)) - {entry["path"] for entry in live})
+    changed = live(entries)
+    unknown = sorted((paths | set(resolutions)) - {entry["path"] for entry in changed})
     if unknown:
         raise MergeError(f"{unknown[0]} is not a mergeable path of the diff")
     unselected = sorted(set(resolutions) - paths)
     if unselected:
         raise MergeError(f"{unselected[0]} has a resolution but is not selected")
     created_dirs = {
-        entry["path"] for entry in live if entry["change"] == "created" and entry["kind"] == "dir"
+        entry["path"]
+        for entry in changed
+        if entry["change"] == "created" and entry["kind"] == "dir"
     }
     # Each host path a selection removes, with the entry that has to be selected for it.
     removed = sorted(
         (entry["from"] if entry["change"] == "renamed" else entry["path"], entry["path"])
-        for entry in live
+        for entry in changed
         if entry["change"] in ("deleted", "renamed")
     )
-    for entry in live:
+    for entry in changed:
         path = entry["path"]
         if path not in paths:
             continue
@@ -205,7 +240,7 @@ def decide(
     if run.status is not S.WAITING_MERGE:
         raise InvalidTransitionError(f"run {run_id} is {run.status}, expected WAITING_MERGE")
     merge = get_merge(session, run_id)
-    _check_selection(merge.entries, set(paths), resolutions)
+    check_selection(merge.entries, set(paths), resolutions)
     decision = {"paths": sorted(set(paths)), "resolutions": dict(resolutions)}
     decided = session.exec(
         update(Merge)

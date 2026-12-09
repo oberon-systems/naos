@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, WebSocketException, status
 from sqlmodel import Session
 
-from naos_api import merges, runners
+from naos_api import checkpoints, merges, runners
 from naos_api.auth import require_operator_connection, require_runner_connection
 from naos_api.clock import clock_of
 from naos_api.content_hub import Absent, ContentHub, Piece
@@ -60,10 +60,24 @@ def _range(text: str | None) -> tuple[str, int, int] | None:
 # answers it as side, offset and the side's size, then the bytes as the runner read them.
 @router.websocket("/runs/{run_id}/merge/entries/{index}/content")
 async def content(websocket: WebSocket, run_id: str, index: int) -> None:
+    viewed = partial(merges.viewed, run_id=run_id, index=index)
+    await _serve(websocket, viewed, {"run_id": run_id, "index": index})
+
+
+# The same for an entry of a checkpoint: the runner reads it from that checkpoint's copy.
+@router.websocket("/runs/{run_id}/checkpoints/{seq}/entries/{index}/content")
+async def checkpoint_content(websocket: WebSocket, run_id: str, seq: int, index: int) -> None:
+    viewed = partial(checkpoints.viewed, run_id=run_id, seq=seq, index=index)
+    await _serve(websocket, viewed, {"run_id": run_id, "checkpoint": seq, "index": index})
+
+
+async def _serve(
+    websocket: WebSocket, viewed: Callable[[Session], str], names: Mapping[str, Any]
+) -> None:
     db: Database = websocket.app.state.db
     hub: ContentHub = websocket.app.state.content_hub
     try:
-        runner_id = await _in_session(db, partial(merges.viewed, run_id=run_id, index=index))
+        runner_id = await _in_session(db, viewed)
     except DomainError as err:
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
     await websocket.accept()
@@ -73,7 +87,7 @@ async def content(websocket: WebSocket, run_id: str, index: int) -> None:
             if asked is None:
                 continue
             side, offset, length = asked
-            ask = {"run_id": run_id, "index": index, "side": side, "offset": offset}
+            ask = {**names, "side": side, "offset": offset}
             try:
                 await _in_session(
                     db, partial(runners.serving, runner_id=runner_id, now=clock_of(websocket.app)())
