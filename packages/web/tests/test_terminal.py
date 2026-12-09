@@ -46,8 +46,8 @@ def test_the_hint_names_real_commands_and_no_token(client: TestClient) -> None:
 
     assert f"naos-runner console {STARTED}" in body
     assert re.search(rf"wscat -c ws://\S+/api/v1/runs/{STARTED}/attach \\", body)
-    assert "$NAOS_TOKEN" in body
-    assert "operator-token" not in body
+    assert f"$(naos-api sign GET /api/v1/runs/{STARTED}/attach |" in body
+    assert "Bearer" not in body
     assert "naos attach" not in body
 
 

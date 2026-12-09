@@ -17,8 +17,8 @@
         <section class="hint__block">
             <h4 class="hint__label">Raw websocket</h4>
             <pre class="hint__code">wscat -c {{ terminal.attach_url }} \
-      -H "Authorization: Bearer $NAOS_TOKEN"</pre>
-            <p class="hint__note">the operator token of the api; this page never shows it</p>
+      $(naos-api sign GET {{ terminal.attach_path }} | sed 's/: /:/; s/^/-H /')</pre>
+            <p class="hint__note">signed under your own login: naos-api reads NAOS_USER and NAOS_PASSWORD_FILE; this page never holds the password</p>
         </section>
     </div>
     <footer class="hint__footer">

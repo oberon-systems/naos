@@ -884,7 +884,7 @@ async def _pipe(
         listener.cancel()
 
 
-# The ranges the pane asks for, relayed to the api under the operator token the page never sees.
+# The ranges the pane asks for, relayed to the api under a credential the page never sees.
 @router.websocket("/runs/{run_id}/changes/{index}/content/ws")
 async def run_content_stream(websocket: WebSocket, run_id: str, index: int) -> None:
     await websocket.accept()

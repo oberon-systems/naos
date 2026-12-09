@@ -35,8 +35,8 @@ FEATURES: dict[str, str] = {
     "policies.write": "create, change and delete policies",
     "images.write": "register and delete images",
     "secrets.write": "create, rotate and delete secrets",
-    "mcp_servers.write": "register and change MCP servers",
-    "runners.manage": "enroll, drain and revoke runners",
+    "mcp_servers.write": "register, change, disable and enable MCP servers",
+    "runners.manage": "drain and revoke runners",
     "users.manage": "users, groups and their features",
 }
 ADMIN_FEATURES = frozenset({"users.manage", "runners.manage"})
