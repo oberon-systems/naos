@@ -20,7 +20,7 @@ regenerate it after that file changes:
 
 ```bash
 grep -v '^-e ' requirements.txt > /tmp/constraints.txt
-echo 'setuptools==80.9.0' > /tmp/build.in
+echo 'setuptools==84.2.1' > /tmp/build.in
 uv pip compile packages/api/pyproject.toml /tmp/build.in --extra server \
   -c /tmp/constraints.txt --generate-hashes --python-version 3.12 \
   --python-platform x86_64-unknown-linux-gnu --no-header -o docker/api/requirements.txt
