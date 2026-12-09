@@ -58,8 +58,11 @@ async def _send(websocket: WebSocket, data: bytes) -> None:
         await websocket.send_bytes(data[start : start + FRAME_BYTES])
 
 
-def _size_frame(size: ConsoleSize) -> str:
-    return json.dumps({"cols": size.cols, "rows": size.rows})
+def _size_frame(size: ConsoleSize, redraw: bool = False) -> str:
+    frame: dict[str, int | bool] = {"cols": size.cols, "rows": size.rows}
+    if redraw:
+        frame["redraw"] = True
+    return json.dumps(frame)
 
 
 # The keys of whoever drives, handed to the runner in memory. They are never
@@ -124,7 +127,7 @@ async def _until_disconnect(
         # only the guest's own grid travels; a viewer that lost the claim resizes nothing
         if size.owner == owner:
             try:
-                hub.to_runner(run_id, _size_frame(size))
+                hub.to_runner(run_id, _size_frame(size, redraw=take))
             except OutboxFull:
                 await websocket.close(status.WS_1013_TRY_AGAIN_LATER, "the runner is not reading")
                 return

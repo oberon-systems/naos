@@ -134,6 +134,11 @@ RUNNER_EVENTS: dict[str, dict[str, Any]] = {
     "workspace_collected": _RUN | {"entries": Count, "rejected": Count},
     "merge_conflict": _RUN | {"conflicts": Count},
     "merge_applied": _RUN | {"applied": Count, "backed_up": Count, "exported": Count},
+    "checkpoint_frozen": _RUN | {"seq": Count, "frozen_ms": Count},
+    "checkpoint_collected": _RUN | {"seq": Count, "entries": Count, "rejected": Count},
+    "checkpoint_conflict": _RUN | {"seq": Count, "conflicts": Count},
+    "checkpoint_applied": _RUN
+    | {"seq": Count, "applied": Count, "backed_up": Count, "exported": Count},
     "changes_archived": _VM,
     "vm_destroyed": _VM,
     "console_attached": _VM,

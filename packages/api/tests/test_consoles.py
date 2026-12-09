@@ -312,13 +312,17 @@ def test_the_viewer_its_operator_acted_on_takes_the_keyboard(
             window.receive_bytes()
             window.send_text(json.dumps({"cols": 100, "rows": 24, "view": "window", "take": True}))
             assert json.loads(window.receive_text())["driving"] is True
-            assert json.loads(shipped.receive_text()) == {"cols": 100, "rows": 24}
+            assert json.loads(shipped.receive_text()) == {"cols": 100, "rows": 24, "redraw": True}
 
             with client.websocket_connect(f"/api/v1/runs/{run_id}/attach") as panel:
                 panel.receive_bytes()
                 panel.send_text(json.dumps({"cols": 90, "rows": 20, "view": "panel", "take": True}))
                 assert json.loads(panel.receive_text())["driving"] is True
-                assert json.loads(shipped.receive_text()) == {"cols": 90, "rows": 20}
+                assert json.loads(shipped.receive_text()) == {
+                    "cols": 90,
+                    "rows": 20,
+                    "redraw": True,
+                }
 
                 window.send_text(json.dumps({"cols": 100, "rows": 24, "view": "window"}))
                 assert json.loads(window.receive_text())["driving"] is False
