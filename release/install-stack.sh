@@ -25,7 +25,7 @@ all of it. Every value it lacks is asked on the terminal; --yes, or no terminal,
   --image X.Y.Z               with --from-source: the image release to register (default: the newest)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos
   --bind ADDRESS              address both ports are published on (default 127.0.0.1)
-  --expose                    accept a non-loopback --bind: the web ui acts as the operator
+  --expose                    accept a non-loopback --bind: logins then cross the network
   --api-port PORT             api port (default 8080)
   --web-port PORT             web ui port (default 8000)
   --mount-roots DIR[,DIR...]  host directories a Run may mount (default: none)
@@ -350,12 +350,10 @@ doctor() {
     free="$(df -Pk "$parent" | awk 'NR == 2 { print $4 }')"
     [ "${free:-0}" -ge 5242880 ] || problem "less than 5 GiB free under $parent" "free some disk space"
     if [ -f "$env_file" ]; then
-        for pair in NAOS_OPERATOR_TOKEN_SHA256:operator NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256:enrollment; do
-            file="$dir/secrets/${pair#*:}"
-            if [ ! -f "$file" ] || [ "$(setting "${pair%%:*}")" != "$(digest "$file")" ]; then
-                problem "$env_file holds a ${pair%%:*} that $file does not match" "restore $file, or remove $env_file and $db"
-            fi
-        done
+        file="$dir/secrets/enrollment"
+        if [ ! -f "$file" ] || [ "$(setting NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256)" != "$(digest "$file")" ]; then
+            problem "$env_file holds a NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256 that $file does not match" "restore $file, or remove $env_file and $db"
+        fi
     elif [ -n "$(ls -A "$db" 2>/dev/null)" ]; then
         problem "$db holds a database but $env_file is gone" "restore $env_file, or remove $db"
     fi
@@ -432,8 +430,6 @@ fetch() {
     rm -rf "$tmp"
 }
 
-# The web container reads the operator token as nobody, so that one file is 0644
-# and the 0700 directory around it keeps it off other accounts.
 # The password is written by shell builtins, so it never sits on a command line.
 with_password() {
     while IFS= read -r line; do
@@ -450,21 +446,29 @@ write_env() {
     [ ! -f "$env_file" ] || return 0
     secrets="$dir/secrets"
     install -d -m 0700 "$secrets"
-    (umask 077 && token >"$secrets/operator" && token >"$secrets/enrollment")
-    chmod 0644 "$secrets/operator"
+    (umask 077 && token >"$secrets/enrollment")
     rm -f "$env_file.new"
     (umask 077 && sed -e "s|^NAOS_BIND=.*|NAOS_BIND=$bind|" \
         -e "s|^NAOS_API_PORT=.*|NAOS_API_PORT=$api_port|" \
         -e "s|^NAOS_WEB_PORT=.*|NAOS_WEB_PORT=$web_port|" \
         -e "s|^NAOS_DB_DATA=.*|NAOS_DB_DATA=$db|" \
         -e "s|^NAOS_DATABASE_AUTO_MIGRATE=.*|NAOS_DATABASE_AUTO_MIGRATE=true|" \
-        -e "s|^NAOS_OPERATOR_TOKEN_SHA256=.*|NAOS_OPERATOR_TOKEN_SHA256=$(digest "$secrets/operator")|" \
         -e "s|^NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=.*|NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=$(digest "$secrets/enrollment")|" \
         -e "s|^NAOS_WEB_API_BASE_URL=.*|NAOS_WEB_API_BASE_URL=http://$host:$api_port|" \
-        -e "s|^NAOS_WEB_OPERATOR_TOKEN_FILE=.*|NAOS_WEB_OPERATOR_TOKEN_FILE=$secrets/operator|" \
         "$dir/.env.example" | with_password "$(token)" "$(master_key)" >"$env_file.new")
     mv "$env_file.new" "$env_file"
-    say "wrote $env_file and the tokens in $secrets"
+    fresh=yes
+    say "wrote $env_file and the enrollment token in $secrets"
+}
+
+# Releases before per-person logins kept a shared operator token; people log in by name now.
+drop_operator_token() {
+    grep -q '^NAOS_OPERATOR_TOKEN_SHA256=\|^NAOS_WEB_OPERATOR_TOKEN_FILE=' "$env_file" || return 0
+    rm -f "$env_file.new"
+    (umask 077 && grep -v '^NAOS_OPERATOR_TOKEN_SHA256=\|^NAOS_WEB_OPERATOR_TOKEN_FILE=' "$env_file" >"$env_file.new")
+    mv "$env_file.new" "$env_file"
+    rm -f "$dir/secrets/operator" "$dir/secrets/.operator.header"
+    say "removed the shared operator token: log in to the web ui by name, admin to begin with"
 }
 
 # Without its key a stored secret is lost, so a key is made once and never replaced. The random
@@ -564,30 +568,9 @@ start() {
     fi
 }
 
-# operator METHOD PATH [BODY]: naos-api in the api container signs the call; the token reaches it
-# on stdin, and only one-time signature headers, from a 0600 file, reach curl.
-operator() {
-    header="$dir/secrets/.operator.header"
-    (umask 077 && compose exec -T api naos-api sign "$1" "/api/v1$2" --data "${3:-}" \
-        --api http://127.0.0.1:8000 --token-file - <"$dir/secrets/operator" >"$header") || {
-        rm -f "$header"
-        return 1
-    }
-    status=0
-    if [ -n "${3:-}" ]; then
-        printf '%s' "$3" | curl -fsS -H @"$header" -H "Content-Type: application/json" \
-            -X "$1" --data-binary @- "$api/api/v1$2" || status=$?
-    else
-        curl -fsS -H @"$header" -X "$1" "$api/api/v1$2" || status=$?
-    fi
-    rm -f "$header"
-    return "$status"
-}
 # The manifest names the agents the image holds; an image release older than it registers without.
+# naos-api in the api container writes it, audited as the system: the installer holds no login.
 register_image() {
-    if operator GET /images | grep -q "\"sha256:$stamped_image_sha256\""; then
-        return
-    fi
     base="https://github.com/$repo/releases/download/image-$stamped_image"
     manifest=
     if [ -n "$stamped_manifest_sha256" ]; then
@@ -602,8 +585,8 @@ register_image() {
         say "image release $stamped_image has no agents manifest, so the image states no agents"
     fi
     body="{\"id\": \"naos-agents-$stamped_image\", \"version\": \"$stamped_image\", \"digest\": \"sha256:$stamped_image_sha256\", \"url\": \"$base/naos-agents-$stamped_image.qcow2\"$manifest}"
-    operator POST /images "$body" >/dev/null || fail "could not register image $stamped_image"
-    say "registered image naos-agents-$stamped_image"
+    printf '%s' "$body" | compose exec -T api naos-api register-image --body - ||
+        fail "could not register image $stamped_image"
 }
 
 wait_healthy() {
@@ -700,11 +683,11 @@ case "$bind" in
 127.* | ::1 | localhost) ;;
 *)
     if [ -z "$expose" ] && interactive; then
-        printf '%s [y/N]: ' "the web ui acts as the operator; publish it on $bind behind an authenticating proxy?" >/dev/tty
+        printf '%s [y/N]: ' "logins to the web ui would cross the network; publish it on $bind behind a TLS proxy?" >/dev/tty
         read -r answer </dev/tty || answer=
         case "$answer" in [yY]*) expose=yes ;; esac
     fi
-    [ -n "$expose" ] || fail "--bind $bind publishes the web ui, which acts as the operator, beyond this host; pass --expose once a proxy authenticates it"
+    [ -n "$expose" ] || fail "--bind $bind publishes the web ui and its logins beyond this host; pass --expose once a TLS proxy sits in front of it"
     say "set NAOS_WEB_ALLOWED_HOSTS in $env_file to the proxy's host name"
     ;;
 esac
@@ -738,6 +721,7 @@ else
     fetch
 fi
 write_env
+drop_operator_token
 store_mount_roots
 store_allowed_hosts
 store_secret_key
@@ -773,7 +757,7 @@ naos $stamped_release is up.
   web       http://$host:$web_port
   api       $api
   settings  $env_file
-  tokens    $dir/secrets/operator (operator), $dir/secrets/enrollment (runner enrollment)
+  tokens    $dir/secrets/enrollment (runner enrollment)
   mounts    $roots_json
 
 Install a runner on this host with:
@@ -786,6 +770,7 @@ else
 fi
 echo "    --api-url $api --enrollment-token-file $dir/secrets/enrollment"
 
+[ -z "${fresh:-}" ] || say "log in to the web ui as admin with the password admin: it asks for a new one before anything else"
 say "keep a copy of NAOS_SECRET_KEYS from $env_file apart from the database: without it the stored secrets are lost"
 # The version before kept secrets as plain text, and so does the backup of its database.
 if [ -n "$upgrade" ] && ! grep -q NAOS_SECRET_KEYS "$dir/compose.yaml.prev"; then

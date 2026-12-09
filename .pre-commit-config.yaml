@@ -104,7 +104,7 @@ repos:
       # dummy values keep `config` from failing on an operator's empty .env.
       - id: compose-config
         name: docker compose config
-        entry: env NAOS_DB_PASSWORD=x NAOS_OPERATOR_TOKEN_SHA256=x
+        entry: env NAOS_DB_PASSWORD=x
           NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=x NAOS_MASTER_KEYS=x NAOS_MASTER_KID=x
           NAOS_SECRET_KEYS=x NAOS_SECRET_KID=x
           docker compose --file docker/compose.yaml config --quiet
