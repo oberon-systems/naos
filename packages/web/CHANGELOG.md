@@ -1,3 +1,42 @@
+## naos-web-0.4.0 (2026-12-09)
+
+### Breaking Changes
+
+- **web**: NAOS_WEB_OPERATOR_TOKEN_FILE is gone: log in with a user name and password.
+
+### Features
+
+- **web**: manage users and groups from the web
+- **web**: log in as a named user and act with that user's credential
+- **web**: describe the user and group audit events
+- **web**: describe the login and user audit events
+- **web**: say in the secret forms what a final newline does
+- **web**: size the terminal font with A-, A+ and a reset
+- **mcp**: list the tools of a server and edit the rules as json
+- **web**: show the first model as the default start model
+- **web**: draw the terminal with xterm 6 and WebGL
+- **web**: take the subscription token from a mounted secret
+- **web**: show the agents of an image and the start models
+- **api**: keep the agents of an image and a start model per agent
+- **web**: warn about plain http mcp servers
+- **web**: pick a subscription for an anthropic provider
+- **mcp**: reach MCP servers on the runner's host over plain http
+- **model**: run Claude Code on a subscription
+- **harness**: add Codex and Kimi Code
+- **harness**: choose the agent of a run
+- **web**: set the mount path of a secret
+- **runner**: mount granted secrets in the VM from memory
+
+### Bug Fixes
+
+- **web**: sign the terminal hint with naos-api sign
+- **web**: reload a page left open across an upgrade
+- **mcp**: show the tool suggestions and send pasted keys
+- **web**: keep run cards from overlapping in a short panel
+- **web**: show a changed secret mount in the audit
+- **model**: refuse what makes the provider act for the guest
+- **web**: answer every loopback address
+
 ## naos-web-0.3.0 (2026-11-29)
 
 ### Features
