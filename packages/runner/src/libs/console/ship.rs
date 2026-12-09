@@ -99,7 +99,7 @@ impl<A: Api> Shipper<A> {
             .await;
             if let Some(size) = report.size {
                 if self.sized.get(&vm.vm_id) != Some(&size) {
-                    match control::resize(&paths.control(), size.0, size.1) {
+                    match control::resize(&paths.control(), size.0, size.1, false).await {
                         Ok(()) => {
                             self.sized.insert(vm.vm_id.clone(), size);
                         }

@@ -1696,6 +1696,86 @@ run_completed() {
     [ "$(run="$1" run_status)" = COMPLETED ]
 }
 
+checkpoint_is() {
+    [ "$(acurl -fsS "$api/api/v1/runs/$1/checkpoints/$2" | field status)" = "$3" ]
+}
+
+run_is() {
+    [ "$(run="$1" run_status)" = "$2" ]
+}
+
+# The entries of a checkpoint or of the final merge, as `path change skipped_before` lines.
+entries_of() {
+    acurl -fsS "$1" | "$VENV/bin/python" -c '
+import json, sys
+for entry in json.load(sys.stdin)["entries"]:
+    print(entry["path"], entry["change"], bool(entry.get("skipped_before")))
+'
+}
+
+# A Run merges part of its work while it keeps writing: the merged file reaches the host at once,
+# and the final diff holds only the rest, the file left out flagged as skipped before.
+check_checkpoint() {
+    local beta="$TEMP_DIR/workspaces/beta" log="$TEMP_DIR/checkpoint.log" mount run_id seq path
+    mkdir -p "$beta"
+    printf 'kept\n' >"$beta/kept.txt"
+    mount="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$beta", "mode": "rw"}}}
+EOF
+    )"
+    run_id="$(
+        acurl -fsS -H "Idempotency-Key: checkpoint" "$api/api/v1/runs" -d @- <<EOF | field id
+{"image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8},
+ "mounts": {"policy": "$mount"}, "model": {"policy": "$model_policy"}, "merge": {"policy": "ask"}}
+EOF
+    )"
+    wait_for 300 side_booted "$run_id"
+    # shellcheck disable=SC2016  # the guest shell expands these, not this one
+    run="$run_id" console_log="$log" guest_wait=5 guest \
+        'grep -q fsfreeze /usr/local/bin/naos-resize && echo "CHECKPOINT-READY-$((6 * 7))"' \
+        "cd /naos/beta" \
+        "printf 'first\\n' > first.txt" \
+        "printf 'second\\n' > second.txt" \
+        "( while :; do date +%s%N > busy.txt; sleep 0.2; done ) &"
+    if ! grep -q CHECKPOINT-READY-42 "$log"; then
+        echo "the image cannot freeze its workspace, the checkpoint is not tried" >&2
+        stop_agents "$run_id"
+        return
+    fi
+    seq="$(acurl -fsS -X POST "$api/api/v1/runs/$run_id/checkpoints" | field seq)"
+    wait_for 120 checkpoint_is "$run_id" "$seq" waiting
+    entries_of "$api/api/v1/runs/$run_id/checkpoints/$seq" >"$TEMP_DIR/checkpoint-entries"
+    for path in first.txt second.txt busy.txt; do
+        grep -q "^$path created False$" "$TEMP_DIR/checkpoint-entries" ||
+            fail "the checkpoint does not hold $path as created"
+    done
+    grep '"event":"checkpoint_frozen"' "$TEMP_DIR/agent.log" | grep -q "\"run_id\":\"$run_id\"" ||
+        fail "the runner did not audit the freeze"
+    acurl -fsS -o /dev/null "$api/api/v1/runs/$run_id/checkpoints/$seq/merge" \
+        -d '{"paths": ["first.txt"]}'
+    wait_for 60 checkpoint_is "$run_id" "$seq" applied
+    [ "$(cat "$beta/first.txt")" = first ] || fail "the checkpoint did not merge first.txt"
+    [ ! -e "$beta/second.txt" ] || fail "the checkpoint merged a path it was not told to"
+    run_is "$run_id" STARTED || fail "the checkpoint ended the run"
+    # shellcheck disable=SC2016  # the guest shell expands it, not this one
+    run="$run_id" console_log="$log" guest_wait=5 guest \
+        'echo "CHECKPOINT-ALIVE-$((6 * 7)) $(cat /naos/beta/first.txt)"'
+    grep -q 'CHECKPOINT-ALIVE-42 first' "$log" || fail "the guest did not go on after the checkpoint"
+    web_post "$run_id" stop >/dev/null
+    wait_for 120 run_is "$run_id" WAITING_MERGE
+    entries_of "$api/api/v1/runs/$run_id/merge" >"$TEMP_DIR/final-entries"
+    ! grep -q '^first.txt ' "$TEMP_DIR/final-entries" || fail "the final diff holds the merged path"
+    grep -q '^second.txt created True$' "$TEMP_DIR/final-entries" ||
+        fail "the path left out unchanged is not flagged skipped before"
+    grep -q '^busy.txt created False$' "$TEMP_DIR/final-entries" ||
+        fail "the path that changed after the checkpoint is flagged skipped before"
+    acurl -fsS -o /dev/null "$api/api/v1/runs/$run_id/merge" -d '{"paths": ["second.txt"]}'
+    wait_for 120 run_completed "$run_id"
+    [ "$(cat "$beta/second.txt")" = second ] || fail "the final merge did not take second.txt"
+}
+
 # A Run keeps its slot until it ends, and the next two need theirs.
 stop_agents() {
     local run_id
@@ -2365,4 +2445,6 @@ echo "starting two runs side by side, each with its own mcp policy and secret...
 check_isolation
 echo "starting a run with each agent and sending messages through them..."
 check_agents
+echo "merging part of a run while it keeps writing..."
+check_checkpoint
 echo "smoke test passed"

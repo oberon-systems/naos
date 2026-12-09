@@ -120,6 +120,26 @@ impl fmt::Debug for RunCredential {
     }
 }
 
+/// Where an open checkpoint stands; the API stops naming it once it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckpointStatus {
+    Requested,
+    Collecting,
+    Waiting,
+    #[serde(other)]
+    Other,
+}
+
+/// A merge asked for while the Run keeps going.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Checkpoint {
+    pub seq: u64,
+    pub status: CheckpointStatus,
+    #[serde(default)]
+    pub decision: Option<Decision>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct DesiredRun {
     pub id: String,
@@ -142,6 +162,9 @@ pub struct DesiredRun {
     /// What to merge, once the policy or an operator decided it.
     #[serde(default)]
     pub merge: Option<Decision>,
+    /// An API older than checkpoints sends none.
+    #[serde(default)]
+    pub checkpoint: Option<Checkpoint>,
 }
 
 impl DesiredRun {
@@ -183,6 +206,17 @@ pub struct MergeReport<'a> {
     pub lease_id: &'a str,
     #[serde(flatten)]
     pub outcome: &'a Outcome,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LeaseReport<'a> {
+    pub lease_id: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckpointFailure<'a> {
+    pub lease_id: &'a str,
+    pub reason: &'a str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -258,6 +292,39 @@ pub trait Api {
         events: &[Event],
     ) -> impl Future<Output = Result<EventsReply, AgentError>> + Send;
 
+    /// Says the runner took the checkpoint on; repeating it is harmless.
+    fn checkpoint_collecting(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &LeaseReport<'_>,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
+
+    fn report_checkpoint_diff(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &DiffReport<'_>,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
+
+    fn report_checkpoint_merge(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &MergeReport<'_>,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
+
+    fn fail_checkpoint(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &CheckpointFailure<'_>,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
+
     /// Appends console output at `offset`; the reply is how far the API now holds it.
     fn report_console(
         &self,
@@ -320,6 +387,33 @@ impl HttpApi {
         }
         let body = capped(response, MAX_BODY).await?;
         serde_json::from_slice(&body).map_err(|err| AgentError::Transport(err.to_string()))
+    }
+
+    async fn checkpoint(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        step: &str,
+        body: &impl Serialize,
+        timeout: Duration,
+    ) -> Result<(), AgentError> {
+        let seq = seq.to_string();
+        let segments = [
+            credentials.runner_id.as_str(),
+            "runs",
+            run_id,
+            "checkpoints",
+            &seq,
+            step,
+        ];
+        let request = self
+            .client
+            .post(self.url(&segments)?)
+            .bearer_auth(&credentials.token)
+            .timeout(timeout)
+            .json(body);
+        Self::send::<serde_json::Value>(request).await.map(|_| ())
     }
 
     async fn failure(response: Response) -> AgentError {
@@ -429,6 +523,57 @@ impl Api for HttpApi {
             .timeout(REPORT_TIMEOUT)
             .json(&EventReport { events });
         Self::send(request).await
+    }
+
+    async fn checkpoint_collecting(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &LeaseReport<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint(
+            credentials,
+            run_id,
+            seq,
+            "collecting",
+            report,
+            REQUEST_TIMEOUT,
+        )
+        .await
+    }
+
+    async fn report_checkpoint_diff(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &DiffReport<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint(credentials, run_id, seq, "diff", report, REPORT_TIMEOUT)
+            .await
+    }
+
+    async fn report_checkpoint_merge(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &MergeReport<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint(credentials, run_id, seq, "merge", report, REQUEST_TIMEOUT)
+            .await
+    }
+
+    async fn fail_checkpoint(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &CheckpointFailure<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint(credentials, run_id, seq, "fail", report, REQUEST_TIMEOUT)
+            .await
     }
 
     async fn report_console(

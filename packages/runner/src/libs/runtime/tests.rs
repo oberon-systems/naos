@@ -1393,3 +1393,129 @@ async fn a_harness_the_runner_does_not_know_fails_before_the_image_is_fetched() 
     assert_eq!(source.calls(), 0);
     assert!(vm_dirs(&dir).is_empty());
 }
+
+/// A copy of the upper disk as checkpoint `seq` took it, holding `new.txt`, with its diff.
+fn checkpoint_copy(vm_dir: &Path, host: &Path, seq: u64) -> VmPaths {
+    let paths = VmPaths::new(vm_dir.to_path_buf());
+    let at = paths.checkpoint(seq);
+    fs::create_dir_all(&at).expect("mkdir");
+    let source = at.join("new.src");
+    fs::write(&source, "new\n").expect("source");
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o644)).expect("chmod");
+    ext4_image(
+        &at,
+        "upper.img",
+        "mkdir data\nmkdir work\ncd data\nwrite new.src new.txt\n",
+    );
+    for scratch in ["new.src", "upper.img.debugfs"] {
+        fs::remove_file(at.join(scratch)).expect("scratch");
+    }
+    let diff = overlay::collect(&paths.checkpoint_upper(seq), host).expect("collect");
+    fs::write(
+        paths.checkpoint_diff(seq),
+        serde_json::to_vec(&diff).expect("json"),
+    )
+    .expect("diff");
+    paths
+}
+
+#[tokio::test]
+async fn a_checkpoint_merges_from_its_copy_and_keeps_its_record_under_merge() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let runtime =
+        QemuRuntime::new(&config(&dir, "/bin/false", fake_qemu_img(&dir))).expect("runtime");
+    let (vm, vm_dir) = stopped_vm(&dir);
+    let host = dir.path().join("alpha");
+    fs::create_dir(&host).expect("workspace");
+    let mut run = desired_run("run_a", RunStatus::Started);
+    with_workspace(&mut run, &host, "rw");
+    let paths = checkpoint_copy(&vm_dir, &host, 2);
+
+    let diff = runtime.checkpoint(&run, &vm, 2).await.expect("checkpoint");
+    assert_eq!(diff.entries[0].path, "new.txt");
+    let decision = Decision {
+        paths: vec!["new.txt".into()],
+        ..Decision::default()
+    };
+    let outcome = runtime
+        .merge_checkpoint(&run, &vm, 2, &decision)
+        .await
+        .expect("merge");
+
+    assert!(matches!(outcome, Outcome::Applied(ref report) if report.applied == ["new.txt"]));
+    assert_eq!(
+        fs::read_to_string(host.join("new.txt")).expect("merged"),
+        "new\n"
+    );
+    assert!(paths.checkpoint_merge(2).join("result.json").exists());
+    assert!(!paths.diff().exists());
+}
+
+#[tokio::test]
+async fn a_checkpoint_of_a_run_without_a_writable_workspace_is_refused_before_any_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let runtime =
+        QemuRuntime::new(&config(&dir, "/bin/false", fake_qemu_img(&dir))).expect("runtime");
+    let (vm, vm_dir) = stopped_vm(&dir);
+    let host = dir.path().join("alpha");
+    fs::create_dir(&host).expect("workspace");
+    let mut run = desired_run("run_a", RunStatus::Started);
+    with_workspace(&mut run, &host, "ro");
+
+    let refused = runtime.checkpoint(&run, &vm, 1).await;
+
+    assert!(matches!(
+        refused,
+        Err(AgentError::Checkpoint { reason, .. }) if reason == SNAPSHOT_FAILED
+    ));
+    assert!(!VmPaths::new(vm_dir).checkpoints().exists());
+}
+
+#[test]
+fn only_the_open_checkpoint_keeps_its_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = VmPaths::new(dir.path().to_path_buf());
+    for seq in [1, 2] {
+        fs::create_dir_all(paths.checkpoint(seq)).expect("mkdir");
+        fs::write(paths.checkpoint_upper(seq), "copy").expect("copy");
+        fs::write(paths.checkpoint_diff(seq), "{}").expect("diff");
+    }
+
+    prune_checkpoints(&paths, Some(2)).expect("prune");
+    assert!(!paths.checkpoint_upper(1).exists());
+    assert!(paths.checkpoint_diff(1).exists());
+    assert!(paths.checkpoint_upper(2).exists());
+
+    prune_checkpoints(&paths, None).expect("prune");
+    assert!(!paths.checkpoint_upper(2).exists());
+    prune_checkpoints(&VmPaths::new(dir.path().join("none")), None).expect("nothing to prune");
+}
+
+#[tokio::test]
+async fn destroying_a_vm_archives_its_checkpoints_and_they_are_found_there() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let runtime =
+        QemuRuntime::new(&config(&dir, "/bin/false", fake_qemu_img(&dir))).expect("runtime");
+    let (vm, vm_dir) = stopped_vm(&dir);
+    let meta = json!({"vm_id": vm.vm_id, "run_id": "run_a", "image_id": "img_a",
+        "digest": "sha256:a", "workspace": "/srv/alpha"});
+    fs::write(vm_dir.join("vm.json"), meta.to_string()).expect("meta");
+    fs::write(vm_dir.join("upper.img"), "upper").expect("upper");
+    let paths = VmPaths::new(vm_dir.clone());
+    fs::create_dir_all(paths.checkpoint(3)).expect("mkdir");
+    fs::write(paths.checkpoint_diff(3), r#"{"entries": []}"#).expect("diff");
+    let runs = dir.path().join("runs");
+
+    assert_eq!(
+        checkpoint_of(&runs, "run_a", 3).expect("live").0.dir,
+        vm_dir
+    );
+    runtime.destroy(&vm).await.expect("destroy");
+
+    let archived = runs.join(ARCHIVE_DIR).join(&vm.vm_id);
+    let (found, workspace) = checkpoint_of(&runs, "run_a", 3).expect("archived");
+    assert_eq!(found.dir, archived);
+    assert_eq!(workspace, Some(PathBuf::from("/srv/alpha")));
+    assert!(checkpoint_of(&runs, "run_a", 4).is_none());
+    assert!(checkpoint_of(&runs, "run_b", 3).is_none());
+}

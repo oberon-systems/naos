@@ -25,6 +25,7 @@ use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 
 use crate::libs::api::DesiredRun;
 use crate::libs::audit;
+use crate::libs::checkpoint::{self, COLLECTION_FAILED, MERGE_FAILED, SNAPSHOT_FAILED};
 use crate::libs::config::{prepare_private_dir, RuntimeConfig};
 use crate::libs::error::{unparsed, AgentError};
 use crate::libs::ids::random_hex;
@@ -103,6 +104,24 @@ pub trait Runtime {
         &self,
         run: &DesiredRun,
         vm: &LocalVm,
+        decision: &Decision,
+    ) -> impl Future<Output = Result<Outcome, AgentError>> + Send;
+
+    /// Copies the upper disk of a running VM and writes the diff of that copy once; repeating it
+    /// returns the same diff.
+    fn checkpoint(
+        &self,
+        run: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
+    ) -> impl Future<Output = Result<Diff, AgentError>> + Send;
+
+    /// Applies the decided part of a checkpoint's diff from its copy; the VM keeps running.
+    fn merge_checkpoint(
+        &self,
+        run: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
         decision: &Decision,
     ) -> impl Future<Output = Result<Outcome, AgentError>> + Send;
 
@@ -493,7 +512,13 @@ impl QemuRuntime {
             Err(err) if err.kind() != ErrorKind::AlreadyExists => return Err(err.into()),
             _ => {}
         }
-        for kept in [paths.upper(), paths.diff(), paths.merge(), paths.meta()] {
+        for kept in [
+            paths.upper(),
+            paths.diff(),
+            paths.merge(),
+            paths.meta(),
+            paths.checkpoints(),
+        ] {
             let Some(name) = kept.file_name() else {
                 continue;
             };
@@ -785,8 +810,9 @@ impl Runtime for QemuRuntime {
 
     async fn sync(&self, run: &DesiredRun, vm: &LocalVm) -> Result<(), AgentError> {
         self.register(run)?;
-        self.attach(run, vm, &self.paths(&vm.vm_id)?);
-        Ok(())
+        let paths = self.paths(&vm.vm_id)?;
+        self.attach(run, vm, &paths);
+        prune_checkpoints(&paths, run.checkpoint.as_ref().map(|open| open.seq))
     }
 
     async fn stop(&self, vm: &LocalVm) -> Result<(), AgentError> {
@@ -863,6 +889,79 @@ impl Runtime for QemuRuntime {
                 report.exported.len(),
             ),
             Outcome::Conflict { conflicts } => audit::merge_conflict(&vm.run_id, conflicts.len()),
+        }
+        Ok(outcome)
+    }
+
+    async fn checkpoint(
+        &self,
+        run: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
+    ) -> Result<Diff, AgentError> {
+        let paths = self.paths(&vm.vm_id)?;
+        if let Ok(raw) = fs::read(paths.checkpoint_diff(seq)) {
+            return serde_json::from_slice(&raw).map_err(runtime_error);
+        }
+        let workspace = writable(run)?;
+        let dir = paths.checkpoint(seq);
+        // A copy a stopped runner left halfway is taken again from the start.
+        match fs::remove_dir_all(&dir) {
+            Err(err) if err.kind() != ErrorKind::NotFound => return Err(err.into()),
+            _ => {}
+        }
+        prepare_private_dir(&paths.checkpoints())?;
+        DirBuilder::new().mode(0o700).create(&dir)?;
+        checkpoint::snapshot(&paths, &vm.run_id, seq).await?;
+        let upper = paths.checkpoint_upper(seq);
+        let diff = tokio::task::spawn_blocking(move || overlay::collect(&upper, &workspace))
+            .await
+            .map_err(|err| checkpoint::failed(COLLECTION_FAILED, err))?
+            .map_err(|err| checkpoint::failed(COLLECTION_FAILED, err))?;
+        let staged = dir.join("diff.json.tmp");
+        write_private(&staged, &serde_json::to_vec(&diff).map_err(runtime_error)?)?;
+        fs::rename(&staged, paths.checkpoint_diff(seq))?;
+        audit::checkpoint_collected(&vm.run_id, seq, diff.entries.len(), diff.rejected());
+        Ok(diff)
+    }
+
+    async fn merge_checkpoint(
+        &self,
+        run: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
+        decision: &Decision,
+    ) -> Result<Outcome, AgentError> {
+        let paths = self.paths(&vm.vm_id)?;
+        let workspace = writable(run)?;
+        let raw = fs::read(paths.checkpoint_diff(seq))
+            .map_err(|err| checkpoint::failed(MERGE_FAILED, err))?;
+        let diff: Diff =
+            serde_json::from_slice(&raw).map_err(|err| checkpoint::failed(MERGE_FAILED, err))?;
+        let decision = decision.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            overlay::merge::merge(
+                &paths.checkpoint_upper(seq),
+                Some(&workspace),
+                &diff,
+                &decision,
+                &paths.checkpoint_merge(seq),
+            )
+        })
+        .await
+        .map_err(|err| checkpoint::failed(MERGE_FAILED, err))?
+        .map_err(|err| checkpoint::failed(MERGE_FAILED, err))?;
+        match &outcome {
+            Outcome::Applied(report) => audit::checkpoint_applied(
+                &vm.run_id,
+                seq,
+                report.applied.len(),
+                report.backed_up.len(),
+                report.exported.len(),
+            ),
+            Outcome::Conflict { conflicts } => {
+                audit::checkpoint_conflict(&vm.run_id, seq, conflicts.len());
+            }
         }
         Ok(outcome)
     }
@@ -1198,6 +1297,38 @@ async fn terminate(vm_id: &str) -> Result<(), AgentError> {
     }
 }
 
+/// The host workspace of a Run that writes, which a checkpoint compares and merges against.
+fn writable(run: &DesiredRun) -> Result<PathBuf, AgentError> {
+    workspace_of(run)
+        .map_err(|err| checkpoint::failed(SNAPSHOT_FAILED, err))?
+        .filter(|workspace| workspace.mode == WorkspaceMode::ReadWrite)
+        .map(|workspace| workspace.host)
+        .ok_or_else(|| checkpoint::failed(SNAPSHOT_FAILED, "the run has no writable workspace"))
+}
+
+/// Drops the copies of every checkpoint but the open one; their diffs and merge records stay.
+fn prune_checkpoints(paths: &VmPaths, open: Option<u64>) -> Result<(), AgentError> {
+    let entries = match fs::read_dir(paths.checkpoints()) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    };
+    for entry in entries {
+        let seq = entry?
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u64>().ok());
+        let Some(seq) = seq.filter(|seq| Some(*seq) != open) else {
+            continue;
+        };
+        match fs::remove_file(paths.checkpoint_upper(seq)) {
+            Err(err) if err.kind() != ErrorKind::NotFound => return Err(err.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
     let Some(document) = run.policies.get("mount").and_then(Option::as_ref) else {
         return Ok(None);
@@ -1350,6 +1481,22 @@ pub fn changes_of(vm_dir: &Path, run_id: &str) -> Option<(VmPaths, Option<PathBu
             let meta = read_meta(&entry.path())?;
             let paths = VmPaths::new(entry.path());
             (meta.run_id == run_id && paths.diff().is_file()).then_some((paths, meta.workspace))
+        })
+}
+
+/// Where one checkpoint of `run_id` lies, in its VM directory or under `archive/`, with the
+/// workspace it was collected against.
+pub fn checkpoint_of(vm_dir: &Path, run_id: &str, seq: u64) -> Option<(VmPaths, Option<PathBuf>)> {
+    let live = fs::read_dir(vm_dir).ok()?;
+    let archived = fs::read_dir(vm_dir.join(ARCHIVE_DIR)).into_iter().flatten();
+    live.chain(archived)
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(is_vm_id))
+        .find_map(|entry| {
+            let meta = read_meta(&entry.path())?;
+            let paths = VmPaths::new(entry.path());
+            (meta.run_id == run_id && paths.checkpoint_diff(seq).is_file())
+                .then_some((paths, meta.workspace))
         })
 }
 

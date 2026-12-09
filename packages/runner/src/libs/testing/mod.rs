@@ -9,9 +9,9 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::libs::api::{
-    Api, Beat, Console, ConsoleReply, DesiredRun, DesiredState, DiffReport, EventsReply,
-    HeartbeatReply, ImageRef, IssuedToken, LeaseGrant, MergeReport, Registration, RunSpec,
-    RunStatus, RuntimeSpec, Transition,
+    Api, Beat, CheckpointFailure, Console, ConsoleReply, DesiredRun, DesiredState, DiffReport,
+    EventsReply, HeartbeatReply, ImageRef, IssuedToken, LeaseGrant, LeaseReport, MergeReport,
+    Registration, RunSpec, RunStatus, RuntimeSpec, Transition,
 };
 use crate::libs::audit::Event;
 use crate::libs::credentials::Credentials;
@@ -104,6 +104,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         secrets: BTreeMap::new(),
         mounts: BTreeMap::new(),
         merge: None,
+        checkpoint: None,
     }
 }
 
@@ -149,6 +150,7 @@ pub struct FakeApi {
     consoles: Mutex<BTreeMap<String, Vec<u8>>>,
     console_limit: Mutex<Option<usize>>,
     console_size: Mutex<Option<(u16, u16)>>,
+    checkpoints: Mutex<Vec<(String, u64, String)>>,
     pub registrations: AtomicUsize,
 }
 
@@ -205,6 +207,15 @@ impl FakeApi {
 
     pub fn merges(&self) -> Vec<(String, Outcome)> {
         lock(&self.merges).clone()
+    }
+
+    /// Every checkpoint report in order: the run, the checkpoint and what was said.
+    pub fn checkpoints(&self) -> Vec<(String, u64, String)> {
+        lock(&self.checkpoints).clone()
+    }
+
+    fn checkpoint_said(&self, run_id: &str, seq: u64, said: String) {
+        lock(&self.checkpoints).push((run_id.into(), seq, said));
     }
 
     pub fn console(&self, run_id: &str) -> Vec<u8> {
@@ -347,6 +358,54 @@ impl Api for FakeApi {
         })
     }
 
+    async fn checkpoint_collecting(
+        &self,
+        _: &Credentials,
+        run_id: &str,
+        seq: u64,
+        _: &LeaseReport<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint_said(run_id, seq, "collecting".into());
+        Ok(())
+    }
+
+    async fn report_checkpoint_diff(
+        &self,
+        _: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &DiffReport<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint_said(run_id, seq, format!("diff {}", report.entries.len()));
+        Ok(())
+    }
+
+    async fn report_checkpoint_merge(
+        &self,
+        _: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &MergeReport<'_>,
+    ) -> Result<(), AgentError> {
+        let outcome = match report.outcome {
+            Outcome::Applied(_) => "merge applied",
+            Outcome::Conflict { .. } => "merge conflict",
+        };
+        self.checkpoint_said(run_id, seq, outcome.into());
+        Ok(())
+    }
+
+    async fn fail_checkpoint(
+        &self,
+        _: &Credentials,
+        run_id: &str,
+        seq: u64,
+        report: &CheckpointFailure<'_>,
+    ) -> Result<(), AgentError> {
+        self.checkpoint_said(run_id, seq, format!("fail {}", report.reason));
+        Ok(())
+    }
+
     async fn report_console(
         &self,
         _: &Credentials,
@@ -430,6 +489,9 @@ pub struct FakeRuntime {
     merge_outcome: Mutex<Option<Outcome>>,
     ensure_delay: Mutex<Duration>,
     revoked: AtomicUsize,
+    checkpoint_error: Mutex<Option<&'static str>>,
+    checkpointed: Mutex<Vec<(LocalVm, u64)>>,
+    checkpoint_merged: Mutex<Vec<(LocalVm, u64, Decision)>>,
 }
 
 impl FakeRuntime {
@@ -490,6 +552,29 @@ impl FakeRuntime {
     pub fn revoked(&self) -> usize {
         self.revoked.load(Ordering::SeqCst)
     }
+
+    /// Every checkpoint taken or applied from now on fails with this reason.
+    pub fn fail_checkpoints(&self, reason: &'static str) {
+        *lock(&self.checkpoint_error) = Some(reason);
+    }
+
+    pub fn checkpointed(&self) -> Vec<(LocalVm, u64)> {
+        lock(&self.checkpointed).clone()
+    }
+
+    pub fn checkpoint_merged(&self) -> Vec<(LocalVm, u64, Decision)> {
+        lock(&self.checkpoint_merged).clone()
+    }
+
+    fn checkpoint_failure(&self) -> Result<(), AgentError> {
+        match *lock(&self.checkpoint_error) {
+            Some(reason) => Err(AgentError::Checkpoint {
+                reason,
+                detail: "fake".into(),
+            }),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Runtime for FakeRuntime {
@@ -548,6 +633,26 @@ impl Runtime for FakeRuntime {
         decision: &Decision,
     ) -> Result<Outcome, AgentError> {
         lock(&self.merged).push((vm.clone(), decision.clone()));
+        Ok(lock(&self.merge_outcome)
+            .clone()
+            .unwrap_or_else(|| Outcome::Applied(Report::default())))
+    }
+
+    async fn checkpoint(&self, _: &DesiredRun, vm: &LocalVm, seq: u64) -> Result<Diff, AgentError> {
+        self.checkpoint_failure()?;
+        lock(&self.checkpointed).push((vm.clone(), seq));
+        Ok(Diff::default())
+    }
+
+    async fn merge_checkpoint(
+        &self,
+        _: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
+        decision: &Decision,
+    ) -> Result<Outcome, AgentError> {
+        self.checkpoint_failure()?;
+        lock(&self.checkpoint_merged).push((vm.clone(), seq, decision.clone()));
         Ok(lock(&self.merge_outcome)
             .clone()
             .unwrap_or_else(|| Outcome::Applied(Report::default())))

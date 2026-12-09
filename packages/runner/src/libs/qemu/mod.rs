@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
@@ -107,6 +107,28 @@ impl VmPaths {
 
     pub fn merge(&self) -> PathBuf {
         self.dir.join("merge")
+    }
+
+    pub fn checkpoints(&self) -> PathBuf {
+        self.dir.join("checkpoints")
+    }
+
+    /// The copy of the upper disk one checkpoint took, and the diff collected from it.
+    pub fn checkpoint(&self, seq: u64) -> PathBuf {
+        self.checkpoints().join(seq.to_string())
+    }
+
+    pub fn checkpoint_upper(&self, seq: u64) -> PathBuf {
+        self.checkpoint(seq).join("upper.img")
+    }
+
+    pub fn checkpoint_diff(&self, seq: u64) -> PathBuf {
+        self.checkpoint(seq).join("diff.json")
+    }
+
+    /// Kept under the Run's merge directory, so the archive takes it along.
+    pub fn checkpoint_merge(&self, seq: u64) -> PathBuf {
+        self.merge().join("checkpoints").join(seq.to_string())
     }
 }
 
@@ -255,35 +277,44 @@ pub fn argv(
 }
 
 pub async fn qmp(socket: &Path, command: &str) -> Result<(), AgentError> {
-    tokio::time::timeout(QMP_TIMEOUT, session(socket, command))
+    execute(socket, command, Value::Null).await.map(drop)
+}
+
+/// Runs one QMP command with its arguments and returns what it answered.
+pub async fn execute(socket: &Path, command: &str, arguments: Value) -> Result<Value, AgentError> {
+    tokio::time::timeout(QMP_TIMEOUT, session(socket, command, arguments))
         .await
         .map_err(|_| AgentError::Runtime(format!("qmp {command} timed out")))?
 }
 
-async fn session(socket: &Path, command: &str) -> Result<(), AgentError> {
+async fn session(socket: &Path, command: &str, arguments: Value) -> Result<Value, AgentError> {
     let stream = UnixStream::connect(socket).await?;
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     lines.next_line().await?;
-    for execute in ["qmp_capabilities", command] {
-        let request = format!("{}\n", json!({ "execute": execute }));
-        write.write_all(request.as_bytes()).await?;
-        loop {
+    let mut answer = Value::Null;
+    for (execute, arguments) in [("qmp_capabilities", Value::Null), (command, arguments)] {
+        let mut request = json!({ "execute": execute });
+        if !arguments.is_null() {
+            request["arguments"] = arguments;
+        }
+        write.write_all(format!("{request}\n").as_bytes()).await?;
+        answer = loop {
             let line = lines
                 .next_line()
                 .await?
                 .ok_or_else(|| AgentError::Runtime(format!("qmp closed during {execute}")))?;
-            let reply: serde_json::Value = serde_json::from_str(&line)
+            let reply: Value = serde_json::from_str(&line)
                 .map_err(|err| AgentError::Runtime(format!("qmp reply: {err}")))?;
-            if reply.get("return").is_some() {
-                break;
+            if let Some(answer) = reply.get("return") {
+                break answer.clone();
             }
             if let Some(error) = reply.get("error") {
                 return Err(AgentError::Runtime(format!("qmp {execute}: {error}")));
             }
-        }
+        };
     }
-    Ok(())
+    Ok(answer)
 }
 
 #[cfg(test)]

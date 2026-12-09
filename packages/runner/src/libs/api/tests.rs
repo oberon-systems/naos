@@ -1,10 +1,12 @@
 use crate::libs::api::{
-    safe_segment, Api, Beat, Console, HttpApi, RunStatus, Transition, MAX_BODY,
+    safe_segment, Api, Beat, CheckpointFailure, CheckpointStatus, Console, DiffReport, HttpApi,
+    LeaseReport, MergeReport, RunStatus, Transition, MAX_BODY,
 };
 use crate::libs::audit::Event;
 use crate::libs::config::parse_api_url;
 use crate::libs::credentials::Credentials;
 use crate::libs::error::AgentError;
+use crate::libs::overlay::merge::{Outcome, Report};
 use crate::libs::placement::Placement;
 use serde_json::json;
 use wiremock::matchers::{body_bytes, body_json, header, method, path, query_param};
@@ -362,6 +364,114 @@ async fn console_output_is_posted_raw_at_its_offset() {
         .expect("reported");
 
     assert_eq!(reply.offset, 13);
+}
+
+#[tokio::test]
+async fn a_desired_run_carries_its_open_checkpoint_and_reads_an_unknown_status() {
+    let server = MockServer::start().await;
+    let run = |id: &str, checkpoint: serde_json::Value| {
+        json!({
+            "id": id,
+            "status": "STARTED",
+            "spec": {
+                "image": { "id": "image_alpha", "digest": digest() },
+                "runtime": { "cpu": 1, "memory_mib": 512, "disk_gib": 1 },
+            },
+            "image_url": IMAGE_URL,
+            "checkpoint": checkpoint,
+        })
+    };
+    Mock::given(path(format!("{RUNNER}/runs")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "lease_id": "lease_alpha",
+            "runs": [
+                run("run_a", json!({"seq": 2, "status": "waiting", "decision": {"paths": ["a.txt"]}})),
+                run("run_b", json!({"seq": 1, "status": "paused", "decision": null})),
+                run("run_c", serde_json::Value::Null),
+            ],
+        })))
+        .mount(&server)
+        .await;
+
+    let state = api(&server).desired(&credentials()).await.expect("desired");
+
+    let open: Vec<_> = state
+        .runs
+        .iter()
+        .map(|run| run.checkpoint.clone())
+        .collect();
+    let first = open[0].as_ref().expect("checkpoint");
+    assert_eq!((first.seq, first.status), (2, CheckpointStatus::Waiting));
+    assert_eq!(
+        first.decision.as_ref().map(|d| d.paths.clone()),
+        Some(vec!["a.txt".into()])
+    );
+    assert_eq!(
+        open[1].as_ref().map(|c| c.status),
+        Some(CheckpointStatus::Other)
+    );
+    assert!(open[2].is_none());
+}
+
+#[tokio::test]
+async fn checkpoint_reports_go_to_their_own_step() {
+    let server = MockServer::start().await;
+    let base = format!("{RUNNER}/runs/run_alpha/checkpoints/3");
+    for (step, body) in [
+        ("collecting", json!({"lease_id": "lease_alpha"})),
+        ("diff", json!({"lease_id": "lease_alpha", "entries": []})),
+        (
+            "merge",
+            json!({"lease_id": "lease_alpha", "outcome": "applied", "applied": [],
+                   "skipped": [], "exported": [], "backed_up": []}),
+        ),
+        (
+            "fail",
+            json!({"lease_id": "lease_alpha", "reason": "guest not frozen"}),
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(format!("{base}/{step}")))
+            .and(header("authorization", "Bearer token-alpha"))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"seq": 3})))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let api = api(&server);
+    let lease = "lease_alpha";
+
+    api.checkpoint_collecting(
+        &credentials(),
+        "run_alpha",
+        3,
+        &LeaseReport { lease_id: lease },
+    )
+    .await
+    .expect("collecting");
+    let diff = DiffReport {
+        lease_id: lease,
+        entries: &[],
+    };
+    api.report_checkpoint_diff(&credentials(), "run_alpha", 3, &diff)
+        .await
+        .expect("diff");
+    let outcome = Outcome::Applied(Report::default());
+    let merge = MergeReport {
+        lease_id: lease,
+        outcome: &outcome,
+    };
+    api.report_checkpoint_merge(&credentials(), "run_alpha", 3, &merge)
+        .await
+        .expect("merge");
+    let failure = CheckpointFailure {
+        lease_id: lease,
+        reason: "guest not frozen",
+    };
+    api.fail_checkpoint(&credentials(), "run_alpha", 3, &failure)
+        .await
+        .expect("fail");
 }
 
 #[test]

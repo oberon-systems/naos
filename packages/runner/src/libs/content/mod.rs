@@ -28,8 +28,7 @@ use crate::libs::mcp::server_tools;
 use crate::libs::network::Unsecured;
 use crate::libs::overlay::content::{self, Piece, Side};
 use crate::libs::overlay::Diff;
-use crate::libs::qemu::VmPaths;
-use crate::libs::runtime::changes_of;
+use crate::libs::runtime::{changes_of, checkpoint_of};
 
 /// How long a dropped socket waits before it is dialled again.
 const RETRY: Duration = Duration::from_secs(5);
@@ -43,6 +42,9 @@ struct Ask {
     side: Side,
     offset: u64,
     length: u64,
+    /// The checkpoint whose copy holds the entry; the final diff when absent.
+    #[serde(default)]
+    checkpoint: Option<u64>,
 }
 
 /// The tools of one registry server, as the policy editor asks for them.
@@ -82,7 +84,8 @@ async fn tools_reply(ask: ToolsAsk, unsecured: Arc<Unsecured>) -> Message {
 /// The collected changes of the Run asked last; a viewer asks many ranges of the same Run.
 struct Changes {
     run_id: String,
-    paths: VmPaths,
+    checkpoint: Option<u64>,
+    upper: PathBuf,
     workspace: Option<PathBuf>,
     diff: Arc<Diff>,
 }
@@ -190,10 +193,13 @@ async fn answer(
     ask: &Ask,
 ) -> Result<Option<Piece>, AgentError> {
     let changes = match kept {
-        Some(changes) if changes.run_id == ask.run_id => changes.clone(),
+        Some(changes) if changes.run_id == ask.run_id && changes.checkpoint == ask.checkpoint => {
+            changes.clone()
+        }
         _ => {
-            let (vm_dir, run_id) = (vm_dir.to_path_buf(), ask.run_id.clone());
-            let found = tokio::task::spawn_blocking(move || locate(&vm_dir, &run_id))
+            let (vm_dir, run_id, checkpoint) =
+                (vm_dir.to_path_buf(), ask.run_id.clone(), ask.checkpoint);
+            let found = tokio::task::spawn_blocking(move || locate(&vm_dir, &run_id, checkpoint))
                 .await
                 .map_err(runtime)??;
             kept.insert(Arc::new(found)).clone()
@@ -207,7 +213,7 @@ async fn answer(
             .get(index)
             .ok_or_else(|| AgentError::Runtime(format!("the diff has no entry {index}")))?;
         content::read(
-            &changes.paths.upper(),
+            &changes.upper,
             changes.workspace.as_deref(),
             entry,
             side,
@@ -219,17 +225,32 @@ async fn answer(
     .map_err(runtime)?
 }
 
-fn locate(vm_dir: &Path, run_id: &str) -> Result<Changes, AgentError> {
-    let (paths, workspace) = changes_of(vm_dir, run_id).ok_or_else(|| {
+fn locate(vm_dir: &Path, run_id: &str, checkpoint: Option<u64>) -> Result<Changes, AgentError> {
+    let found = match checkpoint {
+        Some(seq) => checkpoint_of(vm_dir, run_id, seq).map(|(paths, workspace)| {
+            (
+                paths.checkpoint_upper(seq),
+                paths.checkpoint_diff(seq),
+                workspace,
+            )
+        }),
+        None => changes_of(vm_dir, run_id)
+            .map(|(paths, workspace)| (paths.upper(), paths.diff(), workspace)),
+    };
+    let (upper, diff, workspace) = found.ok_or_else(|| {
         AgentError::Runtime(format!(
             "run {run_id} has no collected changes on this runner"
         ))
     })?;
-    let diff = serde_json::from_slice(&fs::read(paths.diff())?).map_err(runtime)?;
+    let diff = serde_json::from_slice(&fs::read(diff)?).map_err(runtime)?;
     Ok(Changes {
         run_id: run_id.to_owned(),
-        paths,
+        checkpoint,
+        upper,
         workspace,
         diff: Arc::new(diff),
     })
 }
+
+#[cfg(test)]
+mod tests;

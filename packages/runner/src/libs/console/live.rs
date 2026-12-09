@@ -22,6 +22,7 @@ fn socket_config() -> WebSocketConfig {
 use url::Url;
 
 use crate::libs::api::safe_segment;
+use crate::libs::console::control;
 use crate::libs::console::ship::read_at;
 use crate::libs::credentials::Credentials;
 use crate::libs::error::AgentError;
@@ -49,6 +50,9 @@ struct Reply {
     offset: Option<u64>,
     cols: Option<u16>,
     rows: Option<u16>,
+    /// A viewer took the console and wants the screen painted again, whatever its size.
+    #[serde(default)]
+    redraw: bool,
 }
 
 /// One socket per running VM, kept while the VM runs. The console report in
@@ -166,8 +170,6 @@ async fn session(
     // bytes and trips over the chardev's backlog
     let mut to_vm: Option<Keyboard> = None;
     let mut typed_at = Instant::now();
-    // the grid changes rarely, and its port is held the same way
-    let mut control: Option<UnixStream> = None;
     let mut size: Option<(u16, u16)> = None;
     let mut buffer = vec![0u8; CHUNK];
     let mut ticker = tokio::time::interval(poll);
@@ -184,17 +186,16 @@ async fn session(
                             ticker.reset_immediately();
                         }
                         if let (Some(cols), Some(rows)) = (reply.cols, reply.rows) {
-                            if size == Some((cols, rows)) {
+                            if size == Some((cols, rows)) && !reply.redraw {
                                 tracing::debug!(run_id, cols, rows, "guest already has this size");
                             } else {
-                                match resize_in(&mut control, &paths, cols, rows).await {
+                                match control::resize(&paths.control(), cols, rows, reply.redraw).await {
                                     Ok(()) => {
                                         tracing::info!(run_id, cols, rows, "guest told its size");
                                         size = Some((cols, rows));
                                     }
                                     Err(err) => {
                                         tracing::warn!(error = %err, run_id, "console stays its size");
-                                        control = None;
                                     }
                                 }
                             }
@@ -268,24 +269,6 @@ async fn type_in(
     Ok(())
 }
 
-/// Tells the guest the viewer's grid over its control port, held open the same way.
-async fn resize_in(
-    control: &mut Option<UnixStream>,
-    paths: &VmPaths,
-    cols: u16,
-    rows: u16,
-) -> Result<(), AgentError> {
-    let stream = match control {
-        Some(stream) => stream,
-        None => control.insert(UnixStream::connect(paths.control()).await?),
-    };
-    stream
-        .write_all(format!("{{\"cols\":{cols},\"rows\":{rows}}}\n").as_bytes())
-        .await?;
-    stream.flush().await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +308,58 @@ mod tests {
             .into_data();
         assert_eq!(second[..8], (CHUNK as u64).to_be_bytes());
         assert_eq!(&second[8..], b"x");
+        shipping.abort();
+    }
+
+    #[tokio::test]
+    async fn the_guest_is_told_to_redraw_even_when_its_size_holds() {
+        use tokio::io::AsyncBufReadExt;
+
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = VmPaths::new(dir.path().to_path_buf());
+        let guest = tokio::net::UnixListener::bind(paths.control()).expect("control");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let url = format!("ws://{}/console", listener.local_addr().expect("addr"));
+        let credentials = Credentials {
+            runner_id: "rnr_alpha".into(),
+            token: "alpha-token".into(),
+        };
+        let hour = Duration::from_secs(3600);
+        let shipping =
+            tokio::spawn(async move { session(&url, credentials, "run_alpha", paths, hour).await });
+        let (stream, _) = listener.accept().await.expect("accept");
+        let mut api = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("handshake");
+
+        for frame in [
+            r#"{"cols":80,"rows":24}"#,
+            r#"{"cols":80,"rows":24}"#,
+            r#"{"cols":80,"rows":24,"redraw":true}"#,
+        ] {
+            api.send(Message::Text(frame.into())).await.expect("size");
+        }
+        let (control, _) = guest.accept().await.expect("accept");
+        let mut lines = tokio::io::BufReader::new(control).lines();
+        let mut told = Vec::new();
+        for _ in 0..2 {
+            let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+                .await
+                .expect("the guest was not told")
+                .expect("read")
+                .expect("line");
+            told.push(line);
+        }
+
+        assert_eq!(
+            told,
+            vec![
+                r#"{"cols":80,"rows":24}"#.to_owned(),
+                r#"{"cols":80,"rows":24,"redraw":true}"#.to_owned()
+            ]
+        );
         shipping.abort();
     }
 }

@@ -163,6 +163,56 @@ pub fn merge_applied(run_id: &str, applied: usize, backed_up: usize, exported: u
     );
 }
 
+/// How long the guest's writes to its workspace stood still while the copy was started.
+pub fn checkpoint_frozen(run_id: &str, seq: u64, frozen_ms: u128) {
+    audit!(
+        info,
+        "checkpoint_frozen",
+        run_id = run_id,
+        seq = seq,
+        frozen_ms = u64::try_from(frozen_ms).unwrap_or(u64::MAX)
+    );
+}
+
+pub fn checkpoint_collected(run_id: &str, seq: u64, entries: usize, rejected: usize) {
+    audit!(
+        info,
+        "checkpoint_collected",
+        run_id = run_id,
+        seq = seq,
+        entries = entries,
+        rejected = rejected
+    );
+}
+
+pub fn checkpoint_conflict(run_id: &str, seq: u64, conflicts: usize) {
+    audit!(
+        warn,
+        "checkpoint_conflict",
+        run_id = run_id,
+        seq = seq,
+        conflicts = conflicts
+    );
+}
+
+pub fn checkpoint_applied(
+    run_id: &str,
+    seq: u64,
+    applied: usize,
+    backed_up: usize,
+    exported: usize,
+) {
+    audit!(
+        info,
+        "checkpoint_applied",
+        run_id = run_id,
+        seq = seq,
+        applied = applied,
+        backed_up = backed_up,
+        exported = exported
+    );
+}
+
 pub fn changes_archived(vm_id: &str, run_id: &str) {
     audit!(info, "changes_archived", vm_id = vm_id, run_id = run_id);
 }

@@ -18,6 +18,12 @@ pub enum AgentError {
     Runtime(String),
     #[error("image: {0}")]
     Image(String),
+    /// A checkpoint that did not get its diff or its merge; `reason` is what the API is told.
+    #[error("checkpoint: {reason}: {detail}")]
+    Checkpoint {
+        reason: &'static str,
+        detail: String,
+    },
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
 }

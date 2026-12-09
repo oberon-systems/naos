@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::libs::api::{
-    Api, DesiredRun, DesiredState, DiffReport, MergeReport, RunStatus, Transition,
+    Api, CheckpointFailure, CheckpointStatus, DesiredRun, DesiredState, DiffReport, LeaseReport,
+    MergeReport, RunStatus, Transition,
 };
 use crate::libs::audit;
+use crate::libs::checkpoint::{MERGE_FAILED, SNAPSHOT_FAILED};
 use crate::libs::credentials::Credentials;
 use crate::libs::error::AgentError;
 use crate::libs::image::ImageSource;
@@ -18,6 +20,8 @@ pub enum Action {
     Claim(String),
     Start(String),
     Sync(LocalVm),
+    /// Takes, or applies, the open checkpoint of a Run.
+    Checkpoint(LocalVm),
     Fail {
         run_id: String,
         from: RunStatus,
@@ -60,7 +64,12 @@ pub fn plan(desired: &[DesiredRun], actual: &[LocalVm]) -> Vec<Action> {
                 actions.push(Action::Start(run_id));
             }
             RunStatus::Started => match live {
-                Some(vm) => actions.push(Action::Sync(vm)),
+                Some(vm) => {
+                    actions.push(Action::Sync(vm.clone()));
+                    if run.checkpoint.is_some() {
+                        actions.push(Action::Checkpoint(vm));
+                    }
+                }
                 None => {
                     actions.push(Action::Fail {
                         run_id,
@@ -74,14 +83,24 @@ pub fn plan(desired: &[DesiredRun], actual: &[LocalVm]) -> Vec<Action> {
                 run_id,
                 vm: live.or(dead),
             }),
-            RunStatus::Collecting => actions.push(match live.or(dead) {
-                Some(vm) => Action::Collect(vm),
-                None => Action::Fail {
+            // A decided checkpoint goes to the host first, so the final diff no longer holds it.
+            RunStatus::Collecting => match live.or(dead) {
+                Some(vm) => {
+                    if run
+                        .checkpoint
+                        .as_ref()
+                        .is_some_and(|open| open.decision.is_some())
+                    {
+                        actions.push(Action::Checkpoint(vm.clone()));
+                    }
+                    actions.push(Action::Collect(vm));
+                }
+                None => actions.push(Action::Fail {
                     run_id,
                     from: RunStatus::Collecting,
                     reason: VM_LOST,
-                },
-            }),
+                }),
+            },
             RunStatus::WaitingMerge => match (live.or(dead), &run.merge) {
                 (Some(vm), Some(_)) => actions.push(Action::Merge(vm)),
                 (Some(_), None) => {}
@@ -186,6 +205,7 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
             }
             Action::Start(run_id) => self.start(self.run(run_id)?).await,
             Action::Sync(vm) => self.runtime.sync(self.run(&vm.run_id)?, vm).await,
+            Action::Checkpoint(vm) => self.checkpoint(self.run(&vm.run_id)?, vm).await,
             Action::Fail {
                 run_id,
                 from,
@@ -247,6 +267,69 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
                 Ok(())
             }
         }
+    }
+
+    /// A requested checkpoint is copied and collected while the Run is up; a decided one is
+    /// applied. A failure is told to the API, which ends the checkpoint and leaves the Run alone.
+    async fn checkpoint(&self, run: &DesiredRun, vm: &LocalVm) -> Result<(), AgentError> {
+        let Some(open) = &run.checkpoint else {
+            return Ok(());
+        };
+        let (credentials, lease_id) = (self.credentials, self.desired.lease_id.as_str());
+        let done = match (open.status, &open.decision) {
+            (CheckpointStatus::Requested | CheckpointStatus::Collecting, _)
+                if run.status == RunStatus::Started =>
+            {
+                let lease = LeaseReport { lease_id };
+                self.api
+                    .checkpoint_collecting(credentials, &run.id, open.seq, &lease)
+                    .await?;
+                match self.runtime.checkpoint(run, vm, open.seq).await {
+                    Ok(diff) => {
+                        let report = DiffReport {
+                            lease_id,
+                            entries: &diff.entries,
+                        };
+                        return self
+                            .api
+                            .report_checkpoint_diff(credentials, &run.id, open.seq, &report)
+                            .await;
+                    }
+                    Err(err) => (err, SNAPSHOT_FAILED),
+                }
+            }
+            (CheckpointStatus::Waiting, Some(decision)) => {
+                match self
+                    .runtime
+                    .merge_checkpoint(run, vm, open.seq, decision)
+                    .await
+                {
+                    Ok(outcome) => {
+                        let report = MergeReport {
+                            lease_id,
+                            outcome: &outcome,
+                        };
+                        return self
+                            .api
+                            .report_checkpoint_merge(credentials, &run.id, open.seq, &report)
+                            .await;
+                    }
+                    Err(err) => (err, MERGE_FAILED),
+                }
+            }
+            _ => return Ok(()),
+        };
+        let (done, reason) = match done {
+            (AgentError::Checkpoint { reason, detail }, _) => {
+                (AgentError::Checkpoint { reason, detail }, reason)
+            }
+            other => other,
+        };
+        let failure = CheckpointFailure { lease_id, reason };
+        self.api
+            .fail_checkpoint(credentials, &run.id, open.seq, &failure)
+            .await?;
+        Err(done)
     }
 
     fn run(&self, run_id: &str) -> Result<&DesiredRun, AgentError> {
