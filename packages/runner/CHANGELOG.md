@@ -1,3 +1,42 @@
+## runner-0.3.0 (2026-12-09)
+
+### Features
+
+- **runner**: wire the console to hvc0 when the image states it
+- **mcp**: list the tools of a server and edit the rules as json
+- **runner**: wake the runner when its runs change
+- **runner**: start the agent on the first model it speaks
+- **runner**: mount the subscription token without an mcp grant
+- **runner**: start each agent on the start model of its policy
+- **mcp**: reach MCP servers on the runner's host over plain http
+- **model**: run Claude Code on a subscription
+- **runner**: keep a provider url that ends in its version
+- **harness**: let Gemini CLI reach its models
+- **runner**: serve Google's own API in the model gateway
+- **harness**: add Codex and Kimi Code
+- **runner**: let the model gateway pass what Codex sends
+- **harness**: choose the agent of a run
+- **runner**: mount granted secrets in the VM from memory
+
+### Bug Fixes
+
+- **mcp**: show the tool suggestions and send pasted keys
+- **runner**: drop unlisted images on every pass
+- **runner**: keep the cached images across restarts
+- **runner**: hash an image only when it is downloaded
+- **runner**: ship the console without waiting for a tick
+- **runner**: keep the rust-vmm crates on the versions fuse-backend-rs uses
+- **runner**: let a restarted agent use the MCP gate again
+- **model**: refuse what makes the provider act for the guest
+
+### Build
+
+- **cargo**: Bump virtio-queue from 0.17.0 to 0.18.0
+- **cargo**: Bump vhost-user-backend from 0.21.0 to 0.24.1
+- **cargo**: Bump vhost from 0.15.0 to 0.18.1
+- **cargo**: Bump vm-memory from 0.17.1 to 0.18.0
+- **smoke**: test a locally built agents image
+
 ## runner-0.2.1 (2026-11-29)
 
 ### Bug Fixes
