@@ -104,6 +104,18 @@ def _diff(data: Row) -> str:
     )
 
 
+def _checkpoint(data: Row) -> str:
+    return f"checkpoint {data['seq']}"
+
+
+def _checkpoint_reported(data: Row) -> str:
+    return _joined(
+        _checkpoint(data),
+        _diff(data),
+        f"{data['skipped_before']} left out before" if data["skipped_before"] else None,
+    )
+
+
 def _merged(data: Row) -> str:
     counts = [f"{data[name]} {name.replace('_', ' ')}" for name in MERGE_COUNTS if name in data]
     return _joined(data["outcome"], *counts, _plural(data["conflicts"], "conflict"))
@@ -331,6 +343,51 @@ API: dict[str, Schema] = {
         frozenset(MERGE_COUNTS),
     ),
     "merge_content_viewed": Schema({"path": _text, "index": _count}, _data(_viewed)),
+    "checkpoint_requested": Schema({"seq": _count}, _data(_checkpoint)),
+    "checkpoint_reported": Schema(
+        {
+            "seq": _count,
+            "entries": _count,
+            "rejected": _count,
+            "sensitive": _count,
+            "skipped_before": _count,
+            "policy": _text,
+            "decided": _flag,
+        },
+        _data(_checkpoint_reported),
+    ),
+    "checkpoint_decided": Schema(
+        {"seq": _count, "paths": _count, "resolutions": _count},
+        _data(lambda d: _joined(_checkpoint(d), _decided(d))),
+    ),
+    "checkpoint_merged": Schema(
+        {
+            "seq": _count,
+            "outcome": _one_of("applied", "conflict"),
+            "applied": _count,
+            "skipped": _count,
+            "exported": _count,
+            "backed_up": _count,
+            "conflicts": _count,
+        },
+        _data(lambda d: _joined(_checkpoint(d), _merged(d))),
+        lambda d: d["outcome"] == "conflict",
+        frozenset(MERGE_COUNTS),
+    ),
+    "checkpoint_rejected": Schema({"seq": _count}, _data(_checkpoint)),
+    "checkpoint_cancelled": Schema(
+        {"seq": _count, "status": _text},
+        _data(lambda d: _joined(_checkpoint(d), f"while {d['status']}")),
+    ),
+    "checkpoint_failed": Schema(
+        {"seq": _count, "reason": _text},
+        _data(lambda d: _joined(_checkpoint(d), str(d["reason"]))),
+        lambda d: True,
+    ),
+    "checkpoint_content_viewed": Schema(
+        {"seq": _count, "path": _text, "index": _count},
+        _data(lambda d: _joined(_checkpoint(d), _viewed(d))),
+    ),
     "console_attached": Schema({}, _none),
     "console_typing": Schema({"view": _text}, _data(_typing)),
     "runner_registered": Schema({}, lambda row: "enrollment token"),
