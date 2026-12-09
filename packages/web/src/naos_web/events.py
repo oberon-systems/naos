@@ -442,6 +442,25 @@ RUNNER: dict[str, Schema] = {
         {"applied": _count, "backed_up": _count, "exported": _count},
         _data(_applied),
     ),
+    "checkpoint_frozen": Schema(
+        {"seq": _count, "frozen_ms": _count},
+        _data(lambda d: _joined(_checkpoint(d), f"workspace frozen {d['frozen_ms']}ms")),
+    ),
+    "checkpoint_collected": Schema(
+        {"seq": _count, "entries": _count, "rejected": _count},
+        _data(
+            lambda d: _joined(_checkpoint(d), _entries(d["entries"]), f"{d['rejected']} rejected")
+        ),
+    ),
+    "checkpoint_conflict": Schema(
+        {"seq": _count, "conflicts": _count},
+        _data(lambda d: _joined(_checkpoint(d), _plural(d["conflicts"], "conflict"))),
+        lambda d: True,
+    ),
+    "checkpoint_applied": Schema(
+        {"seq": _count, "applied": _count, "backed_up": _count, "exported": _count},
+        _data(lambda d: _joined(_checkpoint(d), _applied(d))),
+    ),
     "network_policy_configured": Schema({}, _none),
     "network_allowed": Schema(NETWORK, _data(_network)),
     "network_denied": Schema(NETWORK | {"reason": _text}, _data(_network), lambda d: True),
