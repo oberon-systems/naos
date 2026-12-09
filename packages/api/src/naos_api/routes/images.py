@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import AnyUrl, BaseModel, Field, UrlConstraints, field_validator
 from sqlmodel import Session
 
+from naos_api.audit import Actor
 from naos_api.auth import Requires
 from naos_api.errors import PolicyError
 from naos_api.features import Feature
@@ -79,8 +80,7 @@ class ImageRead(BaseModel):
 router = APIRouter()
 
 
-@router.post("/images", status_code=201, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))])
-def create_image(body: ImageCreate, session: SessionDep, response: Response) -> ImageRead:
+def register(session: Session, body: ImageCreate, actor: Actor = "operator") -> tuple[Image, bool]:
     if body.manifest is not None and f"sha256:{body.manifest.sha256}" != body.digest:
         raise PolicyError(
             "the manifest was written for another image: its sha256 is not the digest"
@@ -88,7 +88,12 @@ def create_image(body: ImageCreate, session: SessionDep, response: Response) -> 
     entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
     agents = body.manifest.sorted_agents() if body.manifest else None
     console = body.manifest.console if body.manifest else None
-    image, created = images.register_image(session, entry, agents, console)
+    return images.register_image(session, entry, agents, console, actor)
+
+
+@router.post("/images", status_code=201, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))])
+def create_image(body: ImageCreate, session: SessionDep, response: Response) -> ImageRead:
+    image, created = register(session, body)
     if not created:
         response.status_code = 200
     return _read(session, image)

@@ -1,9 +1,13 @@
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+
+from naos_api.cli import main
 
 DIGEST = "sha256:" + "b" * 64
 OTHER_DIGEST = "sha256:" + "c" * 64
@@ -197,3 +201,47 @@ def test_a_deleted_image_boots_no_new_run(client: TestClient, spec_body: dict[st
     refused = client.post("/api/v1/runs", json=spec_body, headers=KEY)
 
     assert refused.status_code == 422
+
+
+def _command(tmp_path: Path, body: dict[str, Any]) -> int:
+    path = tmp_path / "image.json"
+    path.write_text(json.dumps(body))
+    return main(["register-image", "--body", str(path)])
+
+
+def test_the_command_registers_an_image_as_the_system(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = _command(tmp_path, BODY | FACTS)
+
+    events = client.get("/api/v1/audit", params={"event": "image_registered"}).json()
+    assert status == 0
+    assert capsys.readouterr().out == "registered image image_beta\n"
+    assert client.get("/api/v1/images/image_beta").json()["name"] == "beta"
+    assert [event["actor"] for event in events] == ["system"]
+
+
+def test_the_command_leaves_a_digest_the_catalog_holds(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _register(client, id="image_alpha")
+
+    status = _command(tmp_path, BODY)
+
+    assert status == 0
+    assert capsys.readouterr().out == f"image image_alpha already holds {DIGEST}\n"
+    assert [image["id"] for image in client.get("/api/v1/images").json()] == ["image_alpha"]
+
+
+def test_the_command_refuses_what_the_route_refuses(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad_url = _command(tmp_path, BODY | {"url": "http://images.example.com/x.qcow2"})
+    agents = [{"name": "goose", "title": "Goose", "apis": ["anthropic"]}]
+    bad_manifest = _command(tmp_path, BODY | {"manifest": {"sha256": "c" * 64, "agents": agents}})
+
+    error = capsys.readouterr().err
+    assert (bad_url, bad_manifest) == (1, 1)
+    assert "not an image" in error
+    assert "the manifest was written for another image" in error
+    assert client.get("/api/v1/images").json() == []

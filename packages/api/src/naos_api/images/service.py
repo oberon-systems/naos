@@ -54,6 +54,7 @@ def register_image(
     entry: Image,
     agents: list[Agent] | None = None,
     console: Console | None = None,
+    actor: audit.Actor = "operator",
 ) -> tuple[Image, bool]:
     existing = _find(session, entry.id, entry.digest)
     if existing is not None:
@@ -68,7 +69,7 @@ def register_image(
     data: dict[str, Any] = {"image_id": entry.id, "version": entry.version, "digest": entry.digest}
     if agents:
         data["agents"] = [agent.name for agent in agents]
-    audit.record(session, "image_registered", actor="operator", **data)
+    audit.record(session, "image_registered", actor=actor, **data)
     try:
         session.commit()
     except Exception:

@@ -10,9 +10,14 @@ import urllib.request
 from typing import IO
 
 from alembic.util import CommandError
+from pydantic import ValidationError
+from sqlmodel import Session, col, select
 
 from naos_api import credentials, schema
 from naos_api.db import Database
+from naos_api.errors import DomainError
+from naos_api.models import Image
+from naos_api.routes.images import ImageCreate, register
 from naos_api.settings import get_settings
 
 STDIN = "-"
@@ -40,9 +45,15 @@ def main(argv: list[str] | None = None) -> int:
     sign.add_argument("--api", default=os.environ.get("NAOS_API_URL", "http://127.0.0.1:8080"))
     sign.add_argument("--user", default=os.environ.get("NAOS_USER", "admin"))
     sign.add_argument("--password-file", default=os.environ.get("NAOS_PASSWORD_FILE"))
+    image = commands.add_parser(
+        "register-image", help="add an image to the catalog unless its digest is there already"
+    )
+    image.add_argument("--body", default=STDIN, help="a file holding the image json, - for stdin")
     args = parser.parse_args(argv)
     if args.command == "sign":
         return _sign(args)
+    if args.command == "register-image":
+        return _register_image(args.body)
 
     db = Database(get_settings().database_url)
     try:
@@ -131,4 +142,34 @@ def _sign(args: argparse.Namespace) -> int:
         issued, args.method, args.target, body, int(time.time())
     ).items():
         print(f"{name}: {value}")
+    return 0
+
+
+# For whoever runs the stack: no login, so the installer needs no password; audited as system.
+def _register_image(source: str) -> int:
+    try:
+        if source == STDIN:
+            raw = sys.stdin.read()
+        else:
+            with open(source) as file:
+                raw = file.read()
+        body = ImageCreate.model_validate_json(raw)
+    except (OSError, ValidationError) as err:
+        print(f"naos-api: not an image: {err}", file=sys.stderr)
+        return 1
+    db = Database(get_settings().database_url)
+    try:
+        with Session(db.engine) as session:
+            held = session.exec(select(Image).where(col(Image.digest) == body.digest)).first()
+            if held is not None:
+                print(f"image {held.id} already holds {body.digest}")
+                return 0
+            image, created = register(session, body, actor="system")
+            image_id = image.id
+    except DomainError as err:
+        print(f"naos-api: {err}", file=sys.stderr)
+        return 1
+    finally:
+        db.engine.dispose()
+    print(f"{'registered' if created else 'already registered'} image {image_id}")
     return 0
