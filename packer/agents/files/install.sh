@@ -13,7 +13,7 @@ growpart "$disk" "${root#"$disk"}"
 resize2fs "$root"
 apk del .grow
 
-apk add --no-cache bash git libgcc libstdc++ nodejs npm ripgrep socat tmux
+apk add --no-cache bash git libgcc libstdc++ nodejs npm ripgrep socat tmux util-linux-misc
 
 # The versions and integrity hashes come from files/npm/package-lock.json.
 agents=/usr/local/lib/naos-agents
