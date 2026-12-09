@@ -9,5 +9,8 @@
     "@moonshot-ai/kimi-code": "2.7.2",
     "@openai/codex": "0.171.0",
     "opencode-ai": "1.19.6"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
   }
 }
