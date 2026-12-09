@@ -16,19 +16,25 @@ creates stays inside `dev/stack/local/`, so nothing touches `/etc` or
 
 The host needs [docker](https://docs.docker.com/engine/install/) with the
 compose plugin, a Rust toolchain for the runner, and `make install` already run
-in the repository root, because the tokens are generated with the virtualenv's
+in the repository root, because the secrets are generated with the virtualenv's
 Python.
 
 ```bash
 make kickstart
 ```
 
-The first run writes both tokens, fills `docker/.env` from `.env.example` with
-their hashes and the two `:local` images in `NAOS_API_IMAGE` and
-`NAOS_WEB_IMAGE`, builds the two images and `naos-runner`,
-starts compose with `NAOS_DATABASE_AUTO_MIGRATE=true`, so the api brings the
-empty database to its schema, waits for `/healthz` and starts the runner in
-the background.
+The first run writes the admin password and the enrollment token, fills
+`docker/.env` from `.env.example` with the token's hash and the two `:local`
+images in `NAOS_API_IMAGE` and `NAOS_WEB_IMAGE`, builds the two images and
+`naos-runner`, starts compose with `NAOS_DATABASE_AUTO_MIGRATE=true`, so the api
+brings the empty database to its schema, waits for `/healthz` and starts the
+runner in the background.
+
+A new database lets `admin` in with the password `admin` and asks for a new one
+first. Kickstart makes that change itself, to the password in `local/admin`, so
+you log in to the web ui as `admin` with that file's content. It tries
+`local/admin` before `admin/admin`, so a stand already claimed costs no
+refused login.
 
 Every kickstart registers the project's newest image: it reads the newest
 `image-<version>` release of the repository on GitHub and registers
@@ -38,22 +44,22 @@ Every kickstart registers the project's newest image: it reads the newest
 that file against `SHA256SUMS` and posts it as the `manifest`, which tells the
 API the agents of the image and its console. It skips the post only when that digest is already in the
 catalog, so a new release reaches a running stand on its next kickstart.
-Every later run reuses the same tokens and skips whatever is already up.
+Every later run reuses the same secrets and skips whatever is already up.
 
 Every run builds all three from this tree, before anything starts. Docker caches
 its layers and cargo its crates, so an unchanged tree costs a moment, and the
 stack never runs a binary older than the code in front of you.
 
-An existing `docker/.env` is never rewritten. Kickstart compares the two hashes
-in it against the tokens in `local/` and stops when they differ, so a stack you
-configured by hand keeps its own credentials: put those tokens into
-`local/operator` and `local/enrollment`, or start over with `make clean`.
+An existing `docker/.env` is never rewritten. Kickstart compares the enrollment
+hash in it against `local/enrollment` and stops when they differ, so a stack you
+configured by hand keeps its own credentials: put that token into
+`local/enrollment`, or start over with `make clean`. A changed admin password
+works the same way: put it into `local/admin`.
 
-The one key it does add is `NAOS_WEB_OPERATOR_TOKEN_FILE`, and only when the
-`.env` has no value for it, so an `.env` from before the web ui read the API
-keeps every line you edited. `local/operator` is 0644 because the web container
-reads it as `nobody`; `local/` is 0700, and that is what keeps it off other
-accounts on this machine.
+The keys it does touch are the ones a release dropped or added. It removes
+`NAOS_OPERATOR_TOKEN_SHA256` and `NAOS_WEB_OPERATOR_TOKEN_FILE`, left from the
+shared operator token, and the old `local/operator`; it adds the image keys and
+`NAOS_SECRET_KEYS` when the `.env` has no value for them.
 
 For the same reason it refuses to write a new `docker/.env` while the docker
 volume `naos_db` still holds a cluster: postgres keeps the password of its first
@@ -71,7 +77,7 @@ printed urls follow `NAOS_BIND`, `NAOS_API_PORT` and `NAOS_WEB_PORT`.
 
 | Target                          | What it does                                |
 | ------------------------------- | ------------------------------------------- |
-| `make kickstart`                | Tokens, images, compose and the runner      |
+| `make kickstart`                | Secrets, images, compose and the runner     |
 | `make -C dev/stack runner`      | Run the runner in the foreground            |
 | `make -C dev/stack down`        | Stop everything and empty the database      |
 | `make -C dev/stack clean`       | `down`, then delete `local/` and `.env`     |
@@ -82,18 +88,18 @@ background one with `down` first.
 
 `down` stops the runner and compose, empties the database from inside a
 container and removes the `naos_db` volume, so nothing of the cluster stays in
-the checkout. Tokens and `docker/.env` are left alone, so the next
+the checkout. Secrets and `docker/.env` are left alone, so the next
 `kickstart` comes back on the same credentials and an empty database the api
-migrates again.
+migrates again, and claims its admin again.
 
-`clean` is `down` plus the tokens, the agent state and `docker/.env`, which
+`clean` is `down` plus the secrets, the agent state and `docker/.env`, which
 leaves nothing behind for the next `kickstart` to reuse.
 
 ## What it writes
 
 | Path                              | What it is                                  |
 | --------------------------------- | ------------------------------------------- |
-| `local/operator`                  | Operator token, mode 0600                   |
+| `local/admin`                     | Password of `admin`, mode 0600              |
 | `local/enrollment`                | Enrollment token the runner reads, 0600     |
 | `local/agent/`                    | `NAOS_AGENT_STATE_DIR`: `credentials.json`  |
 | `local/agent.log`, `agent.pid`    | Output and pid of the background runner     |
@@ -111,10 +117,9 @@ last one against the api url kickstart printed:
 ```bash
 tail dev/stack/local/agent.log
 cat dev/stack/local/agent/credentials.json
-curl -fsS -H "Authorization: Bearer $(cat dev/stack/local/operator)" \
-    http://127.0.0.1:8080/api/v1/audit
+curl -fsS -H @<(.venv/bin/naos-api sign GET /api/v1/audit --api http://127.0.0.1:8080 \
+    --user admin --password-file dev/stack/local/admin) http://127.0.0.1:8080/api/v1/audit
 ```
 
-The audit trail holds a `runner_registered` record with the runner id. There is
-no operator route listing runners yet, and the web ui is still a shell that
-makes no api calls, so the audit trail is where an enrolled runner shows up.
+The audit trail holds a `runner_registered` record with the runner id, and the
+Runners page of the web ui lists the runner.

@@ -30,12 +30,6 @@ keep_token() {
     fi
 }
 
-# The web container reads the operator token as nobody, so the file cannot stay
-# 0600 for this user. local/ is 0700, and that is what keeps it off other accounts.
-share_with_web() {
-    chmod 644 "$LOCAL/operator"
-}
-
 wait_for() {
     local seconds="$1"
     shift
@@ -83,9 +77,8 @@ fill_secret_key() {
 # cluster from an older .env never match.
 write_env() {
     if [ -f "$env_file" ]; then
-        check_hash NAOS_OPERATOR_TOKEN_SHA256 operator
+        sed -i -e "/^NAOS_OPERATOR_TOKEN_SHA256=/d" -e "/^NAOS_WEB_OPERATOR_TOKEN_FILE=/d" "$env_file"
         check_hash NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256 enrollment
-        fill_key NAOS_WEB_OPERATOR_TOKEN_FILE "$LOCAL/operator"
         fill_key NAOS_API_IMAGE "$api_image"
         fill_key NAOS_WEB_IMAGE "$web_image"
         fill_secret_key
@@ -98,9 +91,7 @@ write_env() {
     sed -e "s|^# NAOS_API_IMAGE=.*|NAOS_API_IMAGE=$api_image|" \
         -e "s|^# NAOS_WEB_IMAGE=.*|NAOS_WEB_IMAGE=$web_image|" \
         -e "s|^NAOS_DB_PASSWORD=.*|NAOS_DB_PASSWORD=$(token)|" \
-        -e "s|^NAOS_OPERATOR_TOKEN_SHA256=.*|NAOS_OPERATOR_TOKEN_SHA256=$(digest "$LOCAL/operator")|" \
         -e "s|^NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=.*|NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256=$(digest "$LOCAL/enrollment")|" \
-        -e "s|^NAOS_WEB_OPERATOR_TOKEN_FILE=.*|NAOS_WEB_OPERATOR_TOKEN_FILE=$LOCAL/operator|" \
         "$env_file.example" >"$env_file"
     sed -i -e "/^NAOS_MASTER_KEYS=/d" -e "/^NAOS_MASTER_KID=/d" "$env_file"
     printf 'NAOS_MASTER_KEYS={"k1":"%s"}\nNAOS_MASTER_KID=k1\n' "$(master_key)" >>"$env_file"
@@ -121,9 +112,52 @@ settings() {
     name="${NAOS_AGENT_NAME:-alpha}"
 }
 
-# The operator token only logs in, so every call carries headers naos-api signs for it.
 signed() {
-    "$ROOT/.venv/bin/naos-api" sign "$@" --api "$api" --token-file "$LOCAL/operator"
+    "$ROOT/.venv/bin/naos-api" sign "$@" --api "$api" --user admin --password-file "$LOCAL/admin"
+}
+
+# A new database starts with admin/admin to be changed; the stand changes it to local/admin.
+claim_admin() {
+    "$python" - "$api" "$LOCAL/admin" <<'PY'
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from naos_api import credentials
+
+api, path = sys.argv[1], sys.argv[2]
+chosen = open(path).read()
+
+
+def post(route, body, issued=None):
+    data = json.dumps(body).encode()
+    headers = {"Content-Type": "application/json"}
+    if issued is not None:
+        headers |= credentials.headers(issued, "POST", route, data, int(time.time()))
+    request = urllib.request.Request(api + route, data=data, headers=headers)
+    return json.load(urllib.request.urlopen(request, timeout=10))
+
+
+def login(password):
+    try:
+        return post("/api/v1/auth/login", {"name": "admin", "password": password})
+    except urllib.error.HTTPError as err:
+        if err.code != 401:
+            raise
+        return None
+
+
+if login(chosen):
+    sys.exit()
+first = login("admin")
+if first is None or not first["must_change"]:
+    sys.exit(f"admin logs in with neither {path} nor admin: put its password in {path}")
+issued = credentials.Issued(first["credential"], first["key"], first["expires_at"])
+post("/api/v1/auth/password", {"current": "admin", "new": chosen}, issued)
+print(f"changed the first admin password to the one in {path}")
+PY
 }
 
 has_digest() {
@@ -202,9 +236,9 @@ rollback() {
 kickstart() {
     [ -x "$python" ] || fail "no virtualenv in $ROOT: run make install there first"
     [ -d "$LOCAL" ] || mkdir -m 700 "$LOCAL"
-    keep_token operator
+    rm -f "$LOCAL/operator"
+    keep_token admin
     keep_token enrollment
-    share_with_web
     write_env
     settings
     build
@@ -214,6 +248,7 @@ kickstart() {
         (cd "$compose" && docker compose logs --tail 20 api) >&2
         fail "the api did not answer at $api/healthz"
     fi
+    claim_admin
     register_image
     if pid="$(agent_pid)"; then
         echo "the runner is already up, pid $pid"
@@ -228,11 +263,11 @@ kickstart() {
     cat <<REPORT
 
 api   $api
-web   $web
+web   $web, log in as admin with the password in $LOCAL/admin
 agent $name, log in $LOCAL/agent.log
 
-curl -fsS -H @<(.venv/bin/naos-api sign GET /api/v1/audit --api $api --token-file $LOCAL/operator) \
-    $api/api/v1/audit
+curl -fsS -H @<(.venv/bin/naos-api sign GET /api/v1/audit --api $api \
+    --user admin --password-file $LOCAL/admin) $api/api/v1/audit
 REPORT
 }
 

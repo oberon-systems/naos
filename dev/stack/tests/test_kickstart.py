@@ -46,7 +46,7 @@ def stand(tmp_path: Path) -> Path:
     for folder in (fake, tmp_path / "bin", tmp_path / "root/docker", tmp_path / "root/.venv/bin"):
         folder.mkdir(parents=True)
     (tmp_path / "local").mkdir()
-    (tmp_path / "local/operator").write_text("operator-token")
+    (tmp_path / "local/admin").write_text("admin-password-0001")
     (tmp_path / "root/docker/.env").write_text("NAOS_BIND=127.0.0.1\nNAOS_API_PORT=8080\n")
     (tmp_path / "root/.venv/bin/python").symlink_to(sys.executable)
     (tmp_path / "root/.venv/bin/naos-api").write_text(SIGN)
