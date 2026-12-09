@@ -1,3 +1,35 @@
+## naos-api-0.4.0 (2026-12-09)
+
+### Breaking Changes
+
+- **api**: NAOS_OPERATOR_TOKEN_SHA256 and the bearer login are gone. Log in at /auth/login as admin with the password admin and change it; naos-api sign takes --user and --password-file.
+
+### Features
+
+- **api**: register an image from the command line
+- **api**: say when a user's password was last set
+- **api**: name the user behind an operator event in the audit reads
+- **api**: manage users and groups and check a feature on every change
+- **api**: log in as a named user with a password instead of the operator token
+- **api**: keep the console an image states and hand it to the runner
+- **mcp**: list the tools of a server and edit the rules as json
+- **runner**: wake the runner when its runs change
+- **api**: mount the subscription token by its secret alone
+- **api**: keep the agents of an image and a start model per agent
+- **mcp**: reach MCP servers on the runner's host over plain http
+- **model**: run Claude Code on a subscription
+- **harness**: add Codex and Kimi Code
+- **harness**: choose the agent of a run
+- **runner**: mount granted secrets in the VM from memory
+- **api**: let a secret name the guest path it is mounted at
+- **api**: encrypt every stored secret
+
+### Bug Fixes
+
+- **mcp**: show the tool suggestions and send pasted keys
+- **runner**: keep the cached images across restarts
+- **model**: refuse what makes the provider act for the guest
+
 ## naos-api-0.3.0 (2026-11-29)
 
 ### Features
