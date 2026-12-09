@@ -87,23 +87,25 @@ The API keeps only the catalog entry; the runner downloads the image from the re
 curl -fsSL https://github.com/<owner>/<repo>/releases/download/image-0.1.0/SHA256SUMS
 ```
 
-Register the release file with that digest and the operator token, see [03 - API Design](../docs/03-api-design.md#operator-credentials). The API answers `201`:
+Register the release file with that digest under a login whose groups grant `images.write`; `naos-api sign` logs in with the password in `NAOS_PASSWORD_FILE` and signs the call, see [03 - API Design](../docs/03-api-design.md#operator-credentials). The API answers `201`:
 
 ```bash
+body='{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2"}'
 curl -X POST https://api.example.com/api/v1/images \
-  -H 'Authorization: Bearer <operator token>' \
-  -H 'Content-Type: application/json' \
-  -d '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2"}'
+  -H @<(naos-api sign POST /api/v1/images --data "$body" --api https://api.example.com) \
+  -H 'Content-Type: application/json' --data-binary "$body"
 ```
+
+On the stack's own host, `docker compose exec -T api naos-api register-image --body -` takes the same json on stdin without a login; `install-stack.sh` registers its image that way.
 
 To state which agents the image carries and its console, add the release's `naos-agents-<version>.json` as `manifest`. The API then refuses a Run of an agent the image lacks, and the runner wires `console.sock` to `hvc0`; without the manifest it wires `ttyS0`, where this image logs nobody in ([03 - API Design](../docs/03-api-design.md#agents-of-an-image)):
 
 ```bash
 curl -fsSL -o manifest.json https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.json
-jq -n --slurpfile manifest manifest.json '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2", "manifest": $manifest[0]}' |
-  curl -X POST https://api.example.com/api/v1/images \
-    -H 'Authorization: Bearer <operator token>' \
-    -H 'Content-Type: application/json' -d @-
+body="$(jq -nc --slurpfile manifest manifest.json '{"id": "naos-agents", "version": "0.1.0", "digest": "sha256:<hex from SHA256SUMS>", "url": "https://github.com/<owner>/<repo>/releases/download/image-0.1.0/naos-agents-0.1.0.qcow2", "manifest": $manifest[0]}')"
+curl -X POST https://api.example.com/api/v1/images \
+  -H @<(naos-api sign POST /api/v1/images --data "$body" --api https://api.example.com) \
+  -H 'Content-Type: application/json' --data-binary "$body"
 ```
 
 A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](../docs/05-vm-and-qemu.md) covers what happens next. `make smoke` walks the whole path in a temporary directory for the version in `packer/.cz.yaml`, which must already be released.

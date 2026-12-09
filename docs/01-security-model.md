@@ -39,6 +39,14 @@ If a gate is unavailable, deny the protected operation.
 
 Separate IDs from credentials. Prefer scoped short-lived runner, Run, gate, and console tokens. Never expose long-lived infrastructure credentials to the agent.
 
+Each person logs in with a name and a password of their own; no operator
+secret is shared or kept in a file. The API stores argon2 hashes, issues a
+credential that lasts an hour and is renewed for at most twelve hours after the
+login, and locks a name after ten refused logins in 15 minutes. Groups grant
+features, every change checks one, and every audit event names the user
+([03](03-api-design.md#users-and-groups)). A new database lets `admin` in with
+`admin` until that password changes ([02](02-threat-model.md#operator-account-abuse)).
+
 A secret value is write-only. The operator types it once, and no API
 response, error or audit event carries it afterwards. A rotation reaches the
 next issue to a runner; a Run already holding the old value keeps it until its

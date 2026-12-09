@@ -30,12 +30,11 @@ process. List values are JSON. Every route depends only on the values it uses.
 | `NAOS_DATABASE_URL` | required | Database URL, for example `postgresql+psycopg://naos@db.example.com/naos` |
 | `NAOS_DATABASE_AUTO_MIGRATE` | `false` | Bring an empty database to head on start ([Schema](#schema)) |
 | `NAOS_ALLOWED_MOUNT_ROOTS` | `[]` | Host directories a mount policy may name |
-| `NAOS_OPERATOR_TOKEN_SHA256` | unset | SHA-256 of the operator token, which only logs in; unset closes every operator route |
-| `NAOS_MASTER_KEYS` | `{}` | JSON object of key id to 64 hex characters; the keys operator credentials derive from |
+| `NAOS_MASTER_KEYS` | `{}` | JSON object of key id to 64 hex characters; the keys the credentials of a login derive from |
 | `NAOS_MASTER_KID` | unset | The key that issues new credentials; unset answers 503 to a login |
 | `NAOS_SECRET_KEYS` | `{}` | JSON object of key id to 64 hex characters; the keys that encrypt the stored secrets ([Encryption](#encryption)). Use none of the master keys |
 | `NAOS_SECRET_KID` | unset | The key that encrypts new values; without it creating or rotating a secret answers 503 |
-| `NAOS_CACHE_URL` | unset | Redis URL where used nonces are kept; unset keeps them in the process |
+| `NAOS_CACHE_URL` | unset | Redis URL where used nonces and refused logins are kept; unset keeps them in the process |
 | `NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256` | unset | SHA-256 of the enrollment token; unset closes registration |
 | `NAOS_RUNNER_TOKEN_TTL_SECONDS` | `86400` | Runner token lifetime, 60 to 604800 |
 | `NAOS_LEASE_TTL_SECONDS` | `60` | Lease extension per heartbeat, 5 to 3600 |
@@ -45,11 +44,12 @@ process. List values are JSON. Every route depends only on the values it uses.
 
 ## Operator credentials
 
-The operator token logs in and does nothing else: every other operator route
-refuses it. `POST /auth/credential` with `Authorization: Bearer <token>`
-answers `{credential, key, expires_at}`, a credential that lasts an hour. The
-key is derived from the credential with the master key its id names, so the API
-stores nothing per credential, and it never travels again.
+A person logs in by name and password, and the login does nothing else.
+`POST /auth/login` with `{"name", "password"}` answers
+`{credential, key, expires_at, must_change}`, a credential that lasts an hour.
+The key is derived from the credential with the master key its id names, so the
+API stores nothing per credential, and it never travels again. The credential
+names the user, so every call it signs acts as that user.
 
 Every operator request carries four headers: `X-Credential`, `X-Timestamp`
 (seconds), `X-Nonce` (32 hex characters) and `X-Signature`, the hex HMAC-SHA256
@@ -61,19 +61,77 @@ timestamp is more than 300 seconds off, the credential has expired or belongs to
 an earlier generation, the signature differs, or the nonce was seen before; a
 socket upgrade is signed as a `GET` with an empty body.
 
-The same route, signed with a live credential, issues a new one. The
-credential carries the time of the token login it descends from, and no
-renewal lasts past twelve hours after that login, so a credential chain ends
-and the token has to log in again. `POST /auth/logout` ends every credential
-issued so far. `naos-api sign METHOD PATH`
-logs in with the token file and prints the headers for one request. It sends
-the token only to an `https` api, or over `http` to `localhost` or a loopback
-address, through no proxy, and follows no redirect:
+`POST /auth/credential`, signed with a live credential, issues a new one. The
+credential carries the time of the login it descends from, and no renewal lasts
+past twelve hours after that login, so a credential chain ends and the user logs
+in again. `POST /auth/logout` ends every credential that user holds, in every
+browser and script. `GET /auth/me` answers the user's id, name, features and
+whether the password must change.
+
+A refused login answers 401 `login_refused`, whether the name is unknown, the
+password wrong or the user disabled. Ten refused logins for one name within 15
+minutes lock that name for the rest of the window with 429 `login_locked`.
+
+`naos-api sign METHOD PATH` logs in as `--user` (`NAOS_USER`, `admin` by
+default) with the password in `--password-file` (`NAOS_PASSWORD_FILE`, `-` for
+stdin) and prints the headers for one request. It sends the password only to an
+`https` api, or over `http` to `localhost` or a loopback address, through no
+proxy, and follows no redirect:
 
 ```bash
-curl -fsS -H @<(naos-api sign GET /api/v1/runs --token-file "$NAOS_OPERATOR_TOKEN_FILE") \
+curl -fsS -H @<(naos-api sign GET /api/v1/runs --password-file "$NAOS_PASSWORD_FILE") \
   http://127.0.0.1:8080/api/v1/runs
 ```
+
+## Users and groups
+
+The API keeps its users in its own tables, with
+[argon2](https://github.com/hynek/argon2-cffi) password hashes. A new database
+holds one user, `admin` with the password `admin`, in the builtin group
+`admins`. That password is marked to change: until the user sets another with
+`POST /auth/password`, every other route answers 403
+`password_change_required`. A password is at least 12 characters.
+
+Any logged-in user reads everything. A change needs a feature, and a user holds
+every feature of every group it is in; a missing one answers 403
+`feature_required`. `admins` holds every feature, new ones included.
+
+| Feature | Changes it allows |
+|---|---|
+| `runs.start` | Start a Run, from a profile or by hand |
+| `runs.operate` | Stop, delete, attach to and re-police a Run |
+| `runs.merge` | Merge or reject what a Run changed |
+| `profiles.write` | Create, change and delete profiles |
+| `policies.write` | Create, change and delete policies |
+| `images.write` | Register and delete images |
+| `secrets.write` | Create, rotate and delete secrets |
+| `mcp_servers.write` | Register, change, disable and enable MCP servers |
+| `runners.manage` | Drain and revoke runners |
+| `users.manage` | Users, groups and their features |
+
+Everything under `/users` and `/groups` needs `users.manage`:
+
+| Route | What it does |
+|---|---|
+| `GET /features` | The features a group can grant |
+| `GET, POST /users` | List users; create one with a temporary password |
+| `GET, PATCH, DELETE /users/{id}` | Read, rename or delete a user |
+| `POST /users/{id}/password` | Set a temporary password the user changes at the next login |
+| `POST /users/{id}/disable`, `/enable` | Refuse or allow the user's logins |
+| `GET, POST /groups` | List groups; create one with its features |
+| `GET, PATCH, DELETE /groups/{id}` | Read, rename and re-feature, or delete a group |
+| `PUT, DELETE /groups/{id}/members/{user_id}` | Add or remove a member |
+
+A reset, a disable and a delete end the user's credentials at once. The API
+refuses with 409 what would lock everyone out or change history:
+
+- `last_admin`: `admins` keeps at least one enabled member;
+- `own_account`: no one disables or deletes their own account;
+- `builtin_group`: `admins` is never renamed, re-featured or deleted;
+- `user_name_taken`, `group_name_taken`: names are unique.
+
+A rename keeps the id, the groups and the sessions. Every audit event a person
+caused names that user, under the name it had then.
 
 ## Schema
 
@@ -125,12 +183,11 @@ change.
 ## Operator routes
 
 Every route under `/api/v1` except the runner's own routes
-([Runner credentials](#runner-credentials)) and `/auth/credential` takes a
-request signed with an operator credential ([Operator credentials](#operator-credentials)).
-`GET /runners` and the revoke and drain routes are operator routes. The API holds
-only the SHA-256 of the operator token in `NAOS_OPERATOR_TOKEN_SHA256`; while that
-is unset no credential is issued, and every unsigned or wrongly signed request
-answers 401 before its handler runs.
+([Runner credentials](#runner-credentials)) and `/auth/login` takes a
+request signed with a user's credential ([Operator credentials](#operator-credentials)).
+`GET /runners` and the revoke and drain routes are operator routes. Every
+unsigned or wrongly signed request answers 401 before its handler runs, and a
+change the user's groups do not grant answers 403 ([Users and groups](#users-and-groups)).
 
 PostgreSQL takes no NUL in a text value, so a request holding one anywhere,
 in its path, its query (raw or as `%00`) or as `\u0000` in a JSON body,
@@ -808,7 +865,7 @@ curl -fsS "$api/api/v1/runs/$run/merge" -d '{"paths": ["notes.txt"], "resolution
 
 `WS /api/v1/runs/{run_id}/merge/entries/{index}/content` reads the content of
 one file entry of the diff, while the Run waits for its merge and after it. It
-takes the operator token, refuses a directory, a symlink, a rejected entry and
+takes a signed operator socket, refuses a directory, a symlink, a rejected entry and
 an index past the diff, and writes a `merge_content_viewed` audit event with
 the `path` and `index`, never the bytes. Each text frame asks for one range,
 `{"side": "host" | "agent", "offset": n, "length": n}`, with a length up to

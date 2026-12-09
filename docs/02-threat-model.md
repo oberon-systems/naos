@@ -41,6 +41,16 @@ Mitigate with reviewable merge.
 Threat: VM targets runner APIs.
 Mitigate with authenticated narrow interfaces and least privilege.
 
+### Operator account abuse
+
+Threat: someone reaches the web UI or the API as an operator they are not: the
+first `admin`/`admin` before it changes, a guessed password, or a person who
+should no longer act.
+Mitigate with the forced first password change and a stack bound to loopback
+until then, a lockout after ten refused logins per name, short-lived signed
+credentials, groups that grant only the features a person needs, disable and
+logout ending a user's credentials at once, and an audit trail naming the user.
+
 ### Resource exhaustion
 
 Mitigate with CPU, memory, disk, process, network, log, and time limits.

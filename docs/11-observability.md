@@ -146,7 +146,7 @@ Both endpoints take signed operator requests
   runner's log to the API.
 
 ```bash
-sign() { naos-api sign GET "$1" --api "$api" --token-file "$operator_file"; }
+sign() { naos-api sign GET "$1" --api "$api" --user "$user" --password-file "$password_file"; }
 curl -fsS -H @<(sign "/api/v1/runs/$run/events") "$api/api/v1/runs/$run/events"
 curl -fsS -H @<(sign "/api/v1/audit?event=network_denied&limit=100") \
   "$api/api/v1/audit?event=network_denied&limit=100"

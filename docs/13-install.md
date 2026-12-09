@@ -8,6 +8,7 @@ tagged. This document installs, upgrades and checks a stack and its runners;
 [Run Claude Code](agents/claude-code.md) then starts a first agent.
 
 - [Install the stack](#install-the-stack)
+- [First login](#first-login)
 - [Install a runner](#install-a-runner)
 - [Install from a checkout](#install-from-a-checkout)
 - [Upgrade](#upgrade)
@@ -44,19 +45,21 @@ anything, and the installer warns at the question and again after the install.
 An upgrade keeps them and asks again only while they are empty; `--mount-roots`
 changes them.
 
-| Layout | Compose, `.env`, tokens | Database | Unit |
+| Layout | Compose, `.env`, token | Database | Unit |
 |---|---|---|---|
 | `xdg` | `~/.config/naos/stack` | `~/.local/share/naos/stack` | `naos-stack.service`, user unit |
 | `system` | `/opt/naos` | `/opt/naos/db` | `naos-stack.service`, system unit |
 
 The installer runs the doctor first and stops on any problem. Then it downloads
 the release files, checks them against `SHA256SUMS`, writes `.env`, with the
-master key that signs operator credentials, and the two tokens under `secrets/`
-when they do not exist yet, pulls the images, starts the
-unit and registers the VM image of the release with its agents manifest, so
-the web UI and the api know which agents the image holds. It prints the web and api urls,
-the token files and the command that installs a runner. A user unit needs
-linger to outlive your login, and the installer asks for it.
+master key that signs login credentials, and the runner enrollment token under
+`secrets/` when they do not exist yet, pulls the images, starts the unit and
+registers the VM image of the release with its agents manifest, so the web UI
+and the api know which agents the image holds. `naos-api register-image` in the
+api container writes that image, audited as `system`, so the installer holds no
+login. It prints the web and api urls, the token file and the command that
+installs a runner. A user unit needs linger to outlive your login, and the
+installer asks for it.
 
 `--release X.Y.Z` installs another release than the latest. The script also
 runs from a download (`sh install-stack.sh`) or from a checkout
@@ -67,6 +70,22 @@ The web UI answers `localhost` and every address in `127.0.0.0/8`, so `--bind`
 takes any of them, such as `127.0.0.2`. An upgrade adds the network to
 `NAOS_WEB_ALLOWED_HOSTS` in `.env` when the stack is bound to loopback and keeps
 the hosts already there.
+
+Any other `--bind` needs `--expose`: logins and session cookies would cross the
+network, so put a reverse proxy terminating TLS in front and name its host in
+`NAOS_WEB_ALLOWED_HOSTS`.
+
+## First login
+
+Open the web url the installer printed and log in as `admin` with the password
+`admin`. The web UI asks for a new password at once, at least 12 characters,
+and nothing else works until you set it; the api refuses the same calls with
+403 `password_change_required`. Then create a user for each person on the Users
+page and give them groups instead of sharing `admin`
+([03](03-api-design.md#users-and-groups)).
+
+Until that first change, anyone who reaches the web UI can claim `admin`. Keep
+the stack on loopback, the default, until you have logged in once.
 
 ## Install a runner
 
@@ -142,10 +161,12 @@ the other way round, is an ordinary upgrade. Run the installer again after a
 
 To update, run the same install command again, or pass `update`, which is the
 same as no command: the installer updates what is installed to the new release. It finds the layout and the settings of what is
-installed and asks nothing it already knows. The stack keeps `.env`, the tokens and the
+installed and asks nothing it already knows. The stack keeps `.env`, the token, the users and the
 database, saves the old `compose.yaml` as `compose.yaml.prev`, pulls the new
 images, stops the api and the web UI, saves the database to `backups/` next to
-`.env`, migrates it, restarts the unit and registers the new VM image. If the
+`.env`, migrates it, restarts the unit and registers the new VM image. A stack from before per-person
+logins loses its shared operator token: the upgrade removes it from `.env` and
+`secrets/`, and you log in as `admin`/`admin` the first time. If the
 backup or the migration fails, the previous version is started again. The
 installer does not remove old backups, and it refuses to upgrade a stack whose
 database is elsewhere (`NAOS_DB_HOST`).

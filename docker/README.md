@@ -31,7 +31,7 @@ The same command with `web` in place of `api` writes the web image's lock.
 ## Configure
 
 Copy the example and fill it in. Every variable is documented in the file
-itself; `NAOS_DB_PASSWORD`, the two token hashes, `NAOS_MASTER_KEYS` and
+itself; `NAOS_DB_PASSWORD`, the enrollment token hash, `NAOS_MASTER_KEYS` and
 `NAOS_SECRET_KEYS` have no default and compose refuses to start without them.
 
 ```bash
@@ -40,15 +40,14 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-The api authenticates two different callers, so there are two tokens and two
-hashes:
+People log in by name and password, and the api keeps the users in its
+database: `.env` holds no operator secret. A new database has one user,
+`admin` with the password `admin`, and the api refuses everything but a new
+password until that user sets one. Log in to the web ui first, or see
+[03](https://github.com/oberon-systems/naos/blob/main/docs/03-api-design.md#users-and-groups).
 
-| Variable | Whose token | Who presents it | What it closes |
-|---|---|---|---|
-| `NAOS_OPERATOR_TOKEN_SHA256` | operator token | you, curl or CI, as `Authorization: Bearer` | everything under `/api/v1` except `/api/v1/runners` |
-| `NAOS_RUNNER_ENROLLMENT_TOKEN_SHA256` | enrollment token | a runner once, at `POST /api/v1/runners/register` | registering new runners |
-
-Generate both, keep the tokens somewhere safe and write only their hashes into
+A runner enrolls with a token of its own, so `.env` holds the hash of that one
+token. Generate it, keep the token for the runner and write only its hash into
 `.env`. `printf %s` matters: a trailing newline hashes to something else.
 
 ```bash
@@ -56,18 +55,17 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
 printf %s TOKEN | sha256sum | cut -d' ' -f1
 ```
 
-A runner never sees the operator token, and the enrollment token is spent at
-registration: from then on the runner uses the runner token the api issued it.
-Either hash left unset closes its routes, it does not open them.
+The enrollment token is spent at registration: from then on the runner uses the
+runner token the api issued it. Left unset, the hash closes registration, it
+does not open it.
 
 For a deployment, take `compose.yaml` from a naos release, which pins both
 images by digest, set `NAOS_ALLOWED_MOUNT_ROOTS` to the directories a Run may mount
 (`install-stack.sh` asks for them, or takes `--mount-roots`), and point `NAOS_WEB_API_BASE_URL` at the api as an operator's browser reaches
 it. `NAOS_BIND` stays on `127.0.0.1` unless a reverse proxy terminating TLS
-and authenticating the operator sits in front: the web ui acts as the
-operator for every request it accepts. `install-stack.sh` refuses any other
-bind without `--expose`, and `NAOS_WEB_ALLOWED_HOSTS` then has to name the
-proxy's host.
+sits in front: passwords and session cookies must not cross the network in
+plain http. `install-stack.sh` refuses any other bind without `--expose`, and
+`NAOS_WEB_ALLOWED_HOSTS` then has to name the proxy's host.
 
 ## Run
 
@@ -101,7 +99,7 @@ make -C docker up
 ```
 
 `images` reads the same `.env`, so it tags exactly what compose then starts.
-For a local stack with the runner and the tokens already wired up, use
+For a local stack with the runner and the admin already wired up, use
 [dev/stack](../dev/stack/README.md) instead.
 
 The api waits for the database to report healthy and refuses to start on a
@@ -109,7 +107,7 @@ database behind its schema. Check both services:
 
 ```bash
 curl -fsS http://127.0.0.1:8080/healthz
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/runs
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/login
 ```
 
 Expected output:
@@ -119,14 +117,15 @@ Expected output:
 200
 ```
 
-The api answers 401 to everything under `/api/v1` that is not signed with an
-operator credential; the operator token itself only logs in
+The api answers 401 to everything under `/api/v1` that is not signed with a
+credential a user got at login
 ([03](https://github.com/oberon-systems/naos/blob/main/docs/03-api-design.md#operator-credentials)).
-`naos-api sign` in the api container prints the headers for one call:
+`naos-api sign` in the api container logs in and prints the headers for one
+call; `NAOS_PASSWORD_FILE` names a file holding your password:
 
 ```bash
 headers="$(docker compose exec -T api naos-api sign GET /api/v1/runs \
-    --api http://127.0.0.1:8000 --token-file - <"$NAOS_OPERATOR_TOKEN_FILE")"
+    --api http://127.0.0.1:8000 --user admin --password-file - <"$NAOS_PASSWORD_FILE")"
 curl -fsS -H @<(printf '%s\n' "$headers") http://127.0.0.1:8080/api/v1/runs
 ```
 
@@ -155,12 +154,11 @@ A registered runner shows up in three places: its own log, the
 
 ```bash
 headers="$(docker compose exec -T api naos-api sign GET /api/v1/audit \
-    --api http://127.0.0.1:8000 --token-file - <"$NAOS_OPERATOR_TOKEN_FILE")"
+    --api http://127.0.0.1:8000 --user admin --password-file - <"$NAOS_PASSWORD_FILE")"
 curl -fsS -H @<(printf '%s\n' "$headers") http://127.0.0.1:8080/api/v1/audit
 ```
 
-There is no operator route listing runners yet, and the web ui is still a shell
-that makes no api calls, so the audit trail is the place to look.
+The Runners page of the web ui lists it as well.
 
 Upgrading is a new tag, a migration and a restart. The api refuses to start
 on a database behind the schema of its image, so back it up and migrate before
