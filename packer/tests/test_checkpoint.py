@@ -3,6 +3,7 @@
 from pathlib import Path
 
 FILES = Path(__file__).parents[1] / "agents" / "files"
+BUILD = (FILES.parent / "naos-agents.pkr.hcl").read_text()
 INSTALL = (FILES / "install.sh").read_text()
 HANDLER = (FILES / "naos-resize.sh").read_text()
 
@@ -22,3 +23,7 @@ def test_a_frozen_disk_thaws_by_itself_when_the_runner_goes_quiet() -> None:
 
 def test_a_viewer_taking_the_console_has_tmux_paint_it_again() -> None:
     assert "tmux refresh-client -t /dev/hvc0" in HANDLER
+
+
+def test_the_manifest_tells_the_api_the_image_can_checkpoint() -> None:
+    assert '\\"checkpoint\\": true' in BUILD

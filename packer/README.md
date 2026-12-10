@@ -50,7 +50,7 @@ make -C packer build
 
 The artifacts land in `build/<image>/naos-<image>-<version>.qcow2`, next to a `manifest.json`, where `<version>` is `commitizen.version` in `packer/.cz.yaml`. Both `build/` and `.packer/` are gitignored.
 
-The agents build also writes `build/agents/naos-agents-<version>.json`: the `sha256` of the qcow2, `"console": "hvc0"` and the agents of `packer/agents/agents.json`, each with the apis it speaks. The build fails when one of them is not installed in the image.
+The agents build also writes `build/agents/naos-agents-<version>.json`: the `sha256` of the qcow2, `"console": "hvc0"`, `"checkpoint": true` and the agents of `packer/agents/agents.json`, each with the apis it speaks. The build fails when one of them is not installed in the image.
 
 Boot a throwaway copy the way the runner does: no network, the console on this terminal, the probes in `build/agents-boot.log`. Quit QEMU with `Ctrl-a x`; the disk is attached with `snapshot=on`, so the artifact never changes.
 
