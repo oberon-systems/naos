@@ -160,6 +160,8 @@ pub async fn reconcile_within<A: Api + Sync, R: Runtime>(
     };
     let mut failures = 0;
     let mut free = capacity.saturating_sub(actual.iter().filter(|vm| vm.running).count());
+    // A Run whose checkpoint is still being copied or applied waits for a later pass.
+    let mut busy = HashSet::new();
     for action in plan(&desired.runs, actual) {
         if let Action::Claim(run_id) = &action {
             if free == 0 {
@@ -168,7 +170,23 @@ pub async fn reconcile_within<A: Api + Sync, R: Runtime>(
             }
             free -= 1;
         }
-        if let Err(err) = executor.apply(&action).await {
+        if let Action::Collect(vm) | Action::Merge(vm) = &action {
+            if busy.contains(&vm.run_id) {
+                continue;
+            }
+        }
+        let applied = match &action {
+            Action::Checkpoint(vm) => match executor.run(&vm.run_id) {
+                Ok(run) => executor.checkpoint(run, vm).await.map(|settled| {
+                    if !settled {
+                        busy.insert(vm.run_id.clone());
+                    }
+                }),
+                Err(err) => Err(err),
+            },
+            _ => executor.apply(&action).await,
+        };
+        if let Err(err) = applied {
             failures += 1;
             tracing::warn!(error = %err, ?action, "reconcile action failed");
         }
@@ -205,7 +223,7 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
             }
             Action::Start(run_id) => self.start(self.run(run_id)?).await,
             Action::Sync(vm) => self.runtime.sync(self.run(&vm.run_id)?, vm).await,
-            Action::Checkpoint(vm) => self.checkpoint(self.run(&vm.run_id)?, vm).await,
+            Action::Checkpoint(vm) => self.checkpoint(self.run(&vm.run_id)?, vm).await.map(drop),
             Action::Fail {
                 run_id,
                 from,
@@ -271,21 +289,25 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
 
     /// A requested checkpoint is copied and collected while the Run is up; a decided one is
     /// applied. A failure is told to the API, which ends the checkpoint and leaves the Run alone.
-    async fn checkpoint(&self, run: &DesiredRun, vm: &LocalVm) -> Result<(), AgentError> {
+    /// False while the copy or the merge is still going on.
+    async fn checkpoint(&self, run: &DesiredRun, vm: &LocalVm) -> Result<bool, AgentError> {
         let Some(open) = &run.checkpoint else {
-            return Ok(());
+            return Ok(true);
         };
         let (credentials, lease_id) = (self.credentials, self.desired.lease_id.as_str());
         let done = match (open.status, &open.decision) {
             (CheckpointStatus::Requested | CheckpointStatus::Collecting, _)
                 if run.status == RunStatus::Started =>
             {
-                let lease = LeaseReport { lease_id };
-                self.api
-                    .checkpoint_collecting(credentials, &run.id, open.seq, &lease)
-                    .await?;
+                if open.status == CheckpointStatus::Requested {
+                    let lease = LeaseReport { lease_id };
+                    self.api
+                        .checkpoint_collecting(credentials, &run.id, open.seq, &lease)
+                        .await?;
+                }
                 match self.runtime.checkpoint(run, vm, open.seq).await {
-                    Ok(diff) => {
+                    Ok(None) => return Ok(false),
+                    Ok(Some(diff)) => {
                         let report = DiffReport {
                             lease_id,
                             entries: &diff.entries,
@@ -293,7 +315,8 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
                         return self
                             .api
                             .report_checkpoint_diff(credentials, &run.id, open.seq, &report)
-                            .await;
+                            .await
+                            .map(|()| true);
                     }
                     Err(err) => (err, SNAPSHOT_FAILED),
                 }
@@ -304,7 +327,8 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
                     .merge_checkpoint(run, vm, open.seq, decision)
                     .await
                 {
-                    Ok(outcome) => {
+                    Ok(None) => return Ok(false),
+                    Ok(Some(outcome)) => {
                         let report = MergeReport {
                             lease_id,
                             outcome: &outcome,
@@ -312,12 +336,13 @@ impl<A: Api + Sync, R: Runtime> Executor<'_, A, R> {
                         return self
                             .api
                             .report_checkpoint_merge(credentials, &run.id, open.seq, &report)
-                            .await;
+                            .await
+                            .map(|()| true);
                     }
                     Err(err) => (err, MERGE_FAILED),
                 }
             }
-            _ => return Ok(()),
+            _ => return Ok(true),
         };
         let (done, reason) = match done {
             (AgentError::Checkpoint { reason, detail }, _) => {

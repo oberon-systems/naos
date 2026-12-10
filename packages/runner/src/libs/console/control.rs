@@ -67,8 +67,7 @@ pub async fn resize(socket: &Path, cols: u16, rows: u16, redraw: bool) -> Result
     sent
 }
 
-/// The guest's upper disk held frozen, and the port with it. Dropped without a thaw, it closes
-/// the connection, and the guest thaws on that.
+/// The guest's upper disk held frozen, and the port with it.
 pub struct Frozen {
     held: OwnedMutexGuard<Option<Link>>,
     socket: PathBuf,
@@ -78,55 +77,43 @@ pub struct Frozen {
 
 /// Asks the guest to sync and freeze its upper disk, and waits until it says it did.
 pub async fn freeze(socket: &Path, id: &str) -> Result<Frozen, AgentError> {
-    let mut held = port(socket).lock_owned().await;
-    let asked = async {
-        write(&mut held, socket, &json!({ "freeze": id }).to_string()).await?;
-        let link = linked(&mut held, socket).await?;
-        answer(&mut link.lines, "frozen", id).await
-    };
-    let frozen = tokio::time::timeout(FREEZE_TIMEOUT, asked)
-        .await
-        .unwrap_or_else(|_| {
-            Err(AgentError::Runtime(
-                "the guest did not answer in time".into(),
-            ))
-        });
-    if let Err(err) = frozen {
-        *held = None;
-        return Err(err);
-    }
-    Ok(Frozen {
-        held,
+    let mut frozen = Frozen {
+        held: port(socket).lock_owned().await,
         socket: socket.to_path_buf(),
         id: id.to_owned(),
         thawed: false,
-    })
+    };
+    frozen.ask("freeze", "frozen", FREEZE_TIMEOUT).await?;
+    Ok(frozen)
 }
 
 impl Frozen {
     pub async fn thaw(mut self) -> Result<(), AgentError> {
+        self.ask("thaw", "thawed", THAW_TIMEOUT).await?;
         self.thawed = true;
-        let (socket, id) = (self.socket.clone(), self.id.clone());
+        Ok(())
+    }
+
+    async fn ask(&mut self, verb: &str, wanted: &str, within: Duration) -> Result<(), AgentError> {
+        let (socket, id) = (self.socket.as_path(), self.id.as_str());
         let held = &mut self.held;
         let asked = async {
-            write(held, &socket, &json!({ "thaw": id }).to_string()).await?;
-            let link = linked(held, &socket).await?;
-            answer(&mut link.lines, "thawed", &id).await
+            write(held, socket, &json!({ verb: id }).to_string()).await?;
+            let link = linked(held, socket).await?;
+            answer(&mut link.lines, wanted, id).await
         };
-        let thawed = tokio::time::timeout(THAW_TIMEOUT, asked)
+        tokio::time::timeout(within, asked)
             .await
             .unwrap_or_else(|_| {
-                Err(AgentError::Runtime(
-                    "the guest did not say it thawed".into(),
-                ))
-            });
-        if thawed.is_err() {
-            **held = None;
-        }
-        thawed
+                Err(AgentError::Runtime(format!(
+                    "the guest did not say {wanted} in time"
+                )))
+            })
     }
 }
 
+// Dropped before the thaw, a failure or a cancelled wait included, it closes the connection,
+// and the guest thaws on that.
 impl Drop for Frozen {
     fn drop(&mut self) {
         if !self.thawed {
@@ -237,5 +224,26 @@ mod tests {
             .expect("the port stayed open")
             .expect("guest");
         assert_eq!(after, None);
+    }
+
+    #[tokio::test]
+    async fn a_freeze_cancelled_before_the_answer_lets_go_of_the_port() {
+        let dir = tempfile::tempdir().expect("dir");
+        let socket = dir.path().join("control.sock");
+        let guest = UnixListener::bind(&socket).expect("bind");
+
+        let asking = tokio::spawn({
+            let socket = socket.clone();
+            async move { freeze(&socket, "checkpoint-3").await.map(drop) }
+        });
+        let (stream, _) = guest.accept().await.expect("accept");
+        let mut lines = BufReader::new(stream).lines();
+        lines.next_line().await.expect("read").expect("freeze");
+        asking.abort();
+
+        let after = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+            .await
+            .expect("the port stayed open");
+        assert!(matches!(after, Ok(None)));
     }
 }

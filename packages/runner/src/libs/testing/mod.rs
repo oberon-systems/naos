@@ -492,6 +492,7 @@ pub struct FakeRuntime {
     checkpoint_error: Mutex<Option<&'static str>>,
     checkpointed: Mutex<Vec<(LocalVm, u64)>>,
     checkpoint_merged: Mutex<Vec<(LocalVm, u64, Decision)>>,
+    checkpoint_busy: AtomicBool,
 }
 
 impl FakeRuntime {
@@ -556,6 +557,11 @@ impl FakeRuntime {
     /// Every checkpoint taken or applied from now on fails with this reason.
     pub fn fail_checkpoints(&self, reason: &'static str) {
         *lock(&self.checkpoint_error) = Some(reason);
+    }
+
+    /// Every checkpoint is still being copied or applied when the pass asks.
+    pub fn hold_checkpoints(&self, busy: bool) {
+        self.checkpoint_busy.store(busy, Ordering::SeqCst);
     }
 
     pub fn checkpointed(&self) -> Vec<(LocalVm, u64)> {
@@ -638,10 +644,18 @@ impl Runtime for FakeRuntime {
             .unwrap_or_else(|| Outcome::Applied(Report::default())))
     }
 
-    async fn checkpoint(&self, _: &DesiredRun, vm: &LocalVm, seq: u64) -> Result<Diff, AgentError> {
+    async fn checkpoint(
+        &self,
+        _: &DesiredRun,
+        vm: &LocalVm,
+        seq: u64,
+    ) -> Result<Option<Diff>, AgentError> {
         self.checkpoint_failure()?;
         lock(&self.checkpointed).push((vm.clone(), seq));
-        Ok(Diff::default())
+        if self.checkpoint_busy.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        Ok(Some(Diff::default()))
     }
 
     async fn merge_checkpoint(
@@ -650,12 +664,17 @@ impl Runtime for FakeRuntime {
         vm: &LocalVm,
         seq: u64,
         decision: &Decision,
-    ) -> Result<Outcome, AgentError> {
+    ) -> Result<Option<Outcome>, AgentError> {
         self.checkpoint_failure()?;
         lock(&self.checkpoint_merged).push((vm.clone(), seq, decision.clone()));
-        Ok(lock(&self.merge_outcome)
-            .clone()
-            .unwrap_or_else(|| Outcome::Applied(Report::default())))
+        if self.checkpoint_busy.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        Ok(Some(
+            lock(&self.merge_outcome)
+                .clone()
+                .unwrap_or_else(|| Outcome::Applied(Report::default())),
+        ))
     }
 
     async fn destroy(&self, vm: &LocalVm) -> Result<(), AgentError> {

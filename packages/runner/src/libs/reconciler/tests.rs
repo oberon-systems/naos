@@ -552,15 +552,77 @@ async fn a_requested_checkpoint_is_taken_on_and_its_diff_reported() {
 
         assert_eq!(failures, 0);
         assert_eq!(runtime.checkpointed(), vec![(vm("run_a"), 2)]);
-        assert_eq!(
-            api.checkpoints(),
-            vec![
-                ("run_a".to_owned(), 2, "collecting".to_owned()),
-                ("run_a".to_owned(), 2, "diff 0".to_owned()),
-            ]
-        );
+        let mut said = vec![("run_a".to_owned(), 2, "diff 0".to_owned())];
+        if status == CheckpointStatus::Requested {
+            said.insert(0, ("run_a".to_owned(), 2, "collecting".to_owned()));
+        }
+        assert_eq!(api.checkpoints(), said);
         assert!(api.transitions().is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_checkpoint_still_being_copied_is_reported_later_and_other_runs_go_on() {
+    let api = FakeApi::default();
+    let runtime = FakeRuntime::with_vms(vec![vm("run_a")]);
+    runtime.hold_checkpoints(true);
+    let copying = with_checkpoint(RunStatus::Started, CheckpointStatus::Requested, None);
+    let state = desired(vec![copying, desired_run("run_b", RunStatus::Starting)]);
+    let images = FakeSource::new(IMAGE);
+
+    let failures = reconcile(
+        &api,
+        &runtime,
+        &images,
+        &api.credentials(),
+        &state,
+        &runtime.vms(),
+    )
+    .await;
+
+    assert_eq!(failures, 0);
+    assert_eq!(
+        api.checkpoints(),
+        vec![("run_a".to_owned(), 2, "collecting".to_owned())]
+    );
+    let ensured: Vec<String> = runtime.ensured().into_iter().map(|run| run.id).collect();
+    assert_eq!(ensured, vec!["run_b".to_owned()]);
+
+    runtime.hold_checkpoints(false);
+    let collecting = with_checkpoint(RunStatus::Started, CheckpointStatus::Collecting, None);
+    assert_eq!(reconciled(&api, &runtime, collecting).await, 0);
+    assert_eq!(
+        api.checkpoints(),
+        vec![
+            ("run_a".to_owned(), 2, "collecting".to_owned()),
+            ("run_a".to_owned(), 2, "diff 0".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_final_collection_waits_for_a_checkpoint_still_being_applied() {
+    let api = FakeApi::default();
+    let runtime = FakeRuntime::with_vms(vec![dead_vm("run_a")]);
+    runtime.hold_checkpoints(true);
+    let run = with_checkpoint(
+        RunStatus::Collecting,
+        CheckpointStatus::Waiting,
+        Some(Decision::default()),
+    );
+
+    assert_eq!(reconciled(&api, &runtime, run.clone()).await, 0);
+    assert!(runtime.collected().is_empty());
+    assert!(api.checkpoints().is_empty());
+    assert!(api.transitions().is_empty());
+
+    runtime.hold_checkpoints(false);
+    assert_eq!(reconciled(&api, &runtime, run).await, 0);
+    assert_eq!(runtime.collected(), vec![dead_vm("run_a")]);
+    assert_eq!(
+        api.checkpoints(),
+        vec![("run_a".to_owned(), 2, "merge applied".to_owned())]
+    );
 }
 
 #[tokio::test]

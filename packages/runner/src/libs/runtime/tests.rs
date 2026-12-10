@@ -1431,7 +1431,11 @@ async fn a_checkpoint_merges_from_its_copy_and_keeps_its_record_under_merge() {
     with_workspace(&mut run, &host, "rw");
     let paths = checkpoint_copy(&vm_dir, &host, 2);
 
-    let diff = runtime.checkpoint(&run, &vm, 2).await.expect("checkpoint");
+    let diff = runtime
+        .checkpoint(&run, &vm, 2)
+        .await
+        .expect("checkpoint")
+        .expect("taken");
     assert_eq!(diff.entries[0].path, "new.txt");
     let decision = Decision {
         paths: vec!["new.txt".into()],
@@ -1440,7 +1444,8 @@ async fn a_checkpoint_merges_from_its_copy_and_keeps_its_record_under_merge() {
     let outcome = runtime
         .merge_checkpoint(&run, &vm, 2, &decision)
         .await
-        .expect("merge");
+        .expect("merge")
+        .expect("applied");
 
     assert!(matches!(outcome, Outcome::Applied(ref report) if report.applied == ["new.txt"]));
     assert_eq!(
@@ -1518,4 +1523,38 @@ async fn destroying_a_vm_archives_its_checkpoints_and_they_are_found_there() {
     assert_eq!(workspace, Some(PathBuf::from("/srv/alpha")));
     assert!(checkpoint_of(&runs, "run_a", 4).is_none());
     assert!(checkpoint_of(&runs, "run_b", 3).is_none());
+}
+
+#[tokio::test]
+async fn a_slow_copy_leaves_the_pass_and_a_stop_ends_it_and_thaws_the_guest() {
+    use tokio::io::AsyncBufReadExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let runtime =
+        QemuRuntime::new(&config(&dir, "/bin/false", fake_qemu_img(&dir))).expect("runtime");
+    let (vm, vm_dir) = stopped_vm(&dir);
+    let host = dir.path().join("alpha");
+    fs::create_dir(&host).expect("workspace");
+    let mut run = desired_run("run_a", RunStatus::Started);
+    with_workspace(&mut run, &host, "rw");
+    let paths = VmPaths::new(vm_dir);
+    fs::write(paths.upper(), [0; 4096]).expect("upper");
+    let guest = tokio::net::UnixListener::bind(paths.control()).expect("control");
+
+    let first = runtime.checkpoint(&run, &vm, 1).await.expect("checkpoint");
+    let (port, _) = guest.accept().await.expect("accept");
+    let mut lines = tokio::io::BufReader::new(port).lines();
+    let asked = lines.next_line().await.expect("read").expect("freeze");
+    let again = tokio::time::timeout(Duration::from_millis(500), runtime.checkpoint(&run, &vm, 1))
+        .await
+        .expect("the second pass waited for the copy")
+        .expect("checkpoint");
+    runtime.stop(&vm).await.expect("stop");
+
+    assert!(first.is_none() && again.is_none());
+    assert!(asked.contains(r#""freeze":"checkpoint-1""#), "{asked}");
+    let closed = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+        .await
+        .expect("the port stayed open after the stop");
+    assert!(matches!(closed, Ok(None)));
 }
