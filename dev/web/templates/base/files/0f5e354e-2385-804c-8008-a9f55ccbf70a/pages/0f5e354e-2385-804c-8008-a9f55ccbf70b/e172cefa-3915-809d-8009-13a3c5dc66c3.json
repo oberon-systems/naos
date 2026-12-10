@@ -1,0 +1,149 @@
+{
+  "id": "e172cefa-3915-809d-8009-13a3c5dc66c3",
+  "name": "Text",
+  "type": "text",
+  "x": 7120,
+  "y": 4500,
+  "width": 1000,
+  "height": 17,
+  "rotation": 0,
+  "selrect": {
+    "x": 7120,
+    "y": 4500,
+    "width": 1000,
+    "height": 17,
+    "x1": 7120,
+    "y1": 4500,
+    "x2": 8120,
+    "y2": 4517
+  },
+  "points": [
+    {
+      "x": 7120,
+      "y": 4500
+    },
+    {
+      "x": 8120,
+      "y": 4500
+    },
+    {
+      "x": 8120,
+      "y": 4517
+    },
+    {
+      "x": 7120,
+      "y": 4517
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-13a3c5dc66c2",
+  "frameId": "e172cefa-3915-809d-8009-13a3c5dc66c2",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "12",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#475467",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "The changes are in /srv/alpha and the run keeps going. What was left out comes back flagged as left out before in the next checkpoint and in the final merge."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "12",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#475467",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "layoutItemHSizing": "fix",
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "fix",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 7120,
+      "y": 4515.999999821186,
+      "width": 803.0750122070312,
+      "height": 15.199999809265137,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 803.0750122070312,
+      "y2": 15.999999821186066,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#475467",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "The changes are in /srv/alpha and the run keeps going. What was left out comes back flagged as left out before in the next checkpoint and in the final merge."
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "id": "e172cefa-3915-809d-8009-139f9fd4cea8",
+  "name": "card body",
+  "type": "frame",
+  "x": 5280,
+  "y": 4583,
+  "width": 416,
+  "height": 289,
+  "rotation": 0,
+  "selrect": {
+    "x": 5280,
+    "y": 4583,
+    "width": 416,
+    "height": 289,
+    "x1": 5280,
+    "y1": 4583,
+    "x2": 5696,
+    "y2": 4872
+  },
+  "points": [
+    {
+      "x": 5280,
+      "y": 4583
+    },
+    {
+      "x": 5696,
+      "y": 4583
+    },
+    {
+      "x": 5696,
+      "y": 4872
+    },
+    {
+      "x": 5280,
+      "y": 4872
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-139f9fd4ce96",
+  "frameId": "e172cefa-3915-809d-8009-139f9fd4ce96",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 16,
+    "p3": 14,
+    "p4": 16
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 2,
+    "columnGap": 2
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "r4": 0,
+  "fills": [],
+  "shapes": [
+    "e172cefa-3915-809d-8009-139f9fd4ceaa",
+    "e172cefa-3915-809d-8009-139f9fd4ceab",
+    "e172cefa-3915-809d-8009-139f9fd4ceac",
+    "e172cefa-3915-809d-8009-139f9fd4cead",
+    "e172cefa-3915-809d-8009-139f9fd4ceae",
+    "e172cefa-3915-809d-8009-139f9fd4ceaf",
+    "e172cefa-3915-809d-8009-139f9fd4ceb0",
+    "e172cefa-3915-809d-8009-139f9fd4ceb1",
+    "e172cefa-3915-809d-8009-139f9fd4ceb2"
+  ]
+}
