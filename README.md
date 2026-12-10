@@ -8,7 +8,7 @@ through host-side gates. Anything not granted is denied.
 
 The control plane is a [Python API](packages/api/README.md) that owns Runs and
 their immutable policies, with an [operator interface](packages/web/README.md)
-in front of it. A [Rust runner](packages/runner/README.md) on each host leases
+and a [terminal client](packages/cli/README.md) in front of it. A [Rust runner](packages/runner/README.md) on each host leases
 Runs, boots them from a [Packer](https://www.packer.io/)-built
 [image](packer/README.md) and enforces the policies.
 [docs/00-architecture.md](docs/00-architecture.md) describes the whole design.
@@ -56,6 +56,13 @@ the layouts, upgrades and uninstalling.
 ```bash
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh
+```
+
+The terminal client, naos-cli, goes on any machine an operator works from; see
+[packages/cli/README.md](packages/cli/README.md):
+
+```bash
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-cli.sh | sh
 ```
 
 To update, run the same install commands again: an installer updates what is

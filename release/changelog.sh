@@ -1,6 +1,6 @@
 #!/bin/sh
 # Writes the section of a naos release into CHANGELOG.md: the commits of the api, web,
-# runner and image since the previous release, grouped by type. `cz bump` runs it.
+# runner, cli and image since the previous release, grouped by type. `cz bump` runs it.
 set -eu
 
 new="${CZ_PRE_NEW_VERSION:?run by cz bump}"
@@ -15,13 +15,13 @@ fi
 
 component() {
     git -C "$root" diff-tree --no-commit-id --name-only -r "$1" |
-        sed -n 's#^packages/\(api\|web\|runner\)/.*#\1#p; s#^packer/.*#image#p' |
+        sed -n 's#^packages/\(api\|web\|runner\|cli\)/.*#\1#p; s#^packer/.*#image#p' |
         sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
 entries() {
     git -C "$root" log --no-merges --format='%H %s' "$range" -- \
-        packages/api packages/web packages/runner packer |
+        packages/api packages/web packages/runner packages/cli packer |
         while read -r hash subject; do
             type="$(printf '%s\n' "$subject" | sed -n 's/^\(\[!\]\)\{0,1\}\[\([a-z]*\)\]\[[^]]*\]: .*/\2/p')"
             [ -n "$type" ] || continue

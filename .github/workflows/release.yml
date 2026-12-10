@@ -43,8 +43,9 @@ jobs:
           api="$(newest naos-api-)"
           web="$(newest naos-web-)"
           runner="$(newest runner-)"
+          cli="$(newest cli-)"
           image="$(newest image-)"
-          for value in "$api" "$web" "$runner" "$image"; do test -n "$value"; done
+          for value in "$api" "$web" "$runner" "$cli" "$image"; do test -n "$value"; done
           gh release download "image-$image" -p SHA256SUMS -O image.sums
           image_sha256="$(awk -v name="naos-agents-$image.qcow2" '$2 == name { print $1 }' image.sums)"
           test -n "$image_sha256"
@@ -52,6 +53,10 @@ jobs:
           gh release download "runner-$runner" -p SHA256SUMS -O runner.sums
           runner_sha256="$(awk -v name="naos-runner-$runner-x86_64-linux-gnu" '$2 == name { print $1 }' runner.sums)"
           test -n "$runner_sha256"
+          gh release download "cli-$cli" -p SHA256SUMS -O cli.sums
+          cli_x86_64="$(awk -v name="naos-cli-$cli-x86_64-linux-musl" '$2 == name { print $1 }' cli.sums)"
+          cli_aarch64="$(awk -v name="naos-cli-$cli-aarch64-linux-musl" '$2 == name { print $1 }' cli.sums)"
+          test -n "$cli_x86_64" && test -n "$cli_aarch64"
           # Released as reviewed: compose.yaml pins both by digest, and Dependabot moves the pin.
           db_ref="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' docker/compose.yaml)"
           test -n "$db_ref"
@@ -63,6 +68,9 @@ jobs:
             echo "API=$api"
             echo "WEB=$web"
             echo "RUNNER=$runner"
+            echo "CLI=$cli"
+            echo "CLI_SHA256_X86_64=$cli_x86_64"
+            echo "CLI_SHA256_AARCH64=$cli_aarch64"
             echo "IMAGE=$image"
             echo "IMAGE_SHA256=$image_sha256"
             echo "MANIFEST_SHA256=$manifest_sha256"
@@ -88,15 +96,23 @@ jobs:
             -e "s/^stamped_runner_sha256=\$/stamped_runner_sha256=$RUNNER_SHA256/" \
             release/install-runner.sh > dist/install-runner.sh
           sed -e "s/^stamped_release=\$/stamped_release=$GITHUB_REF_NAME/" \
+            -e "s/^stamped_cli=\$/stamped_cli=$CLI/" \
+            -e "s/^stamped_cli_sha256_x86_64=\$/stamped_cli_sha256_x86_64=$CLI_SHA256_X86_64/" \
+            -e "s/^stamped_cli_sha256_aarch64=\$/stamped_cli_sha256_aarch64=$CLI_SHA256_AARCH64/" \
+            release/install-cli.sh > dist/install-cli.sh
+          sed -e "s/^stamped_release=\$/stamped_release=$GITHUB_REF_NAME/" \
             -e "s/^stamped_image=\$/stamped_image=$IMAGE/" \
             -e "s/^stamped_image_sha256=\$/stamped_image_sha256=$IMAGE_SHA256/" \
             -e "s/^stamped_manifest_sha256=\$/stamped_manifest_sha256=$MANIFEST_SHA256/" \
             release/install-stack.sh > dist/install-stack.sh
           grep -q "^stamped_runner=$RUNNER\$" dist/install-runner.sh
           grep -q "^stamped_runner_sha256=$RUNNER_SHA256\$" dist/install-runner.sh
+          grep -q "^stamped_cli_sha256_x86_64=$CLI_SHA256_X86_64\$" dist/install-cli.sh
+          grep -q "^stamped_cli_sha256_aarch64=$CLI_SHA256_AARCH64\$" dist/install-cli.sh
           grep -q "^stamped_image_sha256=$IMAGE_SHA256\$" dist/install-stack.sh
           grep -q "^stamped_manifest_sha256=$MANIFEST_SHA256\$" dist/install-stack.sh
-          cd dist && sha256sum compose.yaml env.example install-runner.sh install-stack.sh > SHA256SUMS
+          cd dist && sha256sum compose.yaml env.example install-runner.sh install-stack.sh \
+            install-cli.sh > SHA256SUMS
       - name: Publish release
         run: |
           changes="$(awk -v head="## $GITHUB_REF_NAME " \
@@ -105,11 +121,11 @@ jobs:
           notes="$(printf '%s\n' \
             "| Component | Release |" "|---|---|" \
             "| api | naos-api-$API |" "| web | naos-web-$WEB |" \
-            "| runner | runner-$RUNNER |" "| image | image-$IMAGE |" \
+            "| runner | runner-$RUNNER |" "| cli | cli-$CLI |" "| image | image-$IMAGE |" \
             "" "$changes")"
           gh release create "$GITHUB_REF_NAME" \
             dist/compose.yaml dist/env.example dist/install-runner.sh dist/install-stack.sh \
-            dist/SHA256SUMS \
+            dist/install-cli.sh dist/SHA256SUMS \
             --title "naos $GITHUB_REF_NAME" \
             --notes "$notes" \
             --latest
