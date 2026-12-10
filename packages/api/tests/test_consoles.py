@@ -331,6 +331,28 @@ def test_the_viewer_its_operator_acted_on_takes_the_keyboard(
                 assert shipped.receive_bytes() == b"ls\r"
 
 
+def test_a_terminal_client_takes_the_keyboard_as_its_own_view(
+    client: TestClient, register: Register, create_run: CreateRun, session: Session
+) -> None:
+    runner, run_id = _leased(client, register, create_run)
+    _as_operator(client)
+
+    attach = f"/api/v1/runs/{run_id}/attach?replay=none"
+    with (
+        _runner_socket(client, runner, run_id) as shipped,
+        client.websocket_connect(attach) as terminal,
+    ):
+        frame = {"cols": 132, "rows": 40, "view": "terminal", "take": True}
+        terminal.send_text(json.dumps(frame))
+        assert json.loads(terminal.receive_text())["driving"] is True
+        assert json.loads(shipped.receive_text()) == {"cols": 132, "rows": 40, "redraw": True}
+        terminal.send_bytes(b"ls\r")
+        assert shipped.receive_bytes() == b"ls\r"
+
+    typed = session.exec(select(AuditEvent).where(AuditEvent.event == "console_typing")).all()
+    assert [event.data["view"] for event in typed] == ["terminal"]
+
+
 def test_a_foreign_runner_cannot_open_the_console_socket(
     client: TestClient, register: Register, create_run: CreateRun
 ) -> None:

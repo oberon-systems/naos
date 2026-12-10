@@ -140,7 +140,7 @@ ROWS = range(5, 201)
 # The guest has one size, so one viewer holds it: the one its operator opened or
 # clicked last. The claim ages out in case a socket dies without saying goodbye.
 CLAIM_SECONDS = 15
-VIEWS = frozenset({"panel", "window"})
+VIEWS = frozenset({"panel", "window", "terminal"})
 
 
 def resize(
