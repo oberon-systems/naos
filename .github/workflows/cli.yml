@@ -66,9 +66,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          notes="$(awk -v head="## $GITHUB_REF_NAME " \
-            'index($0, head) == 1 { keep = 1; next } /^## / { keep = 0 } keep' \
-            packages/cli/CHANGELOG.md)"
+          notes=""
+          if [ -f packages/cli/CHANGELOG.md ]; then
+            notes="$(awk -v head="## $GITHUB_REF_NAME " \
+              'index($0, head) == 1 { keep = 1; next } /^## / { keep = 0 } keep' \
+              packages/cli/CHANGELOG.md)"
+          fi
           gh release create "$GITHUB_REF_NAME" --draft \
             --title "$GITHUB_REF_NAME" \
             --notes "${notes:-naos-cli $VERSION. Install it with the install-cli.sh of a naos release.}"
@@ -147,9 +150,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
         with:
           toolchain: 1.98.1
+      # A version already on crates.io, such as one published by hand, is left as it is.
+      - name: Check crates.io
+        id: listed
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if curl -fsS -o /dev/null -A "naos-cli release workflow" \
+            "https://crates.io/api/v1/crates/naos-cli/$VERSION"; then
+            echo "naos-cli $VERSION is already on crates.io"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1.0.6
+        if: steps.listed.outputs.published != 'true'
         id: auth
       - name: Publish
+        if: steps.listed.outputs.published != 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked -p naos-cli

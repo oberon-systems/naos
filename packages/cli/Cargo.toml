@@ -1,6 +1,6 @@
 [package]
 name = "naos-cli"
-version = "0.1.0"
+version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Terminal client for naos: start Runs, work in their console and merge their changes"
