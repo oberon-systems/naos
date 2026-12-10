@@ -1777,6 +1777,130 @@ EOF
     [ "$(cat "$beta/second.txt")" = second ] || fail "the final merge did not take second.txt"
 }
 
+# naos-cli as an operator uses it, its credential kept in a state directory of its own.
+cli() {
+    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@"
+}
+
+# Types into the Run's console through naos-cli attach on a terminal of its own, then detaches.
+cli_type() {
+    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$VENV/bin/python" - "$ROOT/target/debug/naos-cli" "$1" "$2" <<'PTY'
+import fcntl
+import os
+import pty
+import re
+import select
+import struct
+import subprocess
+import sys
+import termios
+import time
+
+binary, run, line = sys.argv[1], sys.argv[2], sys.argv[3]
+ESCAPES = re.compile(rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b.|[\x00-\x09\x0b-\x1f\x7f]")
+PRINTED = b"CLI-42"
+master, slave = pty.openpty()
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
+child = subprocess.Popen([binary, "attach", run], stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+seen = b""
+
+
+def read_for(seconds: float, until: bytes | None = None) -> None:
+    global seen
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        ready, _, _ = select.select([master], [], [], 0.2)
+        if ready:
+            try:
+                seen += os.read(master, 65536)
+            except OSError:
+                return
+        if until is not None and until in ESCAPES.sub(b"", seen):
+            return
+
+
+read_for(10, b"attached to")
+if b"attached to" not in seen:
+    sys.exit(f"naos-cli did not attach: {seen[-500:]!r}")
+read_for(2)
+os.write(master, b"\x02c")
+read_for(3)
+os.write(master, line.encode() + b"; echo CLI-$((6*7))\r")
+read_for(40, PRINTED)
+if PRINTED not in ESCAPES.sub(b"", seen):
+    sys.exit(f"the line typed through naos-cli did not run: {seen[-500:]!r}")
+os.write(master, b"\x1d")
+read_for(10, b"detached from")
+if child.wait(timeout=10) != 0 or b"detached from" not in seen:
+    sys.exit(f"naos-cli did not detach cleanly: {seen[-500:]!r}")
+PTY
+}
+
+# Login, a Run from a profile, its console, a merge while it runs and the final one, all from
+# naos-cli; the password is never kept and the merged paths reach the host.
+check_cli() {
+    local gamma="$TEMP_DIR/workspaces/gamma" state="$TEMP_DIR/cli-state/naos-cli/session.json"
+    local mount run_id checkpoints
+    cargo build -q -p naos-cli
+    mkdir -p "$gamma"
+    cli login --api "$api" --user admin --password-stdin <"$TEMP_DIR/operator" >/dev/null
+    [ "$(stat -c %a "$state")" = 600 ] || fail "naos-cli keeps its session open to others"
+    ! grep -qF "$operator" "$state" || fail "naos-cli kept the password"
+    cli whoami | grep -q '^admin ' || fail "naos-cli does not know who it is"
+    mount="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$gamma", "mode": "rw"}}}
+EOF
+    )"
+    acurl -fsS -o /dev/null "$api/api/v1/profiles" -d @- <<EOF
+{"name": "cli-smoke", "spec": {
+  "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "timeout": 3600, "merge": {"policy": "ask"},
+  "mounts": {"policy": "$mount"}, "model": {"policy": "$model_policy"}
+}}
+EOF
+    cli profiles --query cli-smoke | grep -q '^cli-smoke ' || fail "naos-cli does not list the profile"
+    run_id="$(cli run cli-smoke --image naos-agents --detach | tail -n1)"
+    case "$run_id" in run_*) ;; *) fail "naos-cli did not start a run: $run_id" ;; esac
+    wait_for 300 side_booted "$run_id"
+    cli runs --state active | grep -q "^$run_id " || fail "naos-cli does not list the active run"
+    cli_type "$run_id" "cd /naos/gamma && printf 'cli\\n' > cli.txt && printf 'more\\n' > more.txt" ||
+        fail "the console did not work through naos-cli"
+    acurl -fsS "$api/api/v1/runs/$run_id/events?limit=10000" | "$VENV/bin/python" -c '
+import json, sys
+rows = [row for row in json.load(sys.stdin) if row["event"] == "console_typing"]
+if [row["data"]["view"] for row in rows] != ["terminal"]:
+    sys.exit(f"naos-cli typing was not audited as the terminal: {rows}")
+' || fail "the keyboard taken by naos-cli left no audit entry"
+    checkpoints="$(acurl -fsS "$api/api/v1/images/naos-agents" | field checkpoint)"
+    if [ "$checkpoints" = True ]; then
+        cli merge "$run_id" --now --list >"$TEMP_DIR/cli-checkpoint" ||
+            fail "naos-cli could not take a checkpoint"
+        grep -q ' created   cli.txt$' "$TEMP_DIR/cli-checkpoint" || fail "the checkpoint list misses cli.txt"
+        cli merge "$run_id" --now --diff cli.txt | grep -qx '+cli' ||
+            fail "naos-cli did not show the checkpoint diff"
+        cli merge "$run_id" --now --path cli.txt | grep -q '^applied 1,' ||
+            fail "naos-cli did not merge the checkpoint"
+        [ "$(cat "$gamma/cli.txt")" = cli ] || fail "the checkpoint did not write cli.txt"
+        [ ! -e "$gamma/more.txt" ] || fail "the checkpoint merged a path it was not given"
+        run_is "$run_id" STARTED || fail "the merge from naos-cli ended the run"
+    fi
+    cli stop "$run_id" >/dev/null
+    cli merge "$run_id" --list >"$TEMP_DIR/cli-final"
+    if [ "$checkpoints" = True ]; then
+        ! grep -q ' cli.txt' "$TEMP_DIR/cli-final" || fail "the final diff holds the merged path"
+        grep -q 'more.txt  (left out before)$' "$TEMP_DIR/cli-final" ||
+            fail "naos-cli does not flag the path left out before"
+    fi
+    cli merge "$run_id" --all | grep -q '^applied ' || fail "naos-cli did not apply the final merge"
+    wait_for 60 run_completed "$run_id"
+    [ "$(cat "$gamma/more.txt")" = more ] || fail "the final merge did not write more.txt"
+    [ "$(cat "$gamma/cli.txt")" = cli ] || fail "the final merge lost cli.txt"
+    cli logout >/dev/null
+    [ ! -e "$state" ] || fail "naos-cli kept its session after the logout"
+    ! cli whoami 2>/dev/null || fail "naos-cli answered after the logout"
+}
+
 # A Run keeps its slot until it ends, and the next two need theirs.
 stop_agents() {
     local run_id
@@ -2448,4 +2572,6 @@ echo "starting a run with each agent and sending messages through them..."
 check_agents
 echo "merging part of a run while it keeps writing..."
 check_checkpoint
+echo "starting, driving and merging a run from naos-cli..."
+check_cli
 echo "smoke test passed"
