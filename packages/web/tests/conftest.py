@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from stub_api import (  # noqa: E402
     ACCOUNT_WRITES,
+    CHECKPOINTS,
     CHOSEN,
     GROUPS,
     LOGGED_OUT,
@@ -56,6 +57,7 @@ def fresh_runs() -> Iterator[None]:
     RUNNERS[:] = runners
     MERGES.clear()
     MERGES.update(merges)
+    CHECKPOINTS.clear()
 
 
 def stubbed() -> FastAPI:

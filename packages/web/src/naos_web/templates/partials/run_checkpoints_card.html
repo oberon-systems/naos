@@ -1,0 +1,24 @@
+{% from "components.html" import pill with context %}
+{% if history %}
+    <section class="card run__card">
+        <div class="run__card-header">
+            <h3 class="run__card-title">CHECKPOINTS · {{ history | length }}</h3>
+        </div>
+        <ul class="checkpoints">
+            {% for past in history %}
+                <li class="checkpoints__row{{ " checkpoints__row--current" if past.current }}">
+                    <a class="checkpoints__link"
+                       href="{{ past.href }}"
+                       hx-get="{{ past.href }}"
+                       hx-target="#overlay">
+                        <span class="checkpoints__seq">#{{ past.seq }}</span>
+                        {{ pill(past.status, past.tone) }}
+                        <span class="checkpoints__text">{{ past.text }}</span>
+                    </a>
+                    <span class="checkpoints__ago">{{ past.ago }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+        <p class="changes__note">{{ history_note }}</p>
+    </section>
+{% endif %}

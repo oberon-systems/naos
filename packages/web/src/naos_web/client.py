@@ -155,6 +155,7 @@ class RunDetail:
     runners: dict[str, str]
     merge: Row | None
     model: Row | None
+    checkpoints: list[Row]
 
 
 @dataclass(frozen=True)
@@ -437,6 +438,29 @@ class ApiClient:
         row: Row = await self._call("POST", f"/runs/{run_id}/merge/reject")
         return row
 
+    async def checkpoints(self, run_id: str) -> list[Row]:
+        rows: list[Row] = await self._call("GET", f"/runs/{run_id}/checkpoints")
+        return rows
+
+    async def checkpoint(self, run_id: str, seq: int) -> Row:
+        row: Row = await self._call("GET", f"/runs/{run_id}/checkpoints/{seq}")
+        return row
+
+    async def request_checkpoint(self, run_id: str) -> Row:
+        row: Row = await self._call("POST", f"/runs/{run_id}/checkpoints")
+        return row
+
+    async def decide_checkpoint(
+        self, run_id: str, seq: int, paths: list[str], resolutions: dict[str, str]
+    ) -> Row:
+        body = {"paths": paths, "resolutions": resolutions}
+        row: Row = await self._call("POST", f"/runs/{run_id}/checkpoints/{seq}/merge", json=body)
+        return row
+
+    async def reject_checkpoint(self, run_id: str, seq: int) -> Row:
+        row: Row = await self._call("POST", f"/runs/{run_id}/checkpoints/{seq}/reject")
+        return row
+
     async def console_log(self, run_id: str) -> bytes:
         return (await self._request("GET", f"/runs/{run_id}/console")).content
 
@@ -453,6 +477,12 @@ class ApiClient:
         self, run_id: str, index: int, outbox: "asyncio.Queue[bytes | str]"
     ) -> AsyncIterator[bytes | str]:
         return self._socket(f"/runs/{run_id}/merge/entries/{index}/content", outbox)
+
+    def checkpoint_content(
+        self, run_id: str, seq: int, index: int, outbox: "asyncio.Queue[bytes | str]"
+    ) -> AsyncIterator[bytes | str]:
+        path = f"/runs/{run_id}/checkpoints/{seq}/entries/{index}/content"
+        return self._socket(path, outbox)
 
     async def _socket(
         self, path: str, outbox: "asyncio.Queue[bytes | str] | None"
@@ -726,6 +756,10 @@ class ApiClient:
     async def _collected(self, run: Row) -> Row | None:
         return await self.run_merge(run["id"]) if run["merge"] else None
 
+    # Only a Run that was started can have taken a checkpoint.
+    async def _checkpoints(self, run: Row) -> list[Row]:
+        return await self.checkpoints(run["id"]) if run["started_at"] is not None else []
+
     # Only a Run given a model policy has a budget to read.
     async def _spent(self, run: Row) -> Row | None:
         return await self.run_gate(run["id"], "model") if run["spec"]["model"]["policy"] else None
@@ -736,13 +770,16 @@ class ApiClient:
         spec = run["spec"]
         kinds = ("mounts", "network", "mcp", "model")
         named = [spec[kind]["policy"] for kind in kinds if spec[kind]["policy"]]
-        events, runners, images, policies, merge, model = await asyncio.gather(
-            self.run_events(run_id),
-            self.runners(),
-            self.images(),
-            asyncio.gather(*(self.kept_policy(policy_id) for policy_id in named)),
-            self._collected(run),
-            self._spent(run),
+        (events, runners, images, policies, merge, model), checkpoints = await asyncio.gather(
+            asyncio.gather(
+                self.run_events(run_id),
+                self.runners(),
+                self.images(),
+                asyncio.gather(*(self.kept_policy(policy_id) for policy_id in named)),
+                self._collected(run),
+                self._spent(run),
+            ),
+            self._checkpoints(run),
         )
         profile = await self._source_profile(run.get("profile_id"))
         holder = run["runner"]["id"] if run["runner"] else spec.get("runner")
@@ -756,6 +793,7 @@ class ApiClient:
             runners={row["id"]: row["name"] for row in runners},
             merge=merge,
             model=model,
+            checkpoints=checkpoints,
         )
 
     async def choices(self) -> Choices:

@@ -1,0 +1,8 @@
+<div class="run__body run__body--checkpoint"
+     {% if closed.polling %}hx-get="/runs/{{ run.id }}/checkpoints/{{ closed.seq }}" hx-trigger="every 2s" hx-target="#overlay"{% endif %}>
+    <div class="changes__banner tone-{{ closed.banner.tone }}">
+        <p class="changes__banner-title">{{ closed.banner.title }}</p>
+        <p class="changes__banner-text">{{ closed.banner.text }}</p>
+    </div>
+    {% include "partials/run_checkpoints_card.html" %}
+</div>

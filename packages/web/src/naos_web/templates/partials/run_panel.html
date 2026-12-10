@@ -9,6 +9,22 @@
             {{ pill(run.status, run.tone) }}
             <span class="table__id">{{ run.id }}</span>
             <div class="run__actions">
+                {% if merge_now and can("runs.merge") %}
+                    {% if merge_now.ready %}
+                        <a class="button button--secondary"
+                           href="/runs/{{ run.id }}/checkpoint"
+                           hx-get="/runs/{{ run.id }}/checkpoint"
+                           hx-target="#overlay">Merge now</a>
+                    {% else %}
+                        <span class="tip" tabindex="0" aria-describedby="merge-now-tip">
+                            <button class="button button--secondary" type="button" disabled>Merge now</button>
+                            <span class="tip__text" id="merge-now-tip" role="tooltip">
+                                <strong>Merge now is not available</strong>
+                                {{ merge_now.reason }}
+                            </span>
+                        </span>
+                    {% endif %}
+                {% endif %}
                 {% if can("runs.operate") %}
                     {% if run.stoppable %}
                         <a class="button button--secondary"
@@ -63,17 +79,19 @@
            href="/runs/{{ run.id }}/gates"
            hx-get="/runs/{{ run.id }}/gates"
            hx-target="#overlay">Gates</a>
-        {% if diff %}
+        {% if changes_label %}
             <a class="run__tab{{ " run__tab--active" if tab == "changes" }}"
                href="/runs/{{ run.id }}/changes"
                hx-get="/runs/{{ run.id }}/changes"
-               hx-target="#overlay">{{ diff.label }}</a>
+               hx-target="#overlay">{{ changes_label }}</a>
         {% endif %}
     </nav>
     {% if tab == "terminal" %}
         {% include "partials/run_terminal.html" %}
     {% elif tab == "logs" %}
         {% include "partials/run_logs.html" %}
+    {% elif tab == "changes" and closed %}
+        {% include "partials/run_checkpoint.html" %}
     {% elif tab == "changes" %}
         {% include "partials/run_changes.html" %}
     {% elif tab == "gates" %}

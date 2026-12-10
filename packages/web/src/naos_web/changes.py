@@ -87,6 +87,10 @@ SENSITIVE_NOTE = (
     "merge policy always \u2014 tick each one yourself."
 )
 REJECTED_NOTE = "A rejected object never reaches the host and cannot be selected."
+LEFT_BEFORE_NOTE = (
+    "Left out of an earlier checkpoint and not changed since. Never selected for you, even "
+    "under merge policy always: tick it to merge it now."
+)
 CONFLICT_NOTES = (
     "Skip \u2014 the host keeps its version; the agent's change is dropped.",
     "Take \u2014 the agent's version is applied; the host's current one moves to merge/backup/.",
@@ -121,6 +125,7 @@ class EntryRow:
     detail: str
     sensitive: bool
     rejected: bool
+    left_before: bool = False
     selected: bool = False
     conflict: str | None = None
     resolution: Choice | None = None
@@ -222,12 +227,16 @@ class Changes:
     conflict: Conflict | None
     sensitive: list[EntryRow]
     sensitive_left: int
+    left_before: list[EntryRow]
     rejected: list[EntryRow]
     selection: Selection
     bar: Bar
     report: list[Fact]
     where: Where | None
     error: str | None
+    actions: str = ""
+    reject: str = "Merge nothing"
+    checkpoint: int | None = None
 
     @property
     def live(self) -> bool:
@@ -278,6 +287,7 @@ def _row(index: int, entry: Row) -> EntryRow:
         detail=_detail(entry),
         sensitive=bool(entry.get("sensitive")),
         rejected=entry["change"] == "rejected",
+        left_before=bool(entry.get("skipped_before")),
     )
 
 
@@ -334,7 +344,7 @@ def _content(index: int, entry: Row, ctx: "Context") -> Content | None:
         index=index,
         path=entry["path"],
         change=change,
-        stream=f"/runs/{ctx.run_id}/changes/{index}/content/ws",
+        stream=f"{ctx.base}/changes/{index}/content/ws",
         host="" if change == "created" else "/".join(filter(None, (ctx.host_root, source))),
         agent="" if change == "deleted" else "upper disk",
     )
@@ -412,7 +422,7 @@ def asked(pairs: Iterable[tuple[str, str]]) -> Asked:
 @dataclass(frozen=True)
 class _Graph:
     live: frozenset[str]
-    sensitive: frozenset[str]
+    held: frozenset[str]
     needs: dict[str, frozenset[str]]
     needed_by: dict[str, set[str]]
 
@@ -448,7 +458,9 @@ def _graph(entries: list[Row]) -> _Graph:
             needed_by.setdefault(other, set()).add(path)
     return _Graph(
         live=frozenset(needs),
-        sensitive=frozenset(entry["path"] for entry in live if entry.get("sensitive")),
+        held=frozenset(
+            entry["path"] for entry in live if entry.get("sensitive") or entry.get("skipped_before")
+        ),
         needs=needs,
         needed_by=needed_by,
     )
@@ -463,7 +475,7 @@ def _with(graph: _Graph, chosen: set[str], path: str) -> set[str]:
             continue
         added.add(current)
         stack.extend(graph.needs[current])
-    if (added - {path}) & graph.sensitive:
+    if (added - {path}) & graph.held:
         return chosen
     return chosen | added
 
@@ -497,7 +509,7 @@ def selection(merge: Row, ask: Asked) -> Selection:
     if decision is not None:
         return Selection(frozenset(decision["paths"]), dict(decision.get("resolutions") or {}))
     graph = _graph(merge["entries"])
-    unasked = set(graph.live - graph.sensitive)
+    unasked = set(graph.live - graph.held)
     chosen = {path for path in ask.paths if path in graph.live} if ask.touched else set()
     if not ask.touched or ask.select == "all":
         chosen = _closed(graph, chosen | unasked)
@@ -587,6 +599,13 @@ class Context:
     decided: Row | None
     now: int
     host_root: str = ""
+    checkpoint: int | None = None
+
+    @property
+    def base(self) -> str:
+        if self.checkpoint is None:
+            return f"/runs/{self.run_id}"
+        return f"/runs/{self.run_id}/checkpoints/{self.checkpoint}"
 
 
 def _bar(merge: Row, kind: State, rows: list[EntryRow], sel: Selection, ctx: Context) -> Bar:
@@ -625,20 +644,26 @@ def _bar(merge: Row, kind: State, rows: list[EntryRow], sel: Selection, ctx: Con
         )
     live = sum(1 for row in rows if not row.rejected)
     left = sum(1 for row in rows if row.sensitive and not row.selected)
+    before = sum(1 for row in rows if row.left_before and not row.sensitive and not row.selected)
     rejected = sum(1 for row in rows if row.rejected)
-    parts = ([f"{left} sensitive left out"] if left else []) + (
-        [f"{rejected} rejected"] if rejected else []
+    parts = (
+        ([f"{left} sensitive left out"] if left else [])
+        + ([f"{before} left out before"] if before else [])
+        + ([f"{rejected} rejected"] if rejected else [])
     )
+    tail = "the run keeps running" if ctx.checkpoint else f"decision applies to {ctx.workspace}"
     return Bar(
         f"{count} of {_plural(live, 'path')} selected",
-        " · ".join([*parts, f"decision applies to {ctx.workspace}"]),
+        " · ".join([*parts, tail]),
         "merge",
         count,
         count > 0,
     )
 
 
-def _label(kind: State, merge: Row) -> str:
+def _label(kind: State, merge: Row, checkpoint: int | None) -> str:
+    if checkpoint is not None:
+        return f"Changes · checkpoint {checkpoint}"
     if kind == "merged":
         return "Changes · merged"
     if kind == "conflicts":
@@ -698,9 +723,9 @@ def changes(
     sensitive = [row for row in rows if row.sensitive]
     focus = conflict.index if conflict is not None else first
     return Changes(
-        base=f"/runs/{ctx.run_id}/changes",
+        base=f"{ctx.base}/changes" if ctx.checkpoint is None else ctx.base,
         state=kind,
-        label=_label(kind, merge),
+        label=_label(kind, merge, ctx.checkpoint),
         banner=banner_row,
         filters=filters,
         counts={key: sum(1 for row in rows if _matches(row, key)) for key, _ in filters},
@@ -720,6 +745,7 @@ def changes(
         conflict=conflict,
         sensitive=sensitive,
         sensitive_left=sum(1 for row in sensitive if not row.selected),
+        left_before=[row for row in rows if row.left_before and not row.sensitive],
         rejected=[row for row in rows if row.rejected],
         selection=sel,
         bar=_bar(merge, kind, rows, sel, ctx),
@@ -730,4 +756,7 @@ def changes(
             else None
         ),
         error=error,
+        actions=ctx.base,
+        reject="Merge nothing" if ctx.checkpoint is None else "Reject checkpoint",
+        checkpoint=ctx.checkpoint,
     )

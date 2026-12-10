@@ -127,7 +127,14 @@ def _kinds(chosen: list[Row]) -> str:
 
 
 # A selection holding a sensitive path asks the louder question and names every one of them.
-def merge(run_id: str, workspace: str, diff: Row, chosen: Selection, back: str) -> Confirm:
+def merge(
+    run_id: str,
+    workspace: str,
+    diff: Row,
+    chosen: Selection,
+    back: str,
+    action: str | None = None,
+) -> Confirm:
     entries = [entry for entry in diff["entries"] if entry["change"] != "rejected"]
     picked = [entry for entry in entries if entry["path"] in chosen.paths]
     sensitive = [entry["path"] for entry in picked if entry.get("sensitive")]
@@ -136,7 +143,7 @@ def merge(run_id: str, workspace: str, diff: Row, chosen: Selection, back: str) 
         title=f"Merge {paths}?",
         subject=run_id,
         question=f"Apply {paths} to {workspace}?",
-        action=f"/runs/{run_id}/merge",
+        action=action or f"/runs/{run_id}/merge",
         back=back,
         footer=DECIDED,
         button="Merge",
@@ -185,4 +192,39 @@ def merge_nothing(run_id: str, workspace: str, diff: Row, back: str) -> Confirm:
         footer=DECIDED,
         button="Merge nothing",
         danger=True,
+    )
+
+
+def reject_checkpoint(run_id: str, seq: int, workspace: str, diff: Row, back: str) -> Confirm:
+    live = sum(1 for entry in diff["entries"] if entry["change"] != "rejected")
+    return Confirm(
+        title=f"Reject checkpoint {seq}?",
+        subject=run_id,
+        question=f"Leave {workspace} as it is and close checkpoint {seq}?",
+        note=(
+            f"None of the {_plural(live, 'change')} reach the host now and the run keeps going. "
+            "They come back flagged as left out before in the next checkpoint and in the final "
+            "merge."
+        ),
+        action=f"/runs/{run_id}/checkpoints/{seq}/merge/reject",
+        back=back,
+        footer=DECIDED,
+        button="Reject checkpoint",
+        danger=True,
+    )
+
+
+def checkpoint(run: RunDetailRow, workspace: str) -> Confirm:
+    return Confirm(
+        title="Merge now?",
+        subject=run.id,
+        question=f"Merge the changes of {run.id} into {workspace} while it keeps running?",
+        note=(
+            "The agent's disk is frozen for a moment and copied, then the run goes on. Under "
+            "merge policy ask you review the changes first. Under always they are applied, "
+            "unless one is sensitive or was left out before."
+        ),
+        action=f"/runs/{run.id}/checkpoint",
+        back=f"/runs/{run.id}",
+        footer="the audit keeps who asked for it",
     )

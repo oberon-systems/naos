@@ -1736,6 +1736,8 @@ EOF
         [ "$(acurl -s -o /dev/null -w '%{http_code}' -X POST \
             "$api/api/v1/runs/$run_id/checkpoints")" = 409 ] ||
             fail "a checkpoint was accepted on an image that cannot freeze its workspace"
+        curl -fsS "$web/runs/$run_id" | grep -qF "cannot freeze its disk" ||
+            fail "the web offers merge now on an image that cannot freeze its workspace"
         echo "the image cannot freeze its workspace, the checkpoint is refused and not tried" >&2
         stop_agents "$run_id"
         return
@@ -1745,8 +1747,15 @@ EOF
         "printf 'first\\n' > first.txt" \
         "printf 'second\\n' > second.txt" \
         "( while :; do date +%s%N > busy.txt; sleep 0.2; done ) &"
-    seq="$(acurl -fsS -X POST "$api/api/v1/runs/$run_id/checkpoints" | field seq)"
+    curl -fsS "$web/runs/$run_id/checkpoint" | grep -qF "the audit keeps who asked for it" ||
+        fail "the web did not confirm merge now"
+    seq="$(web_post "$run_id" checkpoint)"
+    seq="${seq##*/checkpoints/}"
+    [ "$seq" = 1 ] || fail "merge now in the web did not open checkpoint 1"
     wait_for 120 checkpoint_is "$run_id" "$seq" waiting
+    curl -fsS "$web/runs/$run_id/changes" >"$TEMP_DIR/checkpoint-web.html"
+    grep -qF "Checkpoint $seq · waiting for your decision" "$TEMP_DIR/checkpoint-web.html" ||
+        fail "the web does not show the checkpoint waiting"
     entries_of "$api/api/v1/runs/$run_id/checkpoints/$seq" >"$TEMP_DIR/checkpoint-entries"
     for path in first.txt second.txt busy.txt; do
         grep -q "^$path created False$" "$TEMP_DIR/checkpoint-entries" ||
@@ -1754,9 +1763,12 @@ EOF
     done
     grep '"event":"checkpoint_frozen"' "$TEMP_DIR/agent.log" | grep -q "\"run_id\":\"$run_id\"" ||
         fail "the runner did not audit the freeze"
-    acurl -fsS -o /dev/null "$api/api/v1/runs/$run_id/checkpoints/$seq/merge" \
-        -d '{"paths": ["first.txt"]}'
+    [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' -X POST \
+        "$web/runs/$run_id/checkpoints/$seq/merge" --data 'touched=1&path=first.txt')" = \
+        "$web/runs/$run_id/checkpoints/$seq" ] || fail "the web did not send the checkpoint decision"
     wait_for 60 checkpoint_is "$run_id" "$seq" applied
+    curl -fsS "$web/runs/$run_id/checkpoints/$seq" | grep -qF "Checkpoint $seq applied" ||
+        fail "the web does not show the checkpoint applied"
     [ "$(cat "$beta/first.txt")" = first ] || fail "the checkpoint did not merge first.txt"
     [ ! -e "$beta/second.txt" ] || fail "the checkpoint merged a path it was not told to"
     run_is "$run_id" STARTED || fail "the checkpoint ended the run"
@@ -1772,6 +1784,8 @@ EOF
         fail "the path left out unchanged is not flagged skipped before"
     grep -q '^busy.txt created False$' "$TEMP_DIR/final-entries" ||
         fail "the path that changed after the checkpoint is flagged skipped before"
+    curl -fsS "$web/runs/$run_id/changes" | grep -qF "LEFT OUT BEFORE · 1" ||
+        fail "the web does not flag the path left out before"
     acurl -fsS -o /dev/null "$api/api/v1/runs/$run_id/merge" -d '{"paths": ["second.txt"]}'
     wait_for 120 run_completed "$run_id"
     [ "$(cat "$beta/second.txt")" = second ] || fail "the final merge did not take second.txt"

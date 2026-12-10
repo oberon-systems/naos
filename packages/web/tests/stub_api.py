@@ -1268,6 +1268,7 @@ IMAGES: list[Row] = [
         "created_at": NOW - 100,
         "runs_open": 2,
         "runs_total": 5,
+        "checkpoint": True,
         "agents": [
             {"name": "claude", "title": "Claude Code", "apis": ["anthropic"], "subscription": True},
             {"name": "codex", "title": "Codex", "apis": ["openai"], "subscription": False},
@@ -1295,6 +1296,7 @@ IMAGES: list[Row] = [
         "created_at": NOW - 9000,
         "runs_open": 0,
         "runs_total": 0,
+        "checkpoint": False,
         "agents": None,
     },
 ]
@@ -1858,6 +1860,99 @@ def reject_merge(run_id: str) -> Row | JSONResponse:
     merge["decision"] = {"paths": [], "resolutions": {}}
     merge["conflicts"], merge["updated_at"] = None, NOW
     return merge
+
+
+# Checkpoints by run, in full; the list route answers their summaries as the api does.
+CHECKPOINTS: dict[str, list[Row]] = {}
+
+
+def checkpoint(seq: int, status: str, ago: int, **fields: Any) -> Row:
+    return {
+        "seq": seq,
+        "status": status,
+        "entries": None,
+        "decision": None,
+        "conflicts": None,
+        "report": None,
+        "reason": None,
+        "created_at": NOW - ago - 5,
+        "updated_at": NOW - ago,
+    } | fields
+
+
+def _summary(run_id: str, row: Row) -> Row:
+    entries = row["entries"]
+    live = None if entries is None else [e for e in entries if e["change"] != "rejected"]
+
+    def count(flag: str) -> int | None:
+        return None if live is None else sum(1 for entry in live if entry.get(flag))
+
+    return {
+        "run_id": run_id,
+        "seq": row["seq"],
+        "status": row["status"],
+        "changed": None if live is None else len(live),
+        "sensitive": count("sensitive"),
+        "skipped_before": count("skipped_before"),
+        "conflicts": len(row["conflicts"] or []),
+        "decided": row["decision"] is not None,
+        "reason": row["reason"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _point(run_id: str, seq: int) -> Row | None:
+    return next((row for row in CHECKPOINTS.get(run_id, []) if row["seq"] == seq), None)
+
+
+@stub.get("/api/v1/runs/{run_id}/checkpoints", response_model=None)
+def list_checkpoints(run_id: str) -> list[Row] | JSONResponse:
+    if not any(row["id"] == run_id for row in RUNS):
+        return _missing(f"run {run_id}")
+    return [_summary(run_id, row) for row in CHECKPOINTS.get(run_id, [])]
+
+
+@stub.get("/api/v1/runs/{run_id}/checkpoints/{seq}", response_model=None)
+def get_checkpoint(run_id: str, seq: int) -> Row | JSONResponse:
+    found = _point(run_id, seq)
+    return found | {"run_id": run_id} if found else _missing(f"checkpoint {seq} of {run_id}")
+
+
+@stub.post("/api/v1/runs/{run_id}/checkpoints", response_model=None)
+def request_checkpoint(run_id: str) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/runs/{run_id}/checkpoints", {}, None))
+    rows = CHECKPOINTS.setdefault(run_id, [])
+    if any(row["status"] in ("requested", "collecting", "waiting") for row in rows):
+        return _refused(f"run {run_id} has a checkpoint open", 409)
+    row = checkpoint(len(rows) + 1, "requested", 0)
+    rows.append(row)
+    return row | {"run_id": run_id}
+
+
+@stub.post("/api/v1/runs/{run_id}/checkpoints/{seq}/merge", response_model=None)
+def decide_checkpoint(run_id: str, seq: int, body: Row) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/runs/{run_id}/checkpoints/{seq}/merge", body, None))
+    row = _point(run_id, seq)
+    if row is None:
+        return _missing(f"checkpoint {seq} of {run_id}")
+    if row["status"] != "waiting" or row["decision"] is not None:
+        return _refused(f"checkpoint {seq} of run {run_id} is {row['status']}", 409)
+    row["decision"] = {"paths": sorted(body["paths"]), "resolutions": body["resolutions"]}
+    row["conflicts"], row["updated_at"] = None, NOW
+    return row | {"run_id": run_id}
+
+
+@stub.post("/api/v1/runs/{run_id}/checkpoints/{seq}/reject", response_model=None)
+def reject_checkpoint(run_id: str, seq: int) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/runs/{run_id}/checkpoints/{seq}/reject", {}, None))
+    row = _point(run_id, seq)
+    if row is None:
+        return _missing(f"checkpoint {seq} of {run_id}")
+    if row["status"] not in ("requested", "collecting", "waiting") or row["decision"] is not None:
+        return _refused(f"checkpoint {seq} of run {run_id} is {row['status']}", 409)
+    row["status"], row["updated_at"] = "rejected", NOW
+    return row | {"run_id": run_id}
 
 
 # The merged run keeps who decided and the VM its archive is named after.

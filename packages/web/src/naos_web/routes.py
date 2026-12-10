@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from naos_web import audit as trail
 from naos_web import (
     changes,
+    checkpoints,
     confirm,
     events,
     gates,
@@ -530,6 +531,35 @@ def _changes(
     return changes.changes(detail.merge, shown, entry, banner, ctx, ask, error)
 
 
+def _point_changes(
+    detail: RunDetail,
+    point: Row,
+    now: int,
+    shown: changes.Filter,
+    entry: int | None,
+    ask: changes.Asked | None = None,
+    error: str | None = None,
+) -> changes.Changes:
+    ctx = replace(_merge_context(detail, now), checkpoint=point["seq"])
+    banner = checkpoints.banner(point, detail.run, ctx.workspace, ctx.runner, now)
+    return changes.changes(point, shown, entry, banner, ctx, ask, error)
+
+
+# The final merge is the Changes tab once there is one; before that, the checkpoint asked for,
+# the open one, or the last.
+def _wants_point(detail: RunDetail, tab: Tab, seq: int | None) -> Row | None:
+    if tab != "changes" or (seq is None and detail.merge is not None):
+        return None
+    return checkpoints.shown(detail.checkpoints, seq)
+
+
+def _changes_label(detail: RunDetail, diff: changes.Changes | None) -> str | None:
+    if diff is not None:
+        return diff.label
+    point = checkpoints.shown(detail.checkpoints, None)
+    return None if point is None else f"Changes · checkpoint {point['seq']}"
+
+
 async def _run_panel(
     request: Request,
     run_id: str,
@@ -544,10 +574,13 @@ async def _run_panel(
     shell_view: ShellView | None = None,
     model_view: ModelView | None = None,
     mcp_view: McpView | None = None,
+    seq: int | None = None,
 ) -> HTMLResponse:
     api: ApiClient = request.app.state.api
     try:
         detail = await api.run_detail(run_id)
+        wanted = _wants_point(detail, tab, seq)
+        point = await api.checkpoint(run_id, wanted["seq"]) if wanted is not None else None
         other = shell_view or model_view or mcp_view
         on_network = tab == "gates" and other is None
         network_view = await _network(api, detail.run, network) if on_network else None
@@ -558,14 +591,32 @@ async def _run_panel(
         mcp = await _mcp_card(api, detail.run) if held else None
     except ApiError as err:
         return failed_overlay(request, PAGES["runs"], err)
-    diff = _changes(detail, now, shown, entry, ask, error)
+    closed = None
+    if point is None:
+        diff = _changes(detail, now, shown, entry, ask, error)
+    elif point["status"] == "waiting" and point["entries"] is not None:
+        diff = _point_changes(detail, point, now, shown, entry, ask, error)
+    else:
+        diff = None
+        ctx = _merge_context(detail, now)
+        banner = checkpoints.banner(point, detail.run, ctx.workspace, ctx.runner, now)
+        closed = checkpoints.closed(point, banner)
+    current = point["seq"] if point is not None else None
     return render(
         request,
         PAGES["runs"],
         template="run_overlay.html" if wants_fragment(request) else "run_overlay_page.html",
         run=_detail_row(detail, now),
-        tab="overview" if tab == "changes" and diff is None else tab,
+        tab="overview" if tab == "changes" and diff is None and closed is None else tab,
         diff=diff,
+        closed=closed,
+        changes_label=closed.label if closed is not None else _changes_label(detail, diff),
+        history=checkpoints.history(run_id, detail.checkpoints, current, now),
+        history_note=checkpoints.HISTORY_NOTE,
+        left_before_note=changes.LEFT_BEFORE_NOTE,
+        merge_now=checkpoints.merge_now(
+            detail.run, detail.policies, detail.images, detail.checkpoints
+        ),
         on_merge=changes.ON_MERGE,
         on_conflict=changes.ON_CONFLICT,
         conflict_notes=changes.CONFLICT_NOTES,
@@ -740,23 +791,31 @@ async def run_changes(
     return await _run_panel(request, run_id, now, "changes", shown=change, entry=entry, ask=ask)
 
 
-async def _merge_confirm(request: Request, run_id: str, now: int, nothing: bool) -> HTMLResponse:
+async def _merge_confirm(
+    request: Request, run_id: str, now: int, nothing: bool, seq: int | None = None
+) -> HTMLResponse:
     api: ApiClient = request.app.state.api
     try:
         detail = await api.run_detail(run_id)
+        point = await api.checkpoint(run_id, seq) if seq is not None else None
     except ApiError as err:
         return failed_overlay(request, PAGES["runs"], err)
-    if detail.merge is None:
-        return await _run_panel(request, run_id, now, "changes")
+    diff = detail.merge if seq is None else point
+    if diff is None or (point is not None and point["status"] != "waiting"):
+        return await _run_panel(request, run_id, now, "changes", seq=seq)
     ask = changes.asked(request.query_params.multi_items())
-    chosen = changes.selection(detail.merge, ask)
-    ctx = _merge_context(detail, now)
-    back = f"/runs/{run_id}/changes?{chosen.query()}"
-    asked = (
-        confirm.merge_nothing(run_id, ctx.workspace, detail.merge, back)
-        if nothing
-        else confirm.merge(run_id, ctx.workspace, detail.merge, chosen, back)
-    )
+    chosen = changes.selection(diff, ask)
+    ctx = replace(_merge_context(detail, now), checkpoint=seq)
+    view = f"{ctx.base}/changes" if seq is None else ctx.base
+    back = f"{view}?{chosen.query()}"
+    if nothing:
+        asked = (
+            confirm.merge_nothing(run_id, ctx.workspace, diff, back)
+            if seq is None
+            else confirm.reject_checkpoint(run_id, seq, ctx.workspace, diff, back)
+        )
+    else:
+        asked = confirm.merge(run_id, ctx.workspace, diff, chosen, back, f"{ctx.base}/merge")
     return render(
         request,
         PAGES["runs"],
@@ -778,15 +837,21 @@ async def reject_confirm(request: Request, run_id: str, now: NowDep) -> HTMLResp
 
 # A refused selection comes back with the api's words; a stale one reloads the tab as it is now.
 async def _decided(
-    request: Request, run_id: str, now: int, ask: changes.Asked, err: ApiError | None
+    request: Request,
+    run_id: str,
+    now: int,
+    ask: changes.Asked,
+    err: ApiError | None,
+    seq: int | None = None,
 ) -> Response:
     if err is not None and err.status == HTTPStatus.UNPROCESSABLE_ENTITY:
-        return await _run_panel(request, run_id, now, "changes", ask=ask, error=str(err))
+        return await _run_panel(request, run_id, now, "changes", ask=ask, error=str(err), seq=seq)
     if err is not None and err.status != HTTPStatus.CONFLICT:
         return failed_overlay(request, PAGES["runs"], err)
     if wants_fragment(request):
-        return await _run_panel(request, run_id, now, "changes")
-    return RedirectResponse(f"/runs/{run_id}/changes", status_code=303)
+        return await _run_panel(request, run_id, now, "changes", seq=seq)
+    view = f"/runs/{run_id}/changes" if seq is None else f"/runs/{run_id}/checkpoints/{seq}"
+    return RedirectResponse(view, status_code=303)
 
 
 @router.post("/runs/{run_id}/merge", response_class=HTMLResponse)
@@ -808,6 +873,78 @@ async def reject_run(request: Request, run_id: str, now: NowDep) -> Response:
     except ApiError as err:
         return await _decided(request, run_id, now, changes.Asked(), err)
     return await _decided(request, run_id, now, changes.Asked(), None)
+
+
+@router.get("/runs/{run_id}/checkpoints/{seq}", response_class=HTMLResponse)
+async def run_checkpoint(
+    request: Request,
+    run_id: str,
+    seq: Annotated[int, Path(ge=1)],
+    now: NowDep,
+    change: changes.Filter = "all",
+    entry: Annotated[int | None, Query(ge=0)] = None,
+) -> HTMLResponse:
+    ask = changes.asked(request.query_params.multi_items())
+    return await _run_panel(
+        request, run_id, now, "changes", shown=change, entry=entry, ask=ask, seq=seq
+    )
+
+
+@router.get("/runs/{run_id}/checkpoints/{seq}/merge", response_class=HTMLResponse)
+async def checkpoint_merge_confirm(
+    request: Request, run_id: str, seq: Annotated[int, Path(ge=1)], now: NowDep
+) -> HTMLResponse:
+    return await _merge_confirm(request, run_id, now, nothing=False, seq=seq)
+
+
+@router.get("/runs/{run_id}/checkpoints/{seq}/merge/reject", response_class=HTMLResponse)
+async def checkpoint_reject_confirm(
+    request: Request, run_id: str, seq: Annotated[int, Path(ge=1)], now: NowDep
+) -> HTMLResponse:
+    return await _merge_confirm(request, run_id, now, nothing=True, seq=seq)
+
+
+@router.post("/runs/{run_id}/checkpoints/{seq}/merge", response_class=HTMLResponse)
+async def merge_checkpoint(
+    request: Request, run_id: str, seq: Annotated[int, Path(ge=1)], now: NowDep
+) -> Response:
+    api: ApiClient = request.app.state.api
+    ask = replace(changes.asked(await _body(request, MAX_DECISION_BYTES)), touched=True)
+    try:
+        await api.decide_checkpoint(run_id, seq, list(ask.paths), dict(ask.resolutions))
+    except ApiError as err:
+        return await _decided(request, run_id, now, ask, err, seq)
+    return await _decided(request, run_id, now, ask, None, seq)
+
+
+@router.post("/runs/{run_id}/checkpoints/{seq}/merge/reject", response_class=HTMLResponse)
+async def reject_checkpoint(
+    request: Request, run_id: str, seq: Annotated[int, Path(ge=1)], now: NowDep
+) -> Response:
+    api: ApiClient = request.app.state.api
+    try:
+        await api.reject_checkpoint(run_id, seq)
+    except ApiError as err:
+        return await _decided(request, run_id, now, changes.Asked(), err, seq)
+    return await _decided(request, run_id, now, changes.Asked(), None, seq)
+
+
+@router.get("/runs/{run_id}/checkpoint", response_class=HTMLResponse)
+async def checkpoint_confirm(request: Request, run_id: str, now: NowDep) -> HTMLResponse:
+    return await _confirm(request, run_id, now, "checkpoint")
+
+
+# The new checkpoint is what the Changes tab shows next, whatever its state.
+@router.post("/runs/{run_id}/checkpoint", response_class=HTMLResponse)
+async def request_checkpoint(request: Request, run_id: str, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    try:
+        point = await api.request_checkpoint(run_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["runs"], err)
+    if wants_fragment(request):
+        return await _run_panel(request, run_id, now, "changes", seq=point["seq"])
+    return RedirectResponse(f"/runs/{run_id}/checkpoints/{point['seq']}", status_code=303)
 
 
 @router.get("/runs/{run_id}/logs/export")
@@ -892,6 +1029,16 @@ async def run_content_stream(websocket: WebSocket, run_id: str, index: int) -> N
     await _pipe(websocket, websocket.app.state.api.content(run_id, index, outbox), outbox)
 
 
+@router.websocket("/runs/{run_id}/checkpoints/{seq}/changes/{index}/content/ws")
+async def checkpoint_content_stream(
+    websocket: WebSocket, run_id: str, seq: int, index: int
+) -> None:
+    await websocket.accept()
+    outbox: asyncio.Queue[bytes | str] = asyncio.Queue(OUTBOX_FRAMES)
+    api: ApiClient = websocket.app.state.api
+    await _pipe(websocket, api.checkpoint_content(run_id, seq, index, outbox), outbox)
+
+
 def _reopen(request: Request, run_id: str) -> Response:
     if wants_fragment(request):
         return Response(headers={"HX-Redirect": f"/runs/{run_id}"})
@@ -906,7 +1053,16 @@ async def _confirm(request: Request, run_id: str, now: int, ask: str) -> HTMLRes
         return failed_overlay(request, PAGES["runs"], err)
     row = _detail_row(detail, now)
     asks = {"stop": confirm.stop, "delete": confirm.delete}
-    asked = asks[ask](row) if ask in asks else confirm.rerun(row, uuid4().hex)
+    if ask == "checkpoint":
+        merge_now = checkpoints.merge_now(
+            detail.run, detail.policies, detail.images, detail.checkpoints
+        )
+        if merge_now is None or not merge_now.ready:
+            return await _run_panel(request, run_id, now, "overview")
+        workspace = detail.run["workspace"] or ""
+        asked = confirm.checkpoint(row, workspace)
+    else:
+        asked = asks[ask](row) if ask in asks else confirm.rerun(row, uuid4().hex)
     return render(
         request,
         PAGES["runs"],

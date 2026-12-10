@@ -53,6 +53,7 @@
             {{ pill('conflict', 'red') }}
         {% else %}
             {% if row.sensitive %}{{ pill('sensitive', 'amber') }}{% endif %}
+            {% if row.left_before %}{{ pill('left out before', 'grey') }}{% endif %}
             <span class="changes__detail">{{ row.detail }}</span>
         {% endif %}
     </span>
@@ -213,6 +214,21 @@
                 <p class="changes__note">{{ sensitive_note }}</p>
             </section>
         {% endif %}
+        {% if diff.left_before and not plain %}
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">LEFT OUT BEFORE · {{ diff.left_before | length }}</h3>
+                </div>
+                <ul class="changes__paths">
+                    {% for row in diff.left_before %}
+                        <li>
+                            {{ tick(row) }}<span class="changes__name">{{ fmt.spelled(row.path) }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+                <p class="changes__note">{{ left_before_note }}</p>
+            </section>
+        {% endif %}
         {% if diff.rejected and not plain %}
             <section class="card run__card">
                 <div class="run__card-header">
@@ -275,6 +291,7 @@
                 <p class="changes__note">{{ where_note }}</p>
             </section>
         {% endif %}
+        {% include "partials/run_checkpoints_card.html" %}
     </div>
     {% if diff.content %}
         {% set item = diff.content %}
@@ -330,14 +347,14 @@
             {% if can("runs.merge") %}
                 <div class="changes__bar-actions">
                     <a class="button button--outline-danger"
-                       href="/runs/{{ run.id }}/merge/reject?{{ query }}"
-                       hx-get="/runs/{{ run.id }}/merge/reject?{{ query }}"
-                       hx-target="#overlay">Merge nothing</a>
+                       href="{{ diff.actions }}/merge/reject?{{ query }}"
+                       hx-get="{{ diff.actions }}/merge/reject?{{ query }}"
+                       hx-target="#overlay">{{ diff.reject }}</a>
                     {% set label = "Send decision again" if bar.action == "again" else "Merge " ~ bar.count ~ (" path" if bar.count == 1 else " paths") %}
                     {% if bar.ready %}
                         <a class="button"
-                           href="/runs/{{ run.id }}/merge?{{ query }}"
-                           hx-get="/runs/{{ run.id }}/merge?{{ query }}"
+                           href="{{ diff.actions }}/merge?{{ query }}"
+                           hx-get="{{ diff.actions }}/merge?{{ query }}"
                            hx-target="#overlay">{{ label }}</a>
                     {% else %}
                         <button class="button" type="button" disabled>{{ label }}</button>
