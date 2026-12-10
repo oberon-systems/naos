@@ -269,6 +269,14 @@ class ImageConsole(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# An image whose build manifest says its guest can freeze the workspace for a checkpoint.
+class ImageCheckpoint(SQLModel, table=True):
+    __tablename__ = "image_checkpoints"
+
+    image_id: str = Field(primary_key=True)
+    created_at: int = Field(default_factory=now_ts)
+
+
 # The tools a registered MCP server listed when a runner last asked it for the policy editor.
 class McpServerTools(SQLModel, table=True):
     __tablename__ = "mcp_server_tools"

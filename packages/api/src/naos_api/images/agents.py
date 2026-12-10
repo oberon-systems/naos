@@ -37,6 +37,8 @@ class Manifest(StrictModel):
 
     sha256: Sha256
     console: Console = DEFAULT_CONSOLE
+    # The guest freezes its workspace disk on the control port, so a Run on it can checkpoint.
+    checkpoint: StrictBool = False
     agents: Annotated[list[Agent], Field(min_length=1, max_length=16)]
 
     @model_validator(mode="after")

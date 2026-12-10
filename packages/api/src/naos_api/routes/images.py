@@ -56,10 +56,16 @@ class ImageRead(BaseModel):
     runs_total: int
     agents: list[Agent] | None
     console: Console
+    checkpoint: bool
 
     @classmethod
     def of(
-        cls, image: Image, usage: images.Usage, agents: list[Agent] | None, console: Console
+        cls,
+        image: Image,
+        usage: images.Usage,
+        agents: list[Agent] | None,
+        console: Console,
+        checkpoint: bool,
     ) -> Self:
         return cls(
             id=image.id,
@@ -74,6 +80,7 @@ class ImageRead(BaseModel):
             runs_total=usage.total,
             agents=agents,
             console=console,
+            checkpoint=checkpoint,
         )
 
 
@@ -88,7 +95,8 @@ def register(session: Session, body: ImageCreate, actor: Actor = "operator") -> 
     entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
     agents = body.manifest.sorted_agents() if body.manifest else None
     console = body.manifest.console if body.manifest else None
-    return images.register_image(session, entry, agents, console, actor)
+    checkpoint = body.manifest.checkpoint if body.manifest else False
+    return images.register_image(session, entry, agents, console, actor, checkpoint)
 
 
 @router.post("/images", status_code=201, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))])
@@ -106,6 +114,7 @@ def _read(session: Session, image: Image) -> ImageRead:
         usage,
         images.agents_of(session, [image.id]).get(image.id),
         images.consoles_of(session, [image.id])[image.id],
+        image.id in images.checkpoints_of(session, [image.id]),
     )
 
 
@@ -116,9 +125,14 @@ def list_images(session: SessionDep) -> list[ImageRead]:
     ids = [image.id for image in catalog]
     agents = images.agents_of(session, ids)
     consoles = images.consoles_of(session, ids)
+    checkpoints = images.checkpoints_of(session, ids)
     return [
         ImageRead.of(
-            image, usage.get(image.id, images.Usage()), agents.get(image.id), consoles[image.id]
+            image,
+            usage.get(image.id, images.Usage()),
+            agents.get(image.id),
+            consoles[image.id],
+            image.id in checkpoints,
         )
         for image in catalog
     ]

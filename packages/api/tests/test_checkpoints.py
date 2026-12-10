@@ -12,7 +12,7 @@ from naos_api import runs
 from naos_api.auth import require_operator_connection
 from naos_api.features import EVERY
 from naos_api.lifecycle import RunStatus
-from naos_api.models import AuditEvent, RunCheckpoint
+from naos_api.models import AuditEvent, ImageCheckpoint, RunCheckpoint
 from naos_api.users import Principal
 
 S = RunStatus
@@ -34,6 +34,12 @@ def _file(path: str, sha: str, change: str = "created", **extra: Any) -> dict[st
 
 NOTES = _file("notes.txt", "a", "modified", base_sha256="f" * 64, base_mode=0o644)
 FRESH = _file("fresh.txt", "b")
+
+
+@pytest.fixture(autouse=True)
+def _freezing_image(session: Session) -> None:
+    session.add(ImageCheckpoint(image_id="image_alpha"))
+    session.commit()
 
 
 def _bearer(runner: dict[str, str]) -> dict[str, str]:
@@ -197,6 +203,24 @@ def test_a_checkpoint_is_refused_where_nothing_could_merge(
 
     assert refused.status_code == 409
     assert refused.json()["error"] == code
+
+
+def test_a_checkpoint_is_refused_on_an_image_that_cannot_freeze_its_workspace(
+    client: TestClient,
+    session: Session,
+    register: Register,
+    spec_body: dict[str, Any],
+    mount_body: dict[str, Any],
+) -> None:
+    _, run_id = _started(client, register, spec_body, mount_body)
+    session.delete(session.get(ImageCheckpoint, "image_alpha"))
+    session.commit()
+
+    refused = _request(client, run_id)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"] == "checkpoint_image_cannot_freeze"
+    assert session.exec(select(RunCheckpoint)).all() == []
 
 
 def test_one_checkpoint_is_open_at_a_time(

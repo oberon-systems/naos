@@ -1732,18 +1732,19 @@ EOF
 EOF
     )"
     wait_for 300 side_booted "$run_id"
-    # shellcheck disable=SC2016  # the guest shell expands these, not this one
+    if [ "$(acurl -fsS "$api/api/v1/images/naos-agents" | field checkpoint)" != True ]; then
+        [ "$(acurl -s -o /dev/null -w '%{http_code}' -X POST \
+            "$api/api/v1/runs/$run_id/checkpoints")" = 409 ] ||
+            fail "a checkpoint was accepted on an image that cannot freeze its workspace"
+        echo "the image cannot freeze its workspace, the checkpoint is refused and not tried" >&2
+        stop_agents "$run_id"
+        return
+    fi
     run="$run_id" console_log="$log" guest_wait=5 guest \
-        'grep -q fsfreeze /usr/local/bin/naos-resize && echo "CHECKPOINT-READY-$((6 * 7))"' \
         "cd /naos/beta" \
         "printf 'first\\n' > first.txt" \
         "printf 'second\\n' > second.txt" \
         "( while :; do date +%s%N > busy.txt; sleep 0.2; done ) &"
-    if ! grep -q CHECKPOINT-READY-42 "$log"; then
-        echo "the image cannot freeze its workspace, the checkpoint is not tried" >&2
-        stop_agents "$run_id"
-        return
-    fi
     seq="$(acurl -fsS -X POST "$api/api/v1/runs/$run_id/checkpoints" | field seq)"
     wait_for 120 checkpoint_is "$run_id" "$seq" waiting
     entries_of "$api/api/v1/runs/$run_id/checkpoints/$seq" >"$TEMP_DIR/checkpoint-entries"

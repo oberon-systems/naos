@@ -10,7 +10,7 @@ from sqlmodel import Session, SQLModel, inspect, select
 
 from naos_api.db import Database
 from naos_api.images.service import DEPENDENTS
-from naos_api.models import ImageConsole, ImageHarness
+from naos_api.models import ImageCheckpoint, ImageConsole, ImageHarness
 
 HEX = "d" * 64
 DIGEST = f"sha256:{HEX}"
@@ -104,6 +104,22 @@ def test_the_manifest_states_the_console_of_the_image(
     assert _register(client, manifest=MANIFEST | {"console": other}).status_code == 409
 
 
+@pytest.mark.parametrize(("stated", "checkpoint"), [({}, False), ({"checkpoint": True}, True)])
+def test_the_manifest_states_whether_the_image_can_checkpoint(
+    client: TestClient, stated: dict[str, bool], checkpoint: bool
+) -> None:
+    created = _register(client, manifest=MANIFEST | stated)
+
+    assert created.json()["checkpoint"] is checkpoint
+    assert client.get("/api/v1/images").json()[0]["checkpoint"] is checkpoint
+    assert _register(client, manifest=MANIFEST | {"checkpoint": checkpoint}).status_code == 200
+    assert _register(client, manifest=MANIFEST | {"checkpoint": not checkpoint}).status_code == 409
+
+
+def test_an_image_without_a_manifest_cannot_checkpoint(client: TestClient) -> None:
+    assert _register(client).json()["checkpoint"] is False
+
+
 def test_a_console_the_runner_cannot_wire_is_refused(client: TestClient) -> None:
     assert _register(client, manifest=MANIFEST | {"console": "ttyS2"}).status_code == 422
 
@@ -152,13 +168,14 @@ def test_the_same_manifest_replays_and_another_is_a_conflict(client: TestClient)
 
 
 def test_a_delete_takes_the_agents_of_the_image(client: TestClient, db: Database) -> None:
-    _register(client, manifest=MANIFEST | {"console": "hvc0"})
+    _register(client, manifest=MANIFEST | {"console": "hvc0", "checkpoint": True})
 
     assert client.delete("/api/v1/images/image_beta").status_code == 204
 
     with Session(db.engine) as session:
         assert session.exec(select(ImageHarness)).all() == []
         assert session.exec(select(ImageConsole)).all() == []
+        assert session.exec(select(ImageCheckpoint)).all() == []
     assert _register(client, manifest=MANIFEST | {"agents": AGENTS[:1]}).status_code == 201
 
 

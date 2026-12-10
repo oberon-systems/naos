@@ -839,6 +839,12 @@ publishes the file with the image.
   manifest. The desired state hands it to the runner as `console` of each Run
   ([05](05-vm-and-qemu.md#console-and-session)), so an image on `hvc0`
   registered without its manifest boots with a console nobody logs in on.
+- `checkpoint` is true when the guest freezes its workspace disk on the
+  control port, which a merge while the Run keeps going needs. A manifest
+  without it states false. The API keeps the images that can in the table
+  `image_checkpoints`, written and deleted like the agents, and every image
+  answer carries it. A checkpoint of a Run on any other image answers 409
+  `checkpoint_image_cannot_freeze`.
 - `POST /runs` and a change of the model policy of a started Run refuse with
   422 an agent the image does not list, and a start model
   ([12](12-model-gateway.md#start-model)) whose provider speaks no api of the

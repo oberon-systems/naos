@@ -109,6 +109,11 @@ class CheckpointPolicyError(RefusalError):
     status = 409
 
 
+class CheckpointImageError(RefusalError):
+    code = "checkpoint_image_cannot_freeze"
+    status = 409
+
+
 class CheckpointOpenError(RefusalError):
     code = "checkpoint_open"
     status = 409

@@ -5,6 +5,7 @@ from sqlmodel import Session, col, func, select, update
 
 from naos_api import audit, merges, runners, runs
 from naos_api.errors import (
+    CheckpointImageError,
     CheckpointOpenError,
     CheckpointPolicyError,
     CheckpointRunError,
@@ -13,6 +14,7 @@ from naos_api.errors import (
     MergeError,
     NotFoundError,
 )
+from naos_api.images import service as images
 from naos_api.lifecycle import CHECKPOINT_OPEN, CheckpointStatus, RunStatus
 from naos_api.models import Lease, Policy, Run, RunCheckpoint
 from naos_api.spec import RunSpec
@@ -65,8 +67,11 @@ def request(session: Session, run_id: str, now: int) -> RunCheckpoint:
         raise CheckpointRunError(f"run {run_id} is {run.status}")
     if not _writable(session, run):
         raise CheckpointWorkspaceError(f"run {run_id} has no writable workspace")
-    if RunSpec.model_validate(run.spec).merge.policy == "never":
+    spec = RunSpec.model_validate(run.spec)
+    if spec.merge.policy == "never":
         raise CheckpointPolicyError(f"run {run_id} never merges")
+    if spec.image.id not in images.checkpoints_of(session, [spec.image.id]):
+        raise CheckpointImageError(f"image {spec.image.id} cannot freeze its workspace")
     if open_of(session, run_id) is not None:
         raise CheckpointOpenError(f"run {run_id} has a checkpoint open")
     last = session.exec(

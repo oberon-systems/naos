@@ -9,7 +9,7 @@ from naos_api.errors import ImageBusyError, ImageConflictError, NotFoundError, P
 from naos_api.images.agents import DEFAULT_CONSOLE, Agent, Console
 from naos_api.lifecycle import TERMINAL, RunStatus
 from naos_api.model import start_provider
-from naos_api.models import Image, ImageConsole, ImageHarness, Run
+from naos_api.models import Image, ImageCheckpoint, ImageConsole, ImageHarness, Run
 from naos_api.spec import ImageRef
 
 FIELDS = ("id", "version", "digest", "url", "name", "size_bytes", "built_at")
@@ -17,6 +17,7 @@ FIELDS = ("id", "version", "digest", "url", "name", "size_bytes", "built_at")
 DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     (ImageHarness, "image_id"),
     (ImageConsole, "image_id"),
+    (ImageCheckpoint, "image_id"),
 )
 
 
@@ -37,11 +38,13 @@ def _replay(
     entry: Image,
     agents: list[Agent] | None,
     console: Console | None,
+    checkpoint: bool,
 ) -> Image:
     if (
         any(getattr(image, name) != getattr(entry, name) for name in FIELDS)
         or agents_of(session, [image.id]).get(image.id) != agents
         or consoles_of(session, [image.id])[image.id] != (console or DEFAULT_CONSOLE)
+        or (image.id in checkpoints_of(session, [image.id])) != checkpoint
     ):
         raise ImageConflictError(
             f"image {image.id} is already registered with another version, digest, url or facts"
@@ -55,10 +58,11 @@ def register_image(
     agents: list[Agent] | None = None,
     console: Console | None = None,
     actor: audit.Actor = "operator",
+    checkpoint: bool = False,
 ) -> tuple[Image, bool]:
     existing = _find(session, entry.id, entry.digest)
     if existing is not None:
-        return _replay(session, existing, entry, agents, console), False
+        return _replay(session, existing, entry, agents, console, checkpoint), False
 
     session.add(entry)
     for agent in agents or []:
@@ -66,6 +70,8 @@ def register_image(
         session.add(ImageHarness(image_id=entry.id, name=agent.name, spec=spec))
     if console is not None:
         session.add(ImageConsole(image_id=entry.id, console=console))
+    if checkpoint:
+        session.add(ImageCheckpoint(image_id=entry.id))
     data: dict[str, Any] = {"image_id": entry.id, "version": entry.version, "digest": entry.digest}
     if agents:
         data["agents"] = [agent.name for agent in agents]
@@ -77,7 +83,7 @@ def register_image(
         existing = _find(session, entry.id, entry.digest)
         if existing is None:
             raise
-        return _replay(session, existing, entry, agents, console), False
+        return _replay(session, existing, entry, agents, console, checkpoint), False
     return entry, True
 
 
@@ -95,6 +101,12 @@ def consoles_of(session: Session, image_ids: Sequence[str]) -> dict[str, Console
     statement = select(ImageConsole).where(col(ImageConsole.image_id).in_(image_ids))
     stated = {row.image_id: cast(Console, row.console) for row in session.exec(statement).all()}
     return {image_id: stated.get(image_id, DEFAULT_CONSOLE) for image_id in image_ids}
+
+
+def checkpoints_of(session: Session, image_ids: Sequence[str]) -> set[str]:
+    """The images whose guest can freeze its workspace for a checkpoint."""
+    statement = select(ImageCheckpoint.image_id).where(col(ImageCheckpoint.image_id).in_(image_ids))
+    return set(session.exec(statement).all())
 
 
 def list_images(session: Session) -> Sequence[Image]:
