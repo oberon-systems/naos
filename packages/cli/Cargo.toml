@@ -7,7 +7,10 @@ description = "Terminal client for naos: start Runs, work in their console and m
 license = "MIT"
 repository = "https://github.com/oberon-systems/naos"
 readme = "README.md"
-publish.workspace = true
+keywords = ["agents", "sandbox", "cli", "terminal"]
+categories = ["command-line-utilities"]
+# The workspace forbids publishing; the runner and naos-cli are the crates that go to crates.io.
+publish = true
 
 [[bin]]
 name = "naos-cli"

@@ -9,7 +9,7 @@ repository = "https://github.com/oberon-systems/naos"
 readme = "README.md"
 keywords = ["agents", "sandbox", "qemu", "vm"]
 categories = ["command-line-utilities", "virtualization"]
-# The workspace forbids publishing; the runner is the one crate that goes to crates.io.
+# The workspace forbids publishing; the runner and naos-cli are the crates that go to crates.io.
 publish = true
 
 [dependencies]
