@@ -7,7 +7,7 @@ use clap::{Args, Parser, Subcommand};
 
 use libs::api::Api;
 use libs::commands;
-use libs::console;
+use libs::console::{self, Via};
 use libs::error::{CliError, Result};
 use libs::merge::{self, Choice};
 use libs::store::Store;
@@ -52,6 +52,9 @@ enum Command {
         /// Leave the console alone once the Run has started.
         #[arg(long)]
         detach: bool,
+        /// Reach the console straight from the runner, through the api, or the first that works.
+        #[arg(long, value_enum, default_value_t = Via::Auto)]
+        via: Via,
     },
     /// List the Runs.
     Runs {
@@ -63,7 +66,12 @@ enum Command {
         limit: u32,
     },
     /// Work in a Run's console; Ctrl-] detaches.
-    Attach { run: String },
+    Attach {
+        run: String,
+        /// Reach the console straight from the runner, through the api, or the first that works.
+        #[arg(long, value_enum, default_value_t = Via::Auto)]
+        via: Via,
+    },
     /// Stop a Run; its changes wait for a merge.
     Stop { run: String },
     /// Review and merge a Run's changes into the host.
@@ -137,20 +145,21 @@ async fn run(cli: Cli) -> Result<()> {
             image,
             runner,
             detach,
+            via,
         } => {
             let run = commands::start(&mut api, &profile, image.as_deref(), runner).await?;
             if detach {
                 println!("{}", run.id);
                 return Ok(());
             }
-            console::attach(&mut api, &run.id).await.map(|_| ())
+            console::attach(&mut api, &run.id, via).await.map(|_| ())
         }
         Command::Runs {
             state,
             status,
             limit,
         } => commands::runs(&mut api, state, status, limit).await,
-        Command::Attach { run } => console::attach(&mut api, &run).await.map(|_| ()),
+        Command::Attach { run, via } => console::attach(&mut api, &run, via).await.map(|_| ()),
         Command::Stop { run } => commands::stop(&mut api, &run).await,
         Command::Merge(args) => {
             let choice = Choice {

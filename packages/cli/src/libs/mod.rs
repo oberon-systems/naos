@@ -3,6 +3,7 @@ pub mod commands;
 pub mod console;
 pub mod content;
 pub mod diff;
+pub mod direct;
 pub mod error;
 pub mod merge;
 pub mod sign;

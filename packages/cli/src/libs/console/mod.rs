@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::libs::api::{Api, Socket};
+use crate::libs::direct;
 use crate::libs::error::{CliError, Result};
 
 pub const DETACH: u8 = 0x1d;
@@ -142,10 +143,43 @@ fn read_keys(sender: mpsc::Sender<Vec<u8>>) {
     }
 }
 
-pub async fn attach(api: &mut Api, run: &str) -> Result<Ended> {
-    let socket = api
-        .socket(&["runs", run, "attach"], &[("replay", "none".into())])
-        .await?;
+/// How the console is reached: past the api to the runner, through the api, or the first
+/// that works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Via {
+    Auto,
+    Direct,
+    Api,
+}
+
+async fn through_api(api: &mut Api, run: &str) -> Result<Socket> {
+    api.socket(&["runs", run, "attach"], &[("replay", "none".into())])
+        .await
+}
+
+async fn straight(api: &mut Api, run: &str) -> Result<Socket> {
+    let granted = direct::grant(api, run).await?;
+    direct::connect(&granted, run).await
+}
+
+async fn opened(api: &mut Api, run: &str, via: Via) -> Result<Socket> {
+    match via {
+        Via::Api => through_api(api, run).await,
+        Via::Direct => straight(api, run).await,
+        Via::Auto => match straight(api, run).await {
+            Ok(socket) => Ok(socket),
+            // a runner that takes no direct attach is the usual case, not worth a word
+            Err(CliError::Api { status: 409, .. }) => through_api(api, run).await,
+            Err(err) => {
+                eprintln!("naos-cli: no direct attach ({err}); attaching through the api");
+                through_api(api, run).await
+            }
+        },
+    }
+}
+
+pub async fn attach(api: &mut Api, run: &str, via: Via) -> Result<Ended> {
+    let socket = opened(api, run, via).await?;
     let (key_sender, keys) = mpsc::channel(64);
     let (size_sender, sizes) = mpsc::channel(4);
     let mut winch = signal(SignalKind::window_change())?;

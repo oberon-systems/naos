@@ -1798,9 +1798,10 @@ cli() {
     XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@"
 }
 
-# Types into the Run's console through naos-cli attach on a terminal of its own, then detaches.
+# Types into the Run's console through naos-cli attach on a terminal of its own, then detaches;
+# the third argument says how naos-cli reaches the console.
 cli_type() {
-    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$VENV/bin/python" - "$ROOT/target/debug/naos-cli" "$1" "$2" <<'PTY'
+    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$VENV/bin/python" - "$ROOT/target/debug/naos-cli" "$1" "$2" "$3" <<'PTY'
 import fcntl
 import os
 import pty
@@ -1812,12 +1813,12 @@ import sys
 import termios
 import time
 
-binary, run, line = sys.argv[1], sys.argv[2], sys.argv[3]
+binary, run, line, via = sys.argv[1:5]
 ESCAPES = re.compile(rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b.|[\x00-\x09\x0b-\x1f\x7f]")
 PRINTED = b"CLI-42"
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
-child = subprocess.Popen([binary, "attach", run], stdin=slave, stdout=slave, stderr=slave)
+child = subprocess.Popen([binary, "attach", run, "--via", via], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
 seen = b""
 
@@ -1850,14 +1851,29 @@ os.write(master, b"\x1d")
 read_for(10, b"detached from")
 if child.wait(timeout=10) != 0 or b"detached from" not in seen:
     sys.exit(f"naos-cli did not detach cleanly: {seen[-500:]!r}")
+if b"no direct attach" in seen:
+    sys.exit(f"naos-cli fell back to the api: {seen[-500:]!r}")
 PTY
+}
+
+# The runner listens for naos-cli once the API turns its direct console on, and names its certificate.
+direct_console() {
+    local runner="$1" port="$2"
+    acurl -fsS -o /dev/null -X PUT "$api/api/v1/runners/$runner/direct-console" -d @- <<EOF
+{"enabled": true, "address": "127.0.0.1", "port": $port}
+EOF
+}
+
+direct_listening() {
+    [ "$(acurl -fsS "$api/api/v1/runners/$1/direct-console" | field fingerprint)" != None ] &&
+        "$VENV/bin/python" -c 'import socket, sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1)' "$2" 2>/dev/null
 }
 
 # Login, a Run from a profile, its console, a merge while it runs and the final one, all from
 # naos-cli; the password is never kept and the merged paths reach the host.
 check_cli() {
     local gamma="$TEMP_DIR/workspaces/gamma" state="$TEMP_DIR/cli-state/naos-cli/session.json"
-    local mount run_id checkpoints
+    local mount run_id checkpoints runner direct_port
     cargo build -q -p naos-cli
     mkdir -p "$gamma"
     cli login --api "$api" --user admin --password-stdin <"$TEMP_DIR/operator" >/dev/null
@@ -1880,13 +1896,23 @@ EOF
     case "$run_id" in run_*) ;; *) fail "naos-cli did not start a run: $run_id" ;; esac
     wait_for 300 side_booted "$run_id"
     cli runs --state active | grep -q "^$run_id " || fail "naos-cli does not list the active run"
-    cli_type "$run_id" "cd /naos/gamma && printf 'cli\\n' > cli.txt && printf 'more\\n' > more.txt" ||
-        fail "the console did not work through naos-cli"
+    runner="$(acurl -fsS "$api/api/v1/runs/$run_id" | "$VENV/bin/python" -c 'import json, sys; print(json.load(sys.stdin)["runner"]["id"])')"
+    direct_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    direct_console "$runner" "$direct_port"
+    wait_for 60 direct_listening "$runner" "$direct_port"
+    cli_type "$run_id" "cd /naos/gamma && printf 'cli\\n' > cli.txt" direct ||
+        fail "the console did not work straight from the runner"
+    cli_type "$run_id" "printf 'more\\n' > /naos/gamma/more.txt" api ||
+        fail "the console did not work through the api"
     acurl -fsS "$api/api/v1/runs/$run_id/events?limit=10000" | "$VENV/bin/python" -c '
 import json, sys
-rows = [row for row in json.load(sys.stdin) if row["event"] == "console_typing"]
-if [row["data"]["view"] for row in rows] != ["terminal"]:
-    sys.exit(f"naos-cli typing was not audited as the terminal: {rows}")
+rows = json.load(sys.stdin)
+typing = [(row["data"]["view"], row["data"].get("mode"), row["user"]) for row in rows if row["event"] == "console_typing"]
+if sorted(typing, key=str) != sorted([("terminal", "direct", "admin"), ("terminal", None, "admin")], key=str):
+    sys.exit(f"naos-cli typing was not audited as the terminal: {typing}")
+attached = [row["user"] for row in rows if row["event"] == "console_attached" and row["data"].get("mode") == "direct"]
+if attached != ["admin"]:
+    sys.exit(f"the direct attach left no audit entry: {attached}")
 ' || fail "the keyboard taken by naos-cli left no audit entry"
     checkpoints="$(acurl -fsS "$api/api/v1/images/naos-agents" | field checkpoint)"
     if [ "$checkpoints" = True ]; then
@@ -1900,6 +1926,12 @@ if [row["data"]["view"] for row in rows] != ["terminal"]:
         [ "$(cat "$gamma/cli.txt")" = cli ] || fail "the checkpoint did not write cli.txt"
         [ ! -e "$gamma/more.txt" ] || fail "the checkpoint merged a path it was not given"
         run_is "$run_id" STARTED || fail "the merge from naos-cli ended the run"
+    fi
+    acurl -fsS -o /dev/null -X PUT "$api/api/v1/runners/$runner/direct-console" \
+        -d "{\"enabled\": false, \"address\": \"127.0.0.1\", \"port\": $direct_port}"
+    if cli attach "$run_id" --via direct </dev/null 2>"$TEMP_DIR/cli-direct-off" ||
+        ! grep -q 'answered 409: direct_console_off' "$TEMP_DIR/cli-direct-off"; then
+        fail "naos-cli attached straight to a runner that is off"
     fi
     cli stop "$run_id" >/dev/null
     cli merge "$run_id" --list >"$TEMP_DIR/cli-final"
