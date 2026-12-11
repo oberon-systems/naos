@@ -320,9 +320,26 @@ once a second it posts what the API does not hold yet to
 in the body, under the same offset rules; a quiet run posts an empty body,
 because the reply is how the size arrives. A restarted agent starts at 0 and
 the API skips what it already has. When the API refuses a run as full (413) or
-not held (409), the agent stops shipping it. The runner never listens for an
-attach: operators reach the console through the API
-([03](03-api-design.md#console)).
+not held (409), the agent stops shipping it. Operators reach the console
+through the API ([03](03-api-design.md#console)), or straight from the runner
+once its direct console is on.
+
+### Direct console
+
+When the heartbeat answer names a port, the agent listens on it on every
+address, TLS 1.3 only, with a certificate it made itself and keeps under
+`<state_dir>/direct-console/`: the directory is 0700 and the key 0600. Its
+sha256 goes up with the next heartbeat, and naos-cli pins it. When the answer
+names no port, the agent stops listening and drops every direct attach.
+
+The listener serves `wss://<address>:<port>/runs/{run_id}/attach` and nothing
+else. TLS, the upgrade and the first frame, `{"ticket": t}`, must all arrive
+within five seconds. The agent never judges the ticket: it hands it to the API
+over the run's console socket and waits up to ten seconds for the answer.
+Once attached, it sends `{"attached": true}`, then the console from the live
+end, and relays the grid and the keys over the same socket that carries the
+web's. It holds at most 64 connections, 20 new ones per address every ten
+seconds and four attaches per run; a keys frame over 64 KiB ends the attach.
 
 ## Content
 

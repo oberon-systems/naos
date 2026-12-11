@@ -131,6 +131,10 @@ a name or a malformed address in the list, `localhost` included, before it
 installs anything. The settings land in `runner.env`, which the unit hands
 to the runner through `NAOS_AGENT_ENV_FILE`.
 
+A runner listens on no port until its direct console is turned on from the
+runner popup in the web ([03](03-api-design.md#direct-console)). Then open
+the port it names from where operators run naos-cli, and only from there.
+
 ## Install naos-cli
 
 naos-cli, the terminal client ([14](14-cli.md)), goes on any Linux machine an

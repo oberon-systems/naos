@@ -83,8 +83,13 @@ the route it is sent to.
 
 ## Console
 
-`attach` opens `WS /api/v1/runs/{run_id}/attach?replay=none` with the view
-`terminal` ([03](03-api-design.md#console)). It starts at the live end rather
+`attach` and `run` take `--via auto|direct|api`. `api` opens
+`WS /api/v1/runs/{run_id}/attach?replay=none` with the view `terminal`
+([03](03-api-design.md#console)). `direct` asks the API for a ticket and dials
+the runner the API names, over TLS 1.3, trusting only the certificate whose
+sha256 the API gave ([03](03-api-design.md#direct-console)). `auto`, the
+default, tries `direct` and falls back to `api`, quietly when the runner's
+direct console is off and with one line on stderr when the dial fails. It starts at the live end rather
 than replaying the log, and its first frame takes the keyboard and has the
 guest draw the screen again at the size of your terminal.
 
@@ -130,8 +135,9 @@ the API's log keeps the text under that id.
 
 `cargo test -p naos-cli` covers the signature against the API's own vectors,
 the session file and its modes, the transport rules, the console session over
-a fake socket, the content reader and the picker. The smoke test
-(`make smoke`) drives the built binary against a real stack: login, profiles,
-`run --detach`, attach through a pseudo-terminal, `merge --now` with `--list`,
+a fake socket, the direct dial and its certificate pin, the content reader and
+the picker. The smoke test (`make smoke`) drives the built binary against a
+real stack: login, profiles, `run --detach`, attach through a pseudo-terminal
+both straight from the runner and through the API, `merge --now` with `--list`,
 `--diff` and `--path`, stop, the final `merge --list` and `--all`, and
 logout.

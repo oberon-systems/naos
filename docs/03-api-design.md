@@ -428,6 +428,44 @@ wscat -c "wss://api.example.com$path" \
   $(naos-api sign GET "$path" --api https://api.example.com | sed 's/^/-H /')
 ```
 
+### Direct console
+
+A runner can serve its consoles to naos-cli itself, so the keys and the screen
+skip the API. It is off until an operator with `runners.manage` turns it on:
+
+```text
+GET /runners/{runner_id}/direct-console
+PUT /runners/{runner_id}/direct-console   {"enabled": true, "address": "alpha-01.example.com", "port": 7443}
+```
+
+The address is what naos-cli dials, a host name or an IP, and the port is
+1024 to 65535. The heartbeat answer then carries `"direct_console": {"port": n}`,
+and the runner's next heartbeat names the sha256 of its certificate as
+`"direct_console": {"fingerprint": "..."}`. Each change writes
+`direct_console_set`.
+
+`POST /runs/{run_id}/attach/direct` needs `runs.operate` and a STARTED Run on a
+runner that is on and has named its certificate; otherwise it answers 409 with
+`direct_console_off` or `direct_console_run_not_running`. It answers
+`{"address", "port", "fingerprint", "ticket", "expires_at"}`. The ticket is
+good once, for 30 seconds, for that Run on that runner; the API keeps only its
+sha256.
+
+The runner hands the ticket back over its console socket as
+`{"direct": sid, "ticket": t}`. The API redeems it, checks that the login
+behind it still holds, writes `console_attached` with `"mode": "direct"` under
+the user, and answers `{"direct": sid, "attached": true, "user": name}` or
+`{"direct": sid, "refused": reason}`. From then on the attach shares the claim
+with every other viewer: its grid frames come as
+`{"direct": sid, "cols": n, "rows": n, "take": bool}`, its first keys wait for
+`{"direct": sid, "typing": true}`, which writes `console_typing` with
+`"mode": "direct"`, and the size frames to the runner name the `owner` that
+drives. Every five seconds the API checks the login, `runs.operate` and the
+setting, and ends the attach with `{"direct": sid, "end": reason}` once one
+fails. The login, not the credential, bounds it: a direct attach outlives the
+hour of the credential that asked for the ticket, up to the 12 hours of the
+login.
+
 ## Listing runners
 
 `GET /runners` answers with every runner, newest first: its `status` (`live`,
