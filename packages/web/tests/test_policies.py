@@ -9,8 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from stub_api import MCPPOL, MNTPOL, MODELPOL, NETPOL, POLICIES, SHELLPOL, WRITES, policy_row
 
-from naos_web.client import REFUSALS, detail_of, refusal_of
+from naos_web.client import detail_of, refusal_of
 from naos_web.policies import from_document
+from naos_web.refusals import REFUSALS
 
 HX = {"HX-Request": "true"}
 ROW = '<tr class="runs-table__row"'
@@ -236,7 +237,7 @@ def test_a_refused_document_shows_the_api_message(client: TestClient) -> None:
     form = {"kind": "mount", "name": "mount_alpha", "workspace": "/etc/alpha"}
     body = client.post("/policies/new", data=form, headers=HX).text
 
-    assert "dialog__error" in body and "outside the allowed roots" in body
+    assert "dialog__error" in body and "outside the allowed mount roots" in body
 
 
 def test_a_new_form_names_the_policy_after_the_free_letter(
@@ -673,7 +674,7 @@ def test_a_refusal_from_the_api_reopens_the_policy_dialog(client: TestClient) ->
     body = client.post(f"/policies/{NETPOL}/delete", headers=HX).text
 
     assert "cannot be deleted" in body
-    assert "the api answered 409" in body
+    assert "Refused: a profile or a Run that has not ended still names this policy." in body
 
 
 def test_a_confirmed_policy_delete_goes_back_to_the_list(

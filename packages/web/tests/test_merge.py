@@ -203,7 +203,7 @@ def test_a_confirmed_merge_nothing_posts_the_reject(client: TestClient) -> None:
 def test_a_refused_selection_shows_the_api_message(client: TestClient) -> None:
     body = client.post(f"/runs/{WAITING}/merge", data={"path": "nowhere.txt"}, headers=HX).text
 
-    assert re.search(r'role="alert">[^<]*nowhere.txt is not a mergeable path of the diff', body)
+    assert re.search(r'role="alert">[^<]*Refused: a selected path is not in the diff\.', body)
     assert "Waiting for your decision" in body
     assert _picked(body) == []
 

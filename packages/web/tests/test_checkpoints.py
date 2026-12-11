@@ -125,7 +125,7 @@ def test_a_refused_checkpoint_shows_the_api_words(
 
     answer = client.post(f"/runs/{RUN}/checkpoint", headers=HX)
 
-    assert f"run {RUN} has a checkpoint open" in _text(answer.text)
+    assert "Refused: the Run already has a checkpoint open." in _text(answer.text)
 
 
 def test_a_waiting_checkpoint_leaves_out_what_was_left_out_before(

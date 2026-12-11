@@ -221,7 +221,7 @@ def test_the_run_card_names_the_agent(client: TestClient, monkeypatch: pytest.Mo
 def test_an_unfinished_run_says_why_it_stays(client: TestClient) -> None:
     body = client.post(f"/runs/{STARTED}/delete", headers=HX).text
 
-    assert "run #128 is STARTED: stop it before deleting" in body
+    assert "Refused: only a Run that has ended can be deleted. Stop it first." in body
 
 
 def test_the_rerun_confirm_lists_what_the_new_run_gets(client: TestClient) -> None:
@@ -314,7 +314,7 @@ def test_an_unknown_run_answers_in_the_overlay(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert "<!DOCTYPE html>" not in response.text
-    assert "the api answered 404" in response.text
+    assert "Not found: it was deleted, or never existed." in response.text
 
 
 def test_an_api_failure_names_its_error_id_and_no_path() -> None:

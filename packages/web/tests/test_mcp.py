@@ -141,7 +141,7 @@ def test_a_refused_register_comes_back_with_its_reason(client: TestClient) -> No
     body = client.post("/mcp/_new", data=fields | {"calls": "60"}, headers=HX).text
     typed = client.post("/mcp/_new", data=fields | {"calls": "many"}, headers=HX).text
 
-    assert "mcp server alpha already exists" in body
+    assert "Refused: another mcp server already has this name." in body
     assert 'value="https://alpha.example.com/mcp"' in body
     assert "calls per minute must be a whole number" in typed
 
@@ -226,7 +226,7 @@ def test_a_refused_plain_register_keeps_its_warning(client: TestClient) -> None:
     fields = {"name": "alpha", "url": PLAIN, "timeout": "30", "calls": "60"}
     body = client.post("/mcp/_new", data=fields, headers=HX).text
 
-    assert "mcp server alpha already exists" in body
+    assert "Refused: another mcp server already has this name." in body
     assert "192.0.2.10:8765 is off loopback" in body
 
 

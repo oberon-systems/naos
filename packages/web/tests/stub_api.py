@@ -703,7 +703,7 @@ def revoke_runner(runner_id: str) -> Row | JSONResponse:
     WRITES.append(("POST", f"/runners/{runner_id}/revoke", {}, None))
     row = _runner_row(runner_id)
     if row is None:
-        return JSONResponse({"detail": f"runner {runner_id} does not exist"}, status_code=404)
+        return _refused("runner_not_found", 404)
     if row["revoked_at"] is None:
         row |= {"status": "revoked", "revoked_at": NOW, "runs": [], "lease_acquired_at": None}
     return row
@@ -714,9 +714,9 @@ def drain_runner(runner_id: str) -> Row | JSONResponse:
     WRITES.append(("POST", f"/runners/{runner_id}/drain", {}, None))
     row = _runner_row(runner_id)
     if row is None:
-        return JSONResponse({"detail": f"runner {runner_id} does not exist"}, status_code=404)
+        return _refused("runner_not_found", 404)
     if row["revoked_at"] is not None:
-        return JSONResponse({"detail": f"runner {runner_id} is revoked"}, status_code=409)
+        return _refused("runner_revoked", 409)
     row["drained_at"] = row["drained_at"] or NOW
     return row
 
@@ -736,7 +736,7 @@ DIRECT: dict[str, Row] = {
 @stub.get("/api/v1/runners/{runner_id}/direct-console", response_model=None)
 def direct_console(runner_id: str) -> Row | JSONResponse:
     if _runner_row(runner_id) is None:
-        return JSONResponse({"detail": f"runner {runner_id} does not exist"}, status_code=404)
+        return _refused("runner_not_found", 404)
     off = {"enabled": False, "address": None, "port": None, "fingerprint": None, "updated_at": None}
     return DIRECT.get(runner_id, {"runner_id": runner_id, **off})
 
@@ -1013,8 +1013,7 @@ def delete_run(run_id: str) -> Response:
     WRITES.append(("DELETE", f"/runs/{run_id}", {}, None))
     found = next(row for row in RUNS if row["id"] == run_id)
     if found["status"] not in ("COMPLETED", "FAILED", "CANCELLED"):
-        detail = f"run #{found['seq']} is {found['status']}: stop it before deleting"
-        return JSONResponse({"detail": detail}, 409)
+        return _refused("run_not_stopped", 409)
     return Response(status_code=204)
 
 
@@ -1414,7 +1413,7 @@ def list_profiles(q: str | None = None, policy: str | None = None) -> list[Row]:
 @stub.get("/api/v1/profiles/{pid}", response_model=None)
 def get_profile(pid: str) -> Row | JSONResponse:
     found = next((row for row in PROFILES if row["id"] == pid), None)
-    return found if found else JSONResponse({"detail": f"profile {pid} does not exist"}, 404)
+    return found if found else _refused("profile_not_found", 404)
 
 
 @stub.delete("/api/v1/profiles/{pid}", response_model=None)
@@ -1422,8 +1421,7 @@ def delete_profile(pid: str) -> Response:
     WRITES.append(("DELETE", f"/profiles/{pid}", {}, None))
     found = _found(pid)
     if found["active_run"]:
-        detail = f"profile {found['name']} is used by #128 STARTED. Delete it once they finish."
-        return JSONResponse({"detail": detail}, 409)
+        return _refused("profile_busy", 409)
     return Response(status_code=204)
 
 
@@ -1438,8 +1436,7 @@ def update_profile(pid: str, body: Row) -> Row | JSONResponse:
     WRITES.append(("PUT", f"/profiles/{pid}", body, None))
     found = _found(pid)
     if found["active_run"]:
-        detail = f"profile {found['name']} cannot change: #128 is STARTED on it"
-        return JSONResponse({"detail": detail}, 409)
+        return _refused("profile_busy", 409)
     return found | {"spec": body["spec"]}
 
 
@@ -1531,9 +1528,9 @@ def mcp_server_tools(name: str) -> Row | JSONResponse:
 def register_mcp_server(body: Row) -> JSONResponse:
     WRITES.append(("POST", "/mcp-servers", body, None))
     if any(row["name"] == body["name"] for row in _servers()):
-        return _refused(f"mcp server {body['name']} already exists", 409)
+        return _refused("mcp_server_name_taken", 409)
     if not body["url"].startswith(("https://", "http://")):
-        return _refused("server url must be https or http", 422)
+        return _refused("url_not_https", 422)
     created = _server(body["name"], body["credential"], 30, 60, policies=[])
     return JSONResponse(created | body, 201)
 
@@ -1569,8 +1566,7 @@ def create_policy(body: Row) -> Row | JSONResponse:
     WRITES.append(("POST", "/policies", body, None))
     document = body["document"]
     if body["kind"] == "mount" and not document["workspace"]["host_path"].startswith("/srv/"):
-        detail = f"host path {document['workspace']['host_path']!r} is outside the allowed roots"
-        return JSONResponse({"detail": detail}, 422)
+        return _refused("host_path_outside_roots", 422)
     if body["kind"] == "shell" and sorted(document["allow"]) == POLICIES[2]["document"]["allow"]:
         return JSONResponse(POLICIES[2], 200)
     created = {
@@ -1629,7 +1625,7 @@ def create_secret(body: Row) -> JSONResponse:
     if refused:
         return JSONResponse({"detail": refused}, 422)
     if body["name"] in SECRETS:
-        return _refused(f"secret {body['name']} already exists", 409)
+        return _refused("secret_name_taken", 409)
     if not body["value"].isascii():
         detail = {"type": "string_pattern_mismatch", "loc": ["body", "value"]}
         return JSONResponse({"detail": [detail | {"input": body["value"]}]}, 422)
@@ -1674,7 +1670,7 @@ def delete_secret(name: str) -> Response:
     if found is None:
         return _missing(f"secret {name}")
     if _in_use(found):
-        return _refused(f"secret {name} is in use: named by {MCPSRV} (server alpha)", 409)
+        return _refused("secret_busy", 409)
     return Response(status_code=204)
 
 
@@ -1688,8 +1684,7 @@ def delete_image(image_id: str) -> Response:
     WRITES.append(("DELETE", f"/images/{image_id}", {}, None))
     found = next(row for row in IMAGES if row["id"] == image_id)
     if found["runs_open"]:
-        detail = f"image {image_id} is used by #128 STARTED. Delete it once they end."
-        return JSONResponse({"detail": detail}, 409)
+        return _refused("image_busy", 409)
     return Response(status_code=204)
 
 
@@ -1697,8 +1692,7 @@ def delete_image(image_id: str) -> Response:
 def register_image(body: Row) -> Row | JSONResponse:
     WRITES.append(("POST", "/images", body, None))
     if any(row["id"] == body["id"] for row in IMAGES):
-        detail = f"image {body['id']} is already registered with other values"
-        return JSONResponse({"detail": detail}, 409)
+        return _refused("image_conflict", 409)
     return (
         {"name": None, "size_bytes": None, "built_at": None, "agents": None}
         | body
@@ -1784,7 +1778,7 @@ RUN_EVENTS: list[Row] = [
 
 
 def _missing(what: str) -> JSONResponse:
-    return JSONResponse({"detail": f"{what} not found"}, 404)
+    return _refused("not_found", 404)
 
 
 @stub.get("/api/v1/runs/{run_id}", response_model=None)
@@ -1858,8 +1852,8 @@ def get_merge(run_id: str) -> Row | JSONResponse:
     return found if found else _missing(f"merge of {run_id}")
 
 
-def _refused(detail: str, code: int) -> JSONResponse:
-    return JSONResponse({"detail": detail}, status_code=code)
+def _refused(code: str, status: int) -> JSONResponse:
+    return JSONResponse({"error": code, "error_id": "e0a1b2c3"}, status_code=status)
 
 
 # The api's own checks, in its order: a pending decision, then a path outside the diff.
@@ -1870,11 +1864,11 @@ def decide_merge(run_id: str, body: Row) -> Row | JSONResponse:
     if merge is None:
         return _missing(f"merge of {run_id}")
     if merge["decision"] is not None or merge["report"] is not None:
-        return _refused(f"run {run_id} already has a merge decision pending", 409)
+        return _refused("merge_decision_pending", 409)
     live = {entry["path"] for entry in merge["entries"] if entry["change"] != "rejected"}
     unknown = sorted((set(body["paths"]) | set(body["resolutions"])) - live)
     if unknown:
-        return _refused(f"{unknown[0]} is not a mergeable path of the diff", 422)
+        return _refused("merge_path_unknown", 422)
     merge["decision"] = {"paths": sorted(body["paths"]), "resolutions": body["resolutions"]}
     merge["conflicts"], merge["updated_at"] = None, NOW
     return merge
@@ -1887,7 +1881,7 @@ def reject_merge(run_id: str) -> Row | JSONResponse:
     if merge is None:
         return _missing(f"merge of {run_id}")
     if merge["decision"] is not None or merge["report"] is not None:
-        return _refused(f"run {run_id} already has a merge decision pending", 409)
+        return _refused("merge_decision_pending", 409)
     merge["decision"] = {"paths": [], "resolutions": {}}
     merge["conflicts"], merge["updated_at"] = None, NOW
     return merge
@@ -1955,7 +1949,7 @@ def request_checkpoint(run_id: str) -> Row | JSONResponse:
     WRITES.append(("POST", f"/runs/{run_id}/checkpoints", {}, None))
     rows = CHECKPOINTS.setdefault(run_id, [])
     if any(row["status"] in ("requested", "collecting", "waiting") for row in rows):
-        return _refused(f"run {run_id} has a checkpoint open", 409)
+        return _refused("checkpoint_open", 409)
     row = checkpoint(len(rows) + 1, "requested", 0)
     rows.append(row)
     return row | {"run_id": run_id}
@@ -1968,7 +1962,7 @@ def decide_checkpoint(run_id: str, seq: int, body: Row) -> Row | JSONResponse:
     if row is None:
         return _missing(f"checkpoint {seq} of {run_id}")
     if row["status"] != "waiting" or row["decision"] is not None:
-        return _refused(f"checkpoint {seq} of run {run_id} is {row['status']}", 409)
+        return _refused("checkpoint_not_waiting", 409)
     row["decision"] = {"paths": sorted(body["paths"]), "resolutions": body["resolutions"]}
     row["conflicts"], row["updated_at"] = None, NOW
     return row | {"run_id": run_id}
@@ -1981,7 +1975,7 @@ def reject_checkpoint(run_id: str, seq: int) -> Row | JSONResponse:
     if row is None:
         return _missing(f"checkpoint {seq} of {run_id}")
     if row["status"] not in ("requested", "collecting", "waiting") or row["decision"] is not None:
-        return _refused(f"checkpoint {seq} of run {run_id} is {row['status']}", 409)
+        return _refused("checkpoint_not_waiting", 409)
     row["status"], row["updated_at"] = "rejected", NOW
     return row | {"run_id": run_id}
 
@@ -2297,7 +2291,7 @@ def mcp_gate(run_id: str) -> Row:
 def change_policy(run_id: str, body: Row) -> Row | JSONResponse:
     WRITES.append(("POST", f"/runs/{run_id}/policies", body, None))
     if body.get("policy_id") and all(row["id"] != body["policy_id"] for row in POLICIES):
-        return _refused(f"mcp policy {body['policy_id']} does not exist", 422)
+        return _refused("policy_not_found", 422)
     return next(row for row in RUNS if row["id"] == run_id)
 
 
@@ -2403,7 +2397,7 @@ def delete_policy(policy_id: str) -> Response:
     WRITES.append(("DELETE", f"/policies/{policy_id}", {}, None))
     found = next(row for row in POLICIES if row["id"] == policy_id)
     if found["profiles"] or found["runs_total"]:
-        return JSONResponse({"detail": f"policy {policy_id} is named by 1 profile: alpha"}, 409)
+        return _refused("policy_busy", 409)
     return Response(status_code=204)
 
 

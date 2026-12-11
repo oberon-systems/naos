@@ -93,7 +93,7 @@ def test_export_hands_over_the_whole_timeline(client: TestClient) -> None:
 
 
 def test_an_unknown_run_answers_with_the_api_error(client: TestClient) -> None:
-    assert "not found" in client.get("/runs/run_missing/logs", headers=HX).text
+    assert "Not found:" in client.get("/runs/run_missing/logs", headers=HX).text
 
 
 def test_a_failed_transition_and_a_denied_call_are_errors() -> None:

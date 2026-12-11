@@ -174,8 +174,7 @@ def test_a_refused_action_is_shown_in_the_overlay(client: TestClient) -> None:
     response = client.post(f"/runners/{EPSILON}/drain", headers=HX)
 
     assert response.status_code == 200
-    assert "409" in response.text
-    assert "is revoked" in response.text
+    assert "Refused: the runner is revoked." in response.text
 
 
 def test_an_unknown_action_is_not_routed(client: TestClient) -> None:

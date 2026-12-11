@@ -148,7 +148,7 @@ def test_an_api_event_reached_the_api_itself(client: TestClient) -> None:
 def test_an_unknown_event_is_a_notice(client: TestClient) -> None:
     body = client.get(f"/audit/evt_{0:032x}", headers=HX).text
 
-    assert 'class="notice"' in body and "404" in body
+    assert 'class="notice">Not found:' in body
 
 
 def test_a_filter_asks_the_api_for_its_events(client: TestClient, queries: Queries) -> None:

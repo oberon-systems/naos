@@ -123,7 +123,7 @@ def test_a_bad_number_stays_in_the_dialog(client: TestClient, writes: list[Any])
 def test_an_edit_the_api_refuses_shows_why(client: TestClient) -> None:
     body = client.post(f"/profiles/{BUSY}/edit", data=FORM, headers=HX).text
 
-    assert "409" in body and "#128 is STARTED" in body
+    assert "Refused: a Run copied from this profile has not ended." in body
     assert "readonly" in body
 
 
@@ -172,7 +172,7 @@ def test_a_refusal_from_the_api_opens_the_same_popup(client: TestClient) -> None
     body = client.post(f"/profiles/{BUSY}/delete", headers=HX).text
 
     assert "cannot be deleted" in body
-    assert "the api answered 409" in body
+    assert "Refused: a Run copied from this profile has not ended." in body
 
 
 def test_a_confirmed_delete_goes_back_to_the_list(client: TestClient, writes: list[Any]) -> None:

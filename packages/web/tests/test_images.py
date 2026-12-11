@@ -107,7 +107,7 @@ def test_a_delete_refused_by_the_api_opens_the_same_popup(client: TestClient) ->
     body = client.post(f"/images/{AGENTS}/delete", headers=HX).text
 
     assert "agents cannot be deleted" in body
-    assert "the api answered 409" in body
+    assert "Refused: a Run that has not ended still boots this image." in body
 
 
 def test_a_confirmed_delete_goes_back_to_the_list(client: TestClient, writes: list[Any]) -> None:
@@ -232,6 +232,5 @@ def test_a_fact_that_does_not_parse_stays_in_the_dialog(
 def test_a_conflict_is_shown_in_the_dialog(client: TestClient) -> None:
     body = client.post("/images/register", data=FORM | {"id": AGENTS}, headers=HX).text
 
-    assert "409" in body
-    assert "already registered with other values" in body
+    assert "Refused: this image is already registered with another version or digest." in body
     assert 'value="2026.09.2"' in body

@@ -308,8 +308,7 @@ def test_a_refused_update_is_shown_and_creates_no_run(
     form = draft(BUILD_SMALL, cpu="4", mode="update")
     body = client.post("/runs/new", data=form, headers=HX).text
 
-    assert "the api answered 409" in body
-    assert "#128 is STARTED on it" in body
+    assert "Refused: a Run copied from this profile has not ended." in body
     assert [path for _, path, _, _ in writes] == [f"/profiles/{BUILD_SMALL}"]
 
 

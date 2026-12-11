@@ -195,7 +195,7 @@ def test_a_refused_form_comes_back_without_the_value(client: TestClient) -> None
 
     assert "dialog__error" in body and "the api refused the name or the value" in body
     assert 'value="delta-token"' in body and re.search(r'<option value="3h"[^>]*selected', body)
-    assert "secret alpha-token already exists" in taken
+    assert "Refused: another secret already has this name." in taken
     for page in (body, taken):
         assert refused not in page and "alpha-secret" not in page
         assert "data-secret-value></textarea>" in page
@@ -262,8 +262,7 @@ def test_a_secret_in_use_is_refused_by_the_api(client: TestClient, writes: list[
     body = flat(client.post("/secrets/alpha-token/delete", headers=HX).text)
 
     assert "alpha-token cannot be deleted" in body and ">Yes</button>" not in body
-    assert "the api answered 409: " in body
-    assert f"named by {MCPSRV} (server alpha). Drop it from them" in body
+    assert "Refused: a policy, a server or a Run still names this secret." in body
     assert writes == [("DELETE", "/secrets/alpha-token", {}, None)]
 
 

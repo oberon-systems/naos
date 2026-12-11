@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import Annotated, Literal
@@ -101,6 +102,7 @@ from naos_web.pages import (
     Summary,
     TileValue,
 )
+from naos_web.refusals import REFUSALS
 from naos_web.rows import (
     RunDetailRow,
     catalog,
@@ -1028,12 +1030,24 @@ async def _pipe(
         listener.cancel()
 
 
+# A range the api could not read comes with a code; the pane shows the web's sentence for it.
+async def _worded(frames: AsyncIterator[bytes | str]) -> AsyncIterator[bytes | str]:
+    async for frame in frames:
+        if isinstance(frame, str):
+            with suppress(ValueError):
+                reply = json.loads(frame)
+                if isinstance(reply, dict) and isinstance(reply.get("error"), str):
+                    reply["error"] = REFUSALS.get(reply["error"], REFUSALS["runner_failed"])
+                    frame = json.dumps(reply)
+        yield frame
+
+
 # The ranges the pane asks for, relayed to the api under a credential the page never sees.
 @router.websocket("/runs/{run_id}/changes/{index}/content/ws")
 async def run_content_stream(websocket: WebSocket, run_id: str, index: int) -> None:
     await websocket.accept()
     outbox: asyncio.Queue[bytes | str] = asyncio.Queue(OUTBOX_FRAMES)
-    await _pipe(websocket, websocket.app.state.api.content(run_id, index, outbox), outbox)
+    await _pipe(websocket, _worded(websocket.app.state.api.content(run_id, index, outbox)), outbox)
 
 
 @router.websocket("/runs/{run_id}/checkpoints/{seq}/changes/{index}/content/ws")
@@ -1043,7 +1057,7 @@ async def checkpoint_content_stream(
     await websocket.accept()
     outbox: asyncio.Queue[bytes | str] = asyncio.Queue(OUTBOX_FRAMES)
     api: ApiClient = websocket.app.state.api
-    await _pipe(websocket, api.checkpoint_content(run_id, seq, index, outbox), outbox)
+    await _pipe(websocket, _worded(api.checkpoint_content(run_id, seq, index, outbox)), outbox)
 
 
 def _reopen(request: Request, run_id: str) -> Response:

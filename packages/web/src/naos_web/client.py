@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 from httpx_ws import AsyncWebSocketSession, HTTPXWSException, WebSocketDisconnect, aconnect_ws
 
+from naos_web.refusals import REFUSALS
 from naos_web.sessions import Credential, Session, current
 
 Row = dict[str, Any]
@@ -51,40 +52,6 @@ def checked(path: str) -> None:
         raise ApiError("the address names no valid id", 404)
 
 
-# The api answers these with a code and an error id only; the sentence is the web's own.
-REFUSALS = {
-    "subscription_token_not_mounted": (
-        "Not started: the subscription token of the model policy has no Mount. Turn its Mount "
-        "on under Secrets, then Save & run again."
-    ),
-    "subscription_needs_claude": (
-        "Refused: a model policy with a subscription serves the claude agent only. Pick Claude "
-        "Code, or a model policy without a subscription."
-    ),
-    "login_refused": "The name or the password is wrong, or the account is disabled.",
-    "login_locked": (
-        "Too many wrong passwords for this name: it is locked for up to 15 minutes. Try again "
-        "later."
-    ),
-    "password_wrong": "The current password is wrong.",
-    "password_too_short": "The new password needs at least 12 characters.",
-    "password_unchanged": "The new password is the current one. Choose another.",
-    "password_change_required": "Change your password first.",
-    "feature_required": "Refused: your groups do not grant this change. Ask an admin.",
-    "last_admin": (
-        "Refused: admins must keep one enabled member. Add another user to admins first."
-    ),
-    "own_account": "Refused: no one disables or deletes their own account.",
-    "builtin_group": "Refused: admins holds every feature and cannot be changed or deleted.",
-    "user_name_taken": "Refused: another user already has this name.",
-    "group_name_taken": "Refused: another group already has this name.",
-    "secret_granted_to_naos": (
-        "Refused: the mcp policy grants the agent a secret naos uses as a key itself. Drop that "
-        "grant from the mcp policy."
-    ),
-}
-
-
 def refusal_of(response: httpx.Response) -> str:
     try:
         body = response.json()
@@ -97,7 +64,7 @@ def refusal_of(response: httpx.Response) -> str:
     return f"{sentence} \u00b7 error {error_id[:32]}" if sentence else ""
 
 
-# A domain refusal carries a sentence meant for the operator; a validation error does not.
+# A validation error names each field it refused and why, never the input.
 def detail_of(response: httpx.Response) -> str:
     try:
         body = response.json()
@@ -116,7 +83,7 @@ def detail_of(response: httpx.Response) -> str:
             if isinstance(item, dict)
         ]
         return f": {'; '.join(found)}" if found else ""
-    return f": {detail}" if isinstance(detail, str) else ""
+    return ""
 
 
 def invalid_fields(response: httpx.Response) -> dict[str, str]:
