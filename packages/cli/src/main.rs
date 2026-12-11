@@ -9,6 +9,7 @@ use libs::api::Api;
 use libs::commands;
 use libs::console::{self, Via};
 use libs::error::{CliError, Result};
+use libs::grants::{self, Answer, Mode};
 use libs::merge::{self, Choice};
 use libs::store::Store;
 
@@ -76,6 +77,19 @@ enum Command {
     Stop { run: String },
     /// Review and merge a Run's changes into the host.
     Merge(MergeArgs),
+    /// List what the Run's agent asked for, and what it holds.
+    Grants { run: String },
+    /// Allow a grant request, named by its seq or id.
+    Grant {
+        run: String,
+        grant: String,
+        #[arg(value_enum)]
+        mode: Mode,
+    },
+    /// Deny a grant request.
+    Deny { run: String, grant: String },
+    /// Take an allowed grant back.
+    Revoke { run: String, grant: String },
 }
 
 #[derive(Debug, Args)]
@@ -161,6 +175,14 @@ async fn run(cli: Cli) -> Result<()> {
         } => commands::runs(&mut api, state, status, limit).await,
         Command::Attach { run, via } => console::attach(&mut api, &run, via).await.map(|_| ()),
         Command::Stop { run } => commands::stop(&mut api, &run).await,
+        Command::Grants { run } => grants::list(&mut api, &run).await,
+        Command::Grant { run, grant, mode } => {
+            grants::answer(&mut api, &run, &grant, Answer::Allow(mode)).await
+        }
+        Command::Deny { run, grant } => grants::answer(&mut api, &run, &grant, Answer::Deny).await,
+        Command::Revoke { run, grant } => {
+            grants::answer(&mut api, &run, &grant, Answer::Revoke).await
+        }
         Command::Merge(args) => {
             let choice = Choice {
                 list: args.list,

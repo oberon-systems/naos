@@ -91,7 +91,7 @@ pub async fn whoami(api: &mut Api) -> Result<()> {
     Ok(())
 }
 
-fn table(rows: &[Vec<String>]) -> String {
+pub fn table(rows: &[Vec<String>]) -> String {
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<usize> = (0..width)
         .map(|column| {
