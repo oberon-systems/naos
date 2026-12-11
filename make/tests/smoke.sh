@@ -1069,6 +1069,7 @@ if [row["id"] for row in json.load(sys.stdin)] != [sys.argv[1]]:
         --data-urlencode "cap.grep=on" >"$TEMP_DIR/policies-exists.html"
     "$VENV/bin/python" - "$TEMP_DIR" "$network_policy" "$shell_policy" "$run" "$model_policy" \
         "$secret" "$operator" "$openai_key" "$anthropic_key" <<'PY' || fail "the policies page is wrong"
+import re
 import sys
 temp, network, shell, run, model, *secrets = sys.argv[1:]
 wanted = {
@@ -1084,7 +1085,8 @@ for name, texts in wanted.items():
     body = open(f"{temp}/policies-{name}.html").read()
     missing = [text for text in texts if text not in body]
     if missing:
-        sys.exit(f"policies {name} is missing {missing}")
+        notice = re.search(r'class="notice">([^<]*)', body)
+        sys.exit(f"policies {name} is missing {missing}: {notice[1] if notice else body[:200]}")
     if any(value in body for value in secrets) or "Bearer" in body:
         sys.exit(f"policies {name} carries a credential")
 PY

@@ -229,14 +229,20 @@ def wants_fragment(request: Request) -> bool:
     )
 
 
+def _logged(request: Request, err: ApiError) -> None:
+    log.warning("%s %s: %s", request.method, request.url.path, err, exc_info=err.__cause__)
+
+
 # A failure is rendered into whatever asked for it: the page, the swapped body, or
 # the overlay. Answering with the wrong one nests a whole document inside an element.
 def failed(request: Request, page: ListPage, err: ApiError) -> HTMLResponse:
+    _logged(request, err)
     template = "page_error.html" if wants_fragment(request) else "unreachable.html"
     return render(request, page, template=template, reason=str(err))
 
 
 def failed_overlay(request: Request, page: ListPage, err: ApiError) -> HTMLResponse:
+    _logged(request, err)
     template = "overlay_error.html" if wants_fragment(request) else "unreachable.html"
     return render(request, page, template=template, reason=str(err))
 

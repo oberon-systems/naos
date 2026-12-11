@@ -5,8 +5,9 @@ import time
 from contextlib import suppress
 
 import httpx
+import uvicorn
 
-from naos_web.client import ApiClient, ApiError
+from naos_web.client import KEEPALIVE, ApiClient, ApiError
 from naos_web.sessions import RENEW_BEFORE, Credential, Sessions, _fresh, current
 
 KEY = "b" * 64
@@ -117,3 +118,15 @@ def test_a_renewal_the_api_refuses_ends_the_session() -> None:
         return session.ended
 
     assert asyncio.run(scenario())
+
+
+def test_the_pool_lets_a_connection_go_before_uvicorn_drops_it() -> None:
+    api = ApiClient("http://api.example.com", 5.0)
+
+    assert KEEPALIVE.keepalive_expiry is not None
+    assert KEEPALIVE.keepalive_expiry < uvicorn.Config(app="x").timeout_keep_alive
+    for http in (api._http, api._login_http):
+        transport = http._transport
+        assert isinstance(transport, httpx.AsyncHTTPTransport)
+        assert transport._pool._keepalive_expiry == KEEPALIVE.keepalive_expiry
+    asyncio.run(api.aclose())

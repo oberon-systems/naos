@@ -15,6 +15,9 @@ from httpx_ws import AsyncWebSocketSession, HTTPXWSException, WebSocketDisconnec
 from naos_web.sessions import Credential, Session, current
 
 Row = dict[str, Any]
+# Uvicorn drops a connection idle for 5 s; reusing one at that moment fails the request,
+# so the pool lets connections go well before.
+KEEPALIVE = httpx.Limits(keepalive_expiry=2.0)
 
 
 # Text is the grid the viewer asks for, bytes are what it types.
@@ -253,10 +256,14 @@ class ApiClient:
     ) -> None:
         base_url = f"{api_url.rstrip('/')}/api/v1"
         self._login_http = httpx.AsyncClient(
-            base_url=base_url, timeout=timeout, transport=transport
+            base_url=base_url, timeout=timeout, limits=KEEPALIVE, transport=transport
         )
         self._http = httpx.AsyncClient(
-            base_url=base_url, auth=SessionAuth(), timeout=timeout, transport=transport
+            base_url=base_url,
+            auth=SessionAuth(),
+            timeout=timeout,
+            limits=KEEPALIVE,
+            transport=transport,
         )
 
     async def _auth(

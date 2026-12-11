@@ -1,3 +1,4 @@
+import logging
 import re
 
 import pytest
@@ -190,6 +191,16 @@ def test_an_unreachable_api_says_so_instead_of_inventing_rows(offline: TestClien
     assert "the api did not answer" in response.text
     assert numbers(response.text) == []
     assert "tile__number" not in response.text
+
+
+def test_the_web_logs_the_api_failure_it_shows(
+    offline: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="naos_web.routes"):
+        offline.get("/runs")
+
+    logged = [r for r in caplog.records if r.getMessage() == "GET /runs: the api did not answer"]
+    assert logged and logged[0].exc_info is not None
 
 
 def test_a_boosted_nav_click_keeps_the_shell(client: TestClient) -> None:

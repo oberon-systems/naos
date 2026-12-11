@@ -22,6 +22,8 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const PREFIX: &str = "api/v1";
 const TIMEOUT: Duration = Duration::from_secs(30);
+// Uvicorn drops a connection idle for 5 s; reusing one at that moment fails the request.
+const POOL_IDLE: Duration = Duration::from_secs(2);
 /// A credential this close to its end is renewed before the next request.
 pub const RENEW_BEFORE: i64 = 300;
 pub const POLL: Duration = Duration::from_secs(1);
@@ -78,6 +80,7 @@ fn client(base: &Url) -> Result<Client> {
         .https_only(base.scheme() == "https")
         .user_agent(concat!("naos-cli/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
+        .pool_idle_timeout(POOL_IDLE)
         .build()
         .map_err(|err| CliError::Transport(err.to_string()))
 }
