@@ -683,6 +683,167 @@ check_mcp_tab() {
     done
 }
 
+# The Run's grant requests as the API holds them: seq, status and code, one per line.
+grant_rows() {
+    acurl -fsS "$api/api/v1/runs/$run/grants" | "$VENV/bin/python" -c '
+import json, sys
+for row in json.load(sys.stdin):
+    print(row["seq"], row["status"], row["code"] or "-", row["id"])
+'
+}
+
+grants_filed() {
+    [ "$(grant_rows | wc -l)" -ge "$1" ]
+}
+
+grant_is() {
+    grant_rows | grep -q "^$1 $2 "
+}
+
+grant_id() {
+    grant_rows | awk -v seq="$1" '$1 == seq {print $4}'
+}
+
+# A grant answered changes the desired state, so each gate it touches logs one more configuration.
+grants_applied() {
+    local kind
+    for kind in "$@"; do
+        [ "$(events "${kind}_policy_configured")" -gt "${applied[$kind]}" ] || return 1
+    done
+}
+
+mark_applied() {
+    declare -gA applied
+    local kind
+    for kind in network shell mcp; do applied[$kind]="$(events "${kind}_policy_configured")"; done
+}
+
+grant_request() {
+    printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"grants__request","arguments":%s}}' "$1" "$2"
+}
+
+# The agent asks for a host, a capability and a server; the fourth request is past the limit.
+ask_for_grants() {
+    guest \
+        "cat > /tmp/rpc <<'JSON'" \
+        "$(grant_request 40 '{"kind":"network","protocol":"https","host":"www.wikipedia.org","reason":"the smoke reads the wiki"}')" \
+        "$(grant_request 41 '{"kind":"shell","capability":"git_status","reason":"the smoke reads git"}')" \
+        "$(grant_request 42 '{"kind":"mcp","server":"delta","reason":"the smoke searches delta"}')" \
+        "$(grant_request 43 '{"kind":"network","host":"www.example.org","reason":"one too many"}')" \
+        '{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"grants__list","arguments":{}}}' \
+        "JSON" \
+        "{ cat /tmp/rpc; sleep 5; } | naos-mcp" \
+        "echo NAOS-SMOKE-ASKED"
+    grep -q NAOS-SMOKE-ASKED "$TEMP_DIR/console.log" || fail "the guest did not ask for grants"
+    wait_for 60 grants_filed 4
+    for want in "1 pending" "2 pending" "3 pending" "4 refused grant_limit"; do
+        grant_rows | grep -q "^$want " || fail "the grant requests were not filed as: $want"
+    done
+    curl -fsS "$web/runs" | grep -qF "3 grants" || fail "the runs list does not count the waiting grants"
+    curl -fsS "$web/runs/$run/grants" >"$TEMP_DIR/run-grants.html"
+    for text in "WAITING FOR YOUR ANSWER · 3" "AGENT'S WORDS" "the smoke reads the wiki" \
+        "https://www.wikipedia.org" "delta · every tool" "git_status" "Allow for 60 min" "grant_limit"; do
+        grep -qF -- "$text" "$TEMP_DIR/run-grants.html" || fail "the grants tab misses: $text"
+    done
+}
+
+# Once by the API, a window set and a timed grant by the web, a whole server for the Run by the web.
+answer_grants() {
+    local seq mode
+    mark_applied
+    acurl -fsS -o /dev/null "$api/api/v1/runs/$run/grants/$(grant_id 1)/allow" -d '{"mode": "once"}'
+    [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/grant-settings" --data "window_minutes=5")" = \
+        "$web/policies" ] || fail "the grant window was not set through the web"
+    curl -fsS "$web/policies" | grep -qF "changed by admin" || fail "the policies page does not show the window"
+    [ "$(acurl -fsS "$api/api/v1/grant-settings" | field window_minutes)" = 5 ] ||
+        fail "the web did not set the grant window"
+    for pick in "2 timed" "3 run"; do
+        read -r seq mode <<<"$pick"
+        [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/runs/$run/grants/$(grant_id "$seq")/allow" \
+            --data "mode=$mode")" = "$web/runs/$run/grants" ] || fail "the web did not allow grant $seq"
+    done
+    wait_for 60 grants_applied network shell mcp
+    grant_is 2 allowed || fail "the timed grant is not allowed"
+    curl -fsS "$web/runs/$run/grants" >"$TEMP_DIR/run-grants.html"
+    for text in "ACTIVE · 3" "for this Run" "left · until" "once · not used yet" "Revoke"; do
+        grep -qF -- "$text" "$TEMP_DIR/run-grants.html" || fail "the grants tab misses: $text"
+    done
+}
+
+# A git_status the gate let through fails in the workspace, which is no repository; one it refused
+# says the capability is not granted.
+git_passed() {
+    grep '"event":"shell_denied"' "$TEMP_DIR/agent.log" | grep '"capability":"git_status"' |
+        grep -vc 'capability not granted' || true
+}
+
+# A call the broker routed to delta names the rule that allowed it, whatever delta answered.
+delta_routed() {
+    grep '"event":"mcp_call"' "$TEMP_DIR/agent.log" |
+        grep -c '"server":"delta","tool":"search",.*"rule":"[0-9]' || true
+}
+
+# The host opens for one call only, the capability and the server answer for their grants.
+use_grants() {
+    local reached refused gits routed
+    reached="$(network_decisions allowed www.wikipedia.org)"
+    refused="$(network_decisions denied www.wikipedia.org)"
+    gits="$(git_passed)"
+    routed="$(delta_routed)"
+    guest \
+        "cat > /tmp/rpc <<'JSON'" \
+        '{"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"http_request","arguments":{"method":"GET","url":"https://www.wikipedia.org/"}}}' \
+        '{"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"http_request","arguments":{"method":"GET","url":"https://www.wikipedia.org/"}}}' \
+        '{"jsonrpc":"2.0","id":52,"method":"tools/call","params":{"name":"git_status","arguments":{"path":"/naos/alpha"}}}' \
+        '{"jsonrpc":"2.0","id":53,"method":"tools/call","params":{"name":"delta__search","arguments":{}}}' \
+        "JSON" \
+        "{ cat /tmp/rpc; sleep 5; } | naos-mcp" \
+        "echo NAOS-SMOKE-GRANTED"
+    grep -q NAOS-SMOKE-GRANTED "$TEMP_DIR/console.log" || fail "the guest did not use its grants"
+    [ "$(network_decisions allowed www.wikipedia.org)" -eq $((reached + 1)) ] ||
+        fail "a host allowed once did not answer exactly once"
+    [ "$(network_decisions denied www.wikipedia.org)" -gt "$refused" ] ||
+        fail "a host allowed once answered a second call"
+    [ "$(git_passed)" -gt "$gits" ] || fail "a capability granted for a time was not let through"
+    [ "$(delta_routed)" -gt "$routed" ] || fail "a server granted for the run was not routed to"
+    wait_for 60 grant_is 1 used
+}
+
+# naos-cli denies a new request and revokes the server, which the agent then loses.
+cli_grants() {
+    local unknown event
+    cargo build -q -p naos-cli
+    cli login --api "$api" --user admin --password-stdin <"$TEMP_DIR/operator" >/dev/null
+    guest \
+        "cat > /tmp/rpc <<'JSON'" \
+        "$(grant_request 45 '{"kind":"network","host":"www.example.org","reason":"asked again"}')" \
+        "JSON" \
+        "{ cat /tmp/rpc; sleep 5; } | naos-mcp" \
+        "echo NAOS-SMOKE-ASKED-AGAIN"
+    wait_for 60 grants_filed 5
+    cli grants "$run" | grep -q '^5 *network *https://www.example.org *pending' ||
+        fail "naos-cli does not list the waiting request"
+    cli deny "$run" 5 | grep -q 'is denied' || fail "naos-cli did not deny the request"
+    grant_is 5 denied || fail "the request denied by naos-cli is not denied"
+    mark_applied
+    cli revoke "$run" 3 | grep -q 'is revoked' || fail "naos-cli did not revoke the server"
+    wait_for 60 grants_applied mcp
+    unknown="$(mcp_calls unknown unknown deny)"
+    guest \
+        "cat > /tmp/rpc <<'JSON'" \
+        '{"jsonrpc":"2.0","id":54,"method":"tools/call","params":{"name":"delta__search","arguments":{}}}' \
+        "JSON" \
+        "{ cat /tmp/rpc; sleep 5; } | naos-mcp" \
+        "echo NAOS-SMOKE-REVOKED"
+    grep -q NAOS-SMOKE-REVOKED "$TEMP_DIR/console.log" || fail "the guest did not call the revoked server"
+    [ "$(mcp_calls unknown unknown deny)" -gt "$unknown" ] || fail "a revoked server still answered"
+    for event in grant_requested grant_refused grant_allowed grant_used grant_denied grant_revoked \
+        grant_settings_changed; do
+        acurl -fsS "$api/api/v1/audit?event=$event" | grep -q "\"event\":\"$event\"" ||
+            fail "$event is missing from the audit"
+    done
+}
+
 check_diff() {
     local diff
     diff="$(echo "$TEMP_DIR"/runs/*/diff.json)"
@@ -1078,7 +1239,7 @@ wanted = {
     "model": ["PROVIDERS · 2", "BUDGET · PER RUN", "SECRETS · 2", "anthropic-key"],
     "document": ["CANONICAL DOCUMENT", "www.google.com", "New from this"],
     "used": [run, "Open profile"],
-    "mcp": ["SERVERS · 4", "SECRETS GRANTED TO AGENTS · 1", "agent-key", "secrets__list"],
+    "mcp": ["SERVERS · 5", "SECRETS GRANTED TO AGENTS · 1", "agent-key", "secrets__list"],
     "exists": ["Policy already exists", shell],
 }
 for name, texts in wanted.items():
@@ -2330,7 +2491,8 @@ mcp_rules="$(
   {"server": "alpha", "tool": "search", "effect": "allow", "max_calls": 1},
   {"server": "secrets", "tool": "list", "effect": "allow"},
   {"server": "secrets", "tool": "get", "effect": "allow",
-   "arguments": {"name": {"equals": "agent-key"}}}
+   "arguments": {"name": {"equals": "agent-key"}}},
+  {"server": "grants", "tool": "*", "effect": "allow"}
 EOF
 )"
 mcp_policy="$(
@@ -2567,6 +2729,13 @@ check_live_shell
 check_shell_tab
 check_model_tab
 check_mcp_tab
+echo "the agent asks for a host, a capability and a server; the fourth request is refused..."
+ask_for_grants
+echo "allowing them once by the api, for the window and for the run by the web..."
+answer_grants
+use_grants
+echo "denying and revoking grants from naos-cli..."
+cli_grants
 echo "reading the console through the api and the terminal tab..."
 wait_for 30 console_shipped
 check_terminal
