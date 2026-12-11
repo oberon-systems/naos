@@ -197,6 +197,22 @@ answer carries `Cache-Control: no-store`, since credentials, keys and secret
 names travel in them, and a path with a trailing slash answers 404 rather
 than a redirect that would echo the request's `Host`.
 
+### Refusals
+
+Every refusal answers `{"error": "<code>", "error_id": "<id>"}` and nothing
+else, whatever its status: a code is a short snake_case name such as
+`run_not_found` or `policy_busy`, never a sentence and never a value of the
+request. The log of the API keeps the text, with the names and ids it
+concerns, under the same id, so an operator who reports the id can be helped.
+The web words each code itself, and naos-cli prints the code with the id.
+
+The framework's own refusals follow the same shape: an unknown path answers
+`http_404`, an unsigned request `not_signed` with its `WWW-Authenticate`
+challenge, and a body past the limit `body_too_large`. A request that fails
+validation is the one exception: it answers 422 with `detail`, a list of the
+fields it refused and why, without their input, so a form can mark each
+field. A socket closes with the code as its reason.
+
 ## Responsibilities
 
 Own Agents, Images, Profiles, Policies, Runs, Runners, Leases, audit records, and merge requests.
@@ -575,7 +591,8 @@ The web form reads the list to offer a policy per kind.
 
 `DELETE /policies/{policy_id}` answers 204 and records `policy_deleted`. It
 answers 409 while a profile names the policy or a Run that has not finished
-holds it: the detail names the profiles and the Runs with their status. A
+holds it, with `policy_busy`; the policy's read counts them in `profiles`
+and `runs_open`. A
 finished Run keeps the id of a deleted policy. A
 `model` policy is stored only when every provider's `credential` is the name
 of an existing secret; another name answers 422.
@@ -587,9 +604,8 @@ exception: the Run needs the harness `claude` and a mount path on that
 secret, and the runner mounts it with no grant of the `mcp` policy
 ([12](12-model-gateway.md#subscription)).
 
-These three refusals answer `{"error": "<code>", "error_id": "<id>"}` and
-nothing else; the log of the API keeps the text under the same id, and the web
-words each code itself.
+These three refusals answer their code like every other
+([Refusals](#refusals)).
 
 | `error` | Refused when |
 |---|---|
@@ -778,7 +794,7 @@ returns its value: no response, error or audit event carries it.
 - `PATCH /api/v1/secrets/{name}` takes `expires_at` only, a timestamp or
   null for never.
 - `DELETE /api/v1/secrets/{name}` answers 204. While anything in `named_by`
-  or `held_by` exists it answers 409, names them in `detail` and records
+  or `held_by` exists it answers 409 `secret_busy` and records
   `secret_delete_refused`.
 
 `mount` is the path of a file in the guest, at most 255 characters, below
@@ -853,7 +869,8 @@ from anyone.
 - Every field is immutable: no endpoint or service rewrites a row, like the
   Run spec. The same `id` or `digest` with any other value gets 409.
 - `DELETE /images/{image_id}` removes the row and answers 204. While a Run
-  that has not ended boots the image it answers 409 and names those Runs.
+  that has not ended boots the image it answers 409 `image_busy`; the
+  image's read counts them in `runs_open`.
   A delete writes the audit event `image_deleted`; Runs that ended keep the
   `id` and `digest` in their spec.
 - The API registers nothing on its own. `make kickstart` registers the
@@ -945,8 +962,8 @@ A checkpoint merges what a STARTED Run changed so far while the Run goes on
 need `runs.merge`.
 
 - `POST /api/v1/runs/{run_id}/checkpoints` asks for the next checkpoint and
-  answers 201 with it in `requested`. Each refusal is a 409 that answers
-  `{"error": "<code>", "error_id": "<id>"}` and nothing else:
+  answers 201 with it in `requested`. Each refusal is a 409 with its code
+  ([Refusals](#refusals)):
 
   | Code | Why |
   |---|---|
