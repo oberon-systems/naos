@@ -63,7 +63,7 @@ def flag_skipped(
 def get_merge(session: Session, run_id: str) -> Merge:
     merge = session.get(Merge, run_id)
     if merge is None:
-        raise NotFoundError(f"run {run_id} has no collected diff")
+        raise NotFoundError(f"run {run_id} has no collected diff", code="merge_not_found")
     return merge
 
 
@@ -73,14 +73,14 @@ def viewed(session: Session, run_id: str, index: int) -> str:
     run = runs.get_run(session, run_id)
     entries = get_merge(session, run_id).entries
     if not 0 <= index < len(entries):
-        raise NotFoundError(f"run {run_id} has no entry {index}")
+        raise NotFoundError(f"run {run_id} has no entry {index}", code="entry_not_found")
     entry = entries[index]
     if entry["kind"] != FILE or entry["change"] == REJECTED:
-        raise MergeError(f"{entry['path']} has no content")
+        raise MergeError(f"{entry['path']} has no content", code="entry_no_content")
     # the lease outlives its expiry as a row, so a merged Run still names its runner
     lease = session.get(Lease, run.lease_id) if run.lease_id else None
     if lease is None:
-        raise NotFoundError(f"run {run_id} has no runner")
+        raise NotFoundError(f"run {run_id} has no runner", code="run_no_runner")
     audit.record(
         session,
         "merge_content_viewed",
@@ -158,7 +158,9 @@ def report_merge(
     if run.status is S.COMPLETED and report is not None:
         return run
     if run.status is not S.WAITING_MERGE:
-        raise InvalidTransitionError(f"run {run_id} is {run.status}, expected WAITING_MERGE")
+        raise InvalidTransitionError(
+            f"run {run_id} is {run.status}, expected WAITING_MERGE", code="run_not_waiting_merge"
+        )
     merge = get_merge(session, run_id)
     counts = {name: len(paths) for name, paths in (report or {}).items()}
     audit.record(
@@ -196,10 +198,15 @@ def check_selection(
     changed = live(entries)
     unknown = sorted((paths | set(resolutions)) - {entry["path"] for entry in changed})
     if unknown:
-        raise MergeError(f"{unknown[0]} is not a mergeable path of the diff")
+        raise MergeError(
+            f"{unknown[0]} is not a mergeable path of the diff", code="merge_path_unknown"
+        )
     unselected = sorted(set(resolutions) - paths)
     if unselected:
-        raise MergeError(f"{unselected[0]} has a resolution but is not selected")
+        raise MergeError(
+            f"{unselected[0]} has a resolution but is not selected",
+            code="merge_resolution_unselected",
+        )
     created_dirs = {
         entry["path"]
         for entry in changed
@@ -217,7 +224,7 @@ def check_selection(
             continue
         parent = path.rpartition("/")[0]
         if parent in created_dirs and parent not in paths:
-            raise MergeError(f"{path} needs {parent} too")
+            raise MergeError(f"{path} needs {parent} too", code="merge_path_needs_parent")
         if entry["change"] != "deleted" or entry["kind"] != "dir":
             continue
         prefix = f"{path}/"
@@ -225,7 +232,7 @@ def check_selection(
         while at < len(removed) and removed[at][0].startswith(prefix):
             owner = removed[at][1]
             if owner not in paths:
-                raise MergeError(f"{path} needs {owner} too")
+                raise MergeError(f"{path} needs {owner} too", code="merge_path_needs_parent")
             at += 1
 
 
@@ -238,7 +245,9 @@ def decide(
 ) -> Merge:
     run = runs.get_run(session, run_id)
     if run.status is not S.WAITING_MERGE:
-        raise InvalidTransitionError(f"run {run_id} is {run.status}, expected WAITING_MERGE")
+        raise InvalidTransitionError(
+            f"run {run_id} is {run.status}, expected WAITING_MERGE", code="run_not_waiting_merge"
+        )
     merge = get_merge(session, run_id)
     check_selection(merge.entries, set(paths), resolutions)
     decision = {"paths": sorted(set(paths)), "resolutions": dict(resolutions)}
@@ -258,6 +267,8 @@ def decide(
         )
     session.commit()
     if decided.rowcount != 1:
-        raise InvalidTransitionError(f"run {run_id} already has a merge decision pending")
+        raise InvalidTransitionError(
+            f"run {run_id} already has a merge decision pending", code="merge_decision_pending"
+        )
     session.refresh(merge)
     return merge

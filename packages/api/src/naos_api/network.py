@@ -50,21 +50,27 @@ def resolve_host(raw: str) -> str:
     except ValueError:
         pass
     else:
-        raise PolicyError(f"host {raw!r} is an address literal, not a hostname")
+        raise PolicyError(
+            f"host {raw!r} is an address literal, not a hostname", code="host_is_address"
+        )
     labels = host.split(".")
     if _NUMERIC.fullmatch(labels[-1]):
-        raise PolicyError(f"host {raw!r} is an address literal, not a hostname")
+        raise PolicyError(
+            f"host {raw!r} is an address literal, not a hostname", code="host_is_address"
+        )
     if not host or len(host) > MAX_HOST or host in _LOOPBACK_NAMES or host.endswith(".localhost"):
-        raise PolicyError(f"host {raw!r} is not a usable hostname")
+        raise PolicyError(f"host {raw!r} is not a usable hostname", code="host_unusable")
     if any(len(label) > MAX_LABEL or not _LABEL.fullmatch(label) for label in labels):
-        raise PolicyError(f"host {raw!r} is not a valid hostname")
+        raise PolicyError(f"host {raw!r} is not a valid hostname", code="host_invalid")
     return host
 
 
 def _rule(rule: NetworkRuleIn) -> NetworkRule:
     # A rule with no field set matches every destination, which turns an allow list into allow-all.
     if rule.protocol is None and rule.host is None and rule.ip is None:
-        raise PolicyError("a rule must constrain at least one of protocol, host or ip")
+        raise PolicyError(
+            "a rule must constrain at least one of protocol, host or ip", code="network_rule_empty"
+        )
     return NetworkRule(
         protocol=rule.protocol,
         host=resolve_host(rule.host) if rule.host is not None else None,
@@ -74,7 +80,10 @@ def _rule(rule: NetworkRuleIn) -> NetworkRule:
 
 def resolve_network_policy(policy: NetworkPolicyIn) -> NetworkPolicy:
     if not policy.allow and not policy.deny:
-        raise PolicyError("a network policy must carry at least one allow or deny rule")
+        raise PolicyError(
+            "a network policy must carry at least one allow or deny rule",
+            code="network_policy_empty",
+        )
     return NetworkPolicy(
         allow=[_rule(rule) for rule in policy.allow],
         deny=[_rule(rule) for rule in policy.deny],

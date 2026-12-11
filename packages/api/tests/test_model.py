@@ -169,5 +169,5 @@ def test_a_credential_that_is_not_a_secret_is_refused(
     refused = client.post("/api/v1/policies", json={"kind": "model", "document": model_body})
 
     assert refused.status_code == 422
-    assert "provider beta names credential beta-key, which is not a secret" in refused.text
+    assert refused.json()["error"] == "credential_not_secret"
     assert client.get("/api/v1/policies", params={"kind": "model"}).json() == []

@@ -149,12 +149,11 @@ def test_patch_changes_the_expiry_only(client: TestClient, clock: Callable[[], i
 
 def test_delete_is_refused_while_named(client: TestClient, mcp_body: dict[str, Any]) -> None:
     _secret(client, "alpha-token")
-    server_id = client.get("/api/v1/mcp-servers/alpha").json()["id"]
 
     refused = client.delete("/api/v1/secrets/alpha-token")
 
     assert refused.status_code == 409
-    assert f"{server_id} (server alpha)" in refused.json()["detail"]
+    assert refused.json()["error"] == "secret_busy"
     assert client.get("/api/v1/secrets/alpha-token").status_code == 200
     [event] = client.get("/api/v1/audit", params={"event": "secret_delete_refused"}).json()
     assert event["data"] == {"name": "alpha-token", "named_by": 1, "held_by": []}
@@ -173,7 +172,7 @@ def test_a_model_provider_names_its_credential(
 
     assert row["named_by"] == [{"kind": "model", "id": policy_id, "server": "beta"}]
     assert refused.status_code == 409
-    assert "model_alpha (provider beta)" in refused.json()["detail"]
+    assert refused.json()["error"] == "secret_busy"
 
 
 def test_delete_of_an_unused_secret(client: TestClient) -> None:
@@ -303,7 +302,7 @@ def test_a_granted_secret_cannot_be_deleted(client: TestClient, mcp_body: dict[s
     refused = client.delete("/api/v1/secrets/agent-key")
 
     assert refused.status_code == 409
-    assert f"{policy_id} (granted to agents)" in refused.json()["detail"]
+    assert refused.json()["error"] == "secret_busy"
     assert _names(client, q=policy_id) == ["agent-key"]
 
 

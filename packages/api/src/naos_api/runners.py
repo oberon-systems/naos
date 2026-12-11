@@ -114,7 +114,7 @@ def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lea
 # is what ends a lapsed one.
 def serving(session: Session, runner_id: str, now: int) -> None:
     if _live_lease(session, runner_id, now) is None:
-        raise LeaseError(f"runner {runner_id} holds no live lease")
+        raise LeaseError(f"runner {runner_id} holds no live lease", code="lease_missing")
 
 
 @dataclass(frozen=True)
@@ -298,7 +298,7 @@ def expire_leases(session: Session, now: int) -> list[str]:
 def _known(session: Session, runner_id: str) -> Runner:
     runner = session.get(Runner, runner_id)
     if runner is None:
-        raise NotFoundError(f"runner {runner_id} does not exist")
+        raise NotFoundError(f"runner {runner_id} does not exist", code="runner_not_found")
     return runner
 
 
@@ -328,7 +328,7 @@ def revoke_runner(session: Session, runner_id: str, now: int) -> Runner:
 def drain_runner(session: Session, runner_id: str, now: int) -> Runner:
     runner = _known(session, runner_id)
     if runner.revoked_at is not None:
-        raise InvalidTransitionError(f"runner {runner_id} is revoked")
+        raise InvalidTransitionError(f"runner {runner_id} is revoked", code="runner_revoked")
     drained = session.exec(
         update(Runner)
         .where(
@@ -384,7 +384,7 @@ def _renew_lease(session: Session, runner_id: str, now: int, lease_ttl: int) -> 
         session.commit()
         if extended.rowcount == 1:
             return lease_id
-    raise LeaseError(f"runner {runner_id} could not acquire a lease")
+    raise LeaseError(f"runner {runner_id} could not acquire a lease", code="lease_unavailable")
 
 
 def _rebind_waiting(session: Session, runner_id: str, lease_id: str, now: int) -> None:
@@ -513,7 +513,7 @@ def heartbeat(
     _assign(session, principal.runner_id, lease_id, capacity, now)
     lease = session.get(Lease, lease_id)
     if lease is None:
-        raise LeaseError(f"lease {lease_id} disappeared")
+        raise LeaseError(f"lease {lease_id} disappeared", code="lease_gone")
     return Heartbeat(lease=lease, token=token)
 
 
@@ -584,7 +584,7 @@ def desired_state(
     expire_leases(session, now)
     lease = _live_lease(session, runner_id)
     if lease is None:
-        raise LeaseError(f"runner {runner_id} holds no live lease")
+        raise LeaseError(f"runner {runner_id} holds no live lease", code="lease_missing")
     statement = (
         select(Run)
         .where(col(Run.lease_id) == lease.id, col(Run.status).not_in(TERMINAL))
@@ -624,9 +624,9 @@ def owned_run(session: Session, runner_id: str, run_id: str, lease_id: str, now:
     run = session.get(Run, run_id)
     owner = session.get(Lease, run.lease_id) if run is not None and run.lease_id else None
     if run is None or owner is None or owner.runner_id != runner_id:
-        raise NotFoundError(f"run {run_id} does not exist")
+        raise NotFoundError(f"run {run_id} does not exist", code="run_not_found")
     if run.lease_id != lease_id or owner.expired_at is not None:
-        raise LeaseError(f"lease {lease_id} does not hold run {run_id}")
+        raise LeaseError(f"lease {lease_id} does not hold run {run_id}", code="run_not_held")
     return run
 
 
@@ -641,7 +641,9 @@ def transition(
     now: int,
 ) -> Run:
     if (expected, target) not in RUNNER_TRANSITIONS:
-        raise InvalidTransitionError(f"a runner may not move a run {expected} -> {target}")
+        raise InvalidTransitionError(
+            f"a runner may not move a run {expected} -> {target}", code="run_move_refused"
+        )
     owned_run(session, runner_id, run_id, lease_id, now)
     return runs.transition_run(
         session,

@@ -35,7 +35,9 @@ def _name(session: Session, policy: Policy, name: str) -> None:
     if policy.name == name:
         return
     if policy.name is not None:
-        raise PolicyNameError("this document is already stored under another name")
+        raise PolicyNameError(
+            "this document is already stored under another name", code="policy_document_named"
+        )
     taken = select(Policy).where(Policy.kind == policy.kind, Policy.name == name)
     if session.exec(taken).first() is not None:
         raise PolicyNameError(f"a {policy.kind} policy named {name} already exists")
@@ -116,7 +118,8 @@ def create_model_policy(
         if provider.credential not in known:
             raise PolicyError(
                 f"provider {provider.name} names credential {provider.credential}, "
-                "which is not a secret"
+                "which is not a secret",
+                code="credential_not_secret",
             )
     return _store(session, PolicyKind.MODEL, resolved.model_dump(mode="json"), name)
 
@@ -147,7 +150,7 @@ def list_policies(
 def get_policy(session: Session, policy_id: str) -> Policy:
     policy = session.get(Policy, policy_id)
     if policy is None:
-        raise NotFoundError(f"policy {policy_id} does not exist")
+        raise NotFoundError(f"policy {policy_id} does not exist", code="policy_not_found")
     return policy
 
 
@@ -258,7 +261,9 @@ def delete_policy(session: Session, policy_id: str) -> None:
         )
     session.commit()
     if result.rowcount != 1:
-        raise PolicyBusyError(f"policy {policy.name or policy_id} was taken by a run")
+        raise PolicyBusyError(
+            f"policy {policy.name or policy_id} was taken by a run", code="policy_taken"
+        )
 
 
 def check_refs(session: Session, spec: ProfileSpec) -> None:
@@ -268,4 +273,4 @@ def check_refs(session: Session, spec: ProfileSpec) -> None:
         locked = select(Policy).where(col(Policy.id) == policy_id).with_for_update(key_share=True)
         policy = session.exec(locked).first()
         if policy is None or policy.kind != kind:
-            raise PolicyError(f"{kind} policy {policy_id} does not exist")
+            raise PolicyError(f"{kind} policy {policy_id} does not exist", code="policy_not_found")

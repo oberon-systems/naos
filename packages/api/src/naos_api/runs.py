@@ -94,9 +94,11 @@ def _check_runner(session: Session, runner_id: str | None) -> None:
         return
     runner = session.get(Runner, runner_id)
     if runner is None or runner.revoked_at is not None:
-        raise PolicyError(f"runner {runner_id} does not exist or is revoked")
+        raise PolicyError(
+            f"runner {runner_id} does not exist or is revoked", code="runner_unavailable"
+        )
     if runner.drained_at is not None:
-        raise PolicyError(f"runner {runner_id} is draining")
+        raise PolicyError(f"runner {runner_id} is draining", code="runner_draining")
 
 
 def _workspace(session: Session, policy_id: str | None) -> str | None:
@@ -180,7 +182,7 @@ def create_run(
         return _replay(existing, request_digest), False
 
     if spec.model.policy is None:
-        raise PolicyError("a run needs a model policy")
+        raise PolicyError("a run needs a model policy", code="model_policy_missing")
     check_refs(session, spec)
     check_image(session, spec.image)
     _check_runner(session, spec.runner)
@@ -237,7 +239,7 @@ def create_run(
 def get_run(session: Session, run_id: str) -> Run:
     run = session.get(Run, run_id)
     if run is None:
-        raise NotFoundError(f"run {run_id} does not exist")
+        raise NotFoundError(f"run {run_id} does not exist", code="run_not_found")
     return run
 
 
@@ -467,7 +469,9 @@ RUN_DEPENDENTS = (RunPolicy, Merge, RunCheckpoint, ConsoleChunk, ConsoleSize, Co
 def delete_run(session: Session, run_id: str) -> None:
     run = get_run(session, run_id)
     if run.status not in TERMINAL:
-        raise InvalidTransitionError(f"run #{run.seq} is {run.status}: stop it before deleting")
+        raise InvalidTransitionError(
+            f"run #{run.seq} is {run.status}: stop it before deleting", code="run_not_stopped"
+        )
     for table in RUN_DEPENDENTS:
         session.exec(delete(table).where(col(table.run_id) == run_id))
     session.exec(delete(Run).where(col(Run.id) == run_id))
@@ -492,7 +496,9 @@ def stop_run(session: Session, run_id: str) -> Run:
             return transition_run(session, run_id, current, target)
         except InvalidTransitionError:
             continue
-    raise InvalidTransitionError(f"run {run_id} kept changing while being stopped")
+    raise InvalidTransitionError(
+        f"run {run_id} kept changing while being stopped", code="run_kept_changing"
+    )
 
 
 def policy_history(session: Session, run_id: str) -> Sequence[RunPolicy]:
@@ -503,7 +509,7 @@ def policy_history(session: Session, run_id: str) -> Sequence[RunPolicy]:
 def _stored(session: Session, kind: PolicyKind, policy_id: str) -> dict[str, Any]:
     policy = session.get(Policy, policy_id)
     if policy is None or policy.kind != kind:
-        raise PolicyError(f"{kind} policy {policy_id} does not exist")
+        raise PolicyError(f"{kind} policy {policy_id} does not exist", code="policy_not_found")
     return policy.document
 
 
@@ -516,7 +522,7 @@ def _edited(kind: PolicyKind, edited: Edited) -> dict[str, Any]:
         return resolve_shell_policy(edited).model_dump(mode="json")
     if kind is PolicyKind.MODEL and isinstance(edited, ModelPolicyIn):
         return resolve_model_policy(edited).model_dump(mode="json")
-    raise PolicyError(f"the document is not a {kind} policy")
+    raise PolicyError(f"the document is not a {kind} policy", code="policy_kind_mismatch")
 
 
 def _saved(session: Session, edited: Edited, name: str | None) -> str:
@@ -545,13 +551,15 @@ def change_policy(
     """
     run = get_run(session, run_id)
     if kind is PolicyKind.MOUNT:
-        raise PolicyError("the mount policy of a run cannot change")
+        raise PolicyError("the mount policy of a run cannot change", code="mount_policy_fixed")
     if edited is not None:
         rules = _edited(kind, edited)
     elif policy_id is not None:
         rules = _stored(session, kind, policy_id)
     else:
-        raise PolicyError("a change names a policy or carries a document")
+        raise PolicyError(
+            "a change names a policy or carries a document", code="policy_change_ambiguous"
+        )
     stale = InvalidTransitionError(f"run {run_id} is {run.status}, expected STARTED")
     if run.status is not RunStatus.STARTED:
         raise stale

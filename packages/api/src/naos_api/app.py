@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from sqlmodel import Session
+from starlette.exceptions import HTTPException
 
 from naos_api import schema, users
 from naos_api.attempts import Attempts
@@ -25,6 +26,7 @@ from naos_api.routes import (
     console_router,
     content_router,
     domain_error_handler,
+    http_error_handler,
     internal_error_handler,
     runner_console_router,
     runner_content_router,
@@ -40,7 +42,7 @@ from naos_api.wake import WakeHub, wake_runners
 log = logging.getLogger(__name__)
 
 
-# A domain refusal answers 422 with a sentence, a request that fails validation with a list.
+# A request that fails validation answers a list; a refusal answers its code and an error id.
 UNPROCESSABLE: dict[int | str, dict[str, Any]] = {
     422: {
         "description": "The request failed validation, or the API refused it",
@@ -49,12 +51,9 @@ UNPROCESSABLE: dict[int | str, dict[str, Any]] = {
                 "schema": {
                     "type": "object",
                     "properties": {
-                        "detail": {
-                            "anyOf": [
-                                {"type": "string"},
-                                {"type": "array", "items": {"type": "object"}},
-                            ]
-                        }
+                        "detail": {"type": "array", "items": {"type": "object"}},
+                        "error": {"type": "string"},
+                        "error_id": {"type": "string"},
                     },
                 }
             }
@@ -125,6 +124,7 @@ def create_app() -> FastAPI:
         users.bootstrap(session, now_ts())
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(Exception, internal_error_handler)
     # BodyLimit wraps NoNul, so the body NoNul buffers is already bounded.
     app.add_middleware(NoNul)

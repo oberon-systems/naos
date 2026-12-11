@@ -45,7 +45,7 @@ def open_of(session: Session, run_id: str) -> RunCheckpoint | None:
 def get(session: Session, run_id: str, seq: int) -> RunCheckpoint:
     checkpoint = session.get(RunCheckpoint, (run_id, seq))
     if checkpoint is None:
-        raise NotFoundError(f"run {run_id} has no checkpoint {seq}")
+        raise NotFoundError(f"run {run_id} has no checkpoint {seq}", code="checkpoint_not_found")
     return checkpoint
 
 
@@ -62,7 +62,7 @@ def request(session: Session, run_id: str, now: int) -> RunCheckpoint:
     # The Run row is held, so two requests cannot both find no checkpoint open.
     run = session.exec(select(Run).where(col(Run.id) == run_id).with_for_update()).first()
     if run is None:
-        raise NotFoundError(f"run {run_id} does not exist")
+        raise NotFoundError(f"run {run_id} does not exist", code="run_not_found")
     if run.status is not RunStatus.STARTED:
         raise CheckpointRunError(f"run {run_id} is {run.status}")
     if not _writable(session, run):
@@ -194,7 +194,10 @@ def report_merge(
     if checkpoint.status == C.APPLIED and report is not None:
         return checkpoint
     if checkpoint.status != C.WAITING or checkpoint.decision is None:
-        raise CheckpointStateError(f"checkpoint {seq} of run {run_id} has no decision to apply")
+        raise CheckpointStateError(
+            f"checkpoint {seq} of run {run_id} has no decision to apply",
+            code="checkpoint_undecided",
+        )
     if report is not None:
         done: dict[str, Any] = {"status": C.APPLIED, "report": report, "conflicts": None}
         _move(session, run_id, seq, [C.WAITING], now, **done)
@@ -260,7 +263,9 @@ def decide(
     decision = {"paths": sorted(set(paths)), "resolutions": dict(resolutions)}
     if not _move(session, run_id, seq, [C.WAITING], now, undecided=True, decision=decision):
         session.rollback()
-        raise CheckpointStateError(f"checkpoint {seq} of run {run_id} already has a decision")
+        raise CheckpointStateError(
+            f"checkpoint {seq} of run {run_id} already has a decision", code="checkpoint_decided"
+        )
     audit.record(
         session,
         "checkpoint_decided",
@@ -292,13 +297,15 @@ def viewed(session: Session, run_id: str, seq: int, index: int) -> str:
     run = runs.get_run(session, run_id)
     entries = get(session, run_id, seq).entries
     if entries is None or not 0 <= index < len(entries):
-        raise NotFoundError(f"checkpoint {seq} of run {run_id} has no entry {index}")
+        raise NotFoundError(
+            f"checkpoint {seq} of run {run_id} has no entry {index}", code="entry_not_found"
+        )
     entry = entries[index]
     if entry["kind"] != FILE or entry["change"] == merges.REJECTED:
-        raise MergeError(f"{entry['path']} has no content")
+        raise MergeError(f"{entry['path']} has no content", code="entry_no_content")
     lease = session.get(Lease, run.lease_id) if run.lease_id else None
     if lease is None:
-        raise NotFoundError(f"run {run_id} has no runner")
+        raise NotFoundError(f"run {run_id} has no runner", code="run_no_runner")
     audit.record(
         session,
         "checkpoint_content_viewed",

@@ -210,7 +210,10 @@ class GroupView:
 
 def _named(name: str) -> str:
     if NAME.fullmatch(name) is None:
-        raise PolicyError("a name is 1-64 lowercase letters, digits, dots, dashes or underscores")
+        raise PolicyError(
+            "a name is 1-64 lowercase letters, digits, dots, dashes or underscores",
+            code="name_invalid",
+        )
     return name
 
 
@@ -224,7 +227,7 @@ def get_user(session: Session, user_id: str, *, lock: bool = False) -> User:
     query = select(User).where(col(User.id) == user_id)
     user = session.exec(query.with_for_update(key_share=True) if lock else query).first()
     if user is None:
-        raise NotFoundError(f"user {user_id} does not exist")
+        raise NotFoundError(f"user {user_id} does not exist", code="user_not_found")
     return user
 
 
@@ -232,7 +235,7 @@ def get_group(session: Session, group_id: str, *, lock: bool = False) -> Group:
     query = select(Group).where(col(Group.id) == group_id)
     group = session.exec(query.with_for_update(key_share=True) if lock else query).first()
     if group is None:
-        raise NotFoundError(f"group {group_id} does not exist")
+        raise NotFoundError(f"group {group_id} does not exist", code="group_not_found")
     return group
 
 

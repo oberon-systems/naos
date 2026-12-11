@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -83,7 +82,7 @@ def test_a_policy_a_profile_names_stays(client: TestClient) -> None:
     refused = client.delete(f"/api/v1/policies/{created['id']}")
 
     assert refused.status_code == 409
-    assert "policy shell_alpha is named by 1 profile: alpha" in refused.json()["detail"]
+    assert refused.json()["error"] == "policy_busy"
     assert client.get("/api/v1/audit", params={"event": "policy_deleted"}).json() == []
 
 
@@ -96,7 +95,7 @@ def test_an_unfinished_run_holds_its_policy(
     refused = client.delete(path)
 
     assert refused.status_code == 409
-    assert re.search(r"used by 1 unfinished run: #\d+ \(PENDING\)", refused.json()["detail"])
+    assert refused.json()["error"] == "policy_busy"
     assert client.get(path).status_code == 200
 
 

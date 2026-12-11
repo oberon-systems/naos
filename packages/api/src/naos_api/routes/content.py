@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping
 from functools import partial
@@ -27,8 +28,8 @@ RUNNER_ERRORS = {
     "read_failed": "the runner could not read this range",
     "tools_failed": "the server did not list its tools",
 }
-REASON_CHARS = 200
 
+log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_operator_connection)])
 runner_router = APIRouter()
 
@@ -79,7 +80,7 @@ async def _serve(
     try:
         runner_id = await _in_session(db, viewed)
     except DomainError as err:
-        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, err.code) from err
     await websocket.accept()
     try:
         while (message := await websocket.receive())["type"] != "websocket.disconnect":
@@ -94,7 +95,8 @@ async def _serve(
                 )
                 answer = await hub.ask(runner_id, {**ask, "length": length}, ANSWER_SECONDS)
             except DomainError as err:
-                failed = {"side": side, "offset": offset, "error": str(err)[:REASON_CHARS]}
+                log.info("content refused %s: %s", err.code, err)
+                failed = {"side": side, "offset": offset, "error": err.code}
                 await websocket.send_text(json.dumps(failed))
                 continue
             if isinstance(answer, Absent):
@@ -130,8 +132,10 @@ def _failed(reply: Mapping[str, Any]) -> ContentUnavailableError:
     error_id = str(reply.get("error_id", ""))
     if not re.fullmatch(r"[0-9a-f]{1,32}", error_id):
         error_id = "none"
-    text = RUNNER_ERRORS.get(str(reply.get("error")), "the runner could not answer")
-    return ContentUnavailableError(f"{text} (error {error_id})")
+    error = str(reply.get("error"))
+    text = RUNNER_ERRORS.get(error, "the runner could not answer")
+    code = f"runner_{error}" if error in RUNNER_ERRORS else "runner_failed"
+    return ContentUnavailableError(f"{text} (error {error_id})", code=code)
 
 
 async def _to_runner(websocket: WebSocket, outbox: "asyncio.Queue[str]") -> None:
@@ -154,7 +158,7 @@ async def runner_content(
             db, partial(runners.serving, runner_id=runner_id, now=clock_of(websocket.app)())
         )
     except DomainError as err:
-        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, err.code) from err
     # registered before the accept, so an ask that follows it at once finds the socket
     with hub.runner(runner_id) as outbox:
         await websocket.accept()

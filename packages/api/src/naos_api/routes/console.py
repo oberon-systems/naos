@@ -151,7 +151,7 @@ async def attach(websocket: WebSocket, run_id: str, replay: Literal["all", "none
     try:
         await _in_session(db, partial(consoles.attached, run_id=run_id))
     except NotFoundError as err:
-        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)) from err
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, err.code) from err
     await websocket.accept()
     owner = uuid4().hex
     listener = asyncio.create_task(_until_disconnect(websocket, db, hub, run_id, owner))
@@ -253,7 +253,9 @@ async def _keep(
 def _still_held(session: Session, runner_id: str, run_id: str, token: str, now: int) -> None:
     principal = runners.authenticate(session, token, now)
     if principal is None or principal.runner_id != runner_id:
-        raise LeaseError(f"runner {runner_id} no longer holds credentials")
+        raise LeaseError(
+            f"runner {runner_id} no longer holds credentials", code="runner_credentials_dropped"
+        )
     consoles.hold(session, runner_id, run_id, now)
 
 
@@ -264,7 +266,7 @@ def _still_signed_in(session: Session, credential: str, now: int) -> None:
         or not credentials.current(session, credential, now)
         or users.principal_of(session, user_id) is None
     ):
-        raise DomainError("the operator's credential has ended")
+        raise DomainError("the operator's credential has ended", code="credential_ended")
 
 
 # The lease and the token are checked again while the socket stays open, so a lapse or a
@@ -427,7 +429,7 @@ async def runner_console(
     try:
         await _in_session(db, partial(still, now=clock()))
     except DomainError as err:
-        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, err.code) from err
     await websocket.accept()
     store: asyncio.Queue[tuple[int, bytes] | None] = asyncio.Queue(STORE_FRAMES)
     directs: dict[str, _Direct] = {}
@@ -485,7 +487,7 @@ async def runner_console(
                 await websocket.send_text(json.dumps({"offset": offset + len(data)}))
             for task in (keeper, watcher):
                 if task.done() and isinstance(refused := task.exception(), DomainError):
-                    await websocket.close(status.WS_1008_POLICY_VIOLATION, str(refused)[:120])
+                    await websocket.close(status.WS_1008_POLICY_VIOLATION, refused.code)
                     break
         except WebSocketDisconnect:
             return

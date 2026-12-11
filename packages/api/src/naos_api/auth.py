@@ -85,7 +85,7 @@ async def require_login(
     method, target = request.method, _target(request.scope)
     principal = _verified(session, request.app.state, request.headers, method, target, body, now)
     if principal is None:
-        raise _unauthorized("operator request is not signed")
+        raise _unauthorized("not_signed")
     return principal
 
 
@@ -146,7 +146,7 @@ def require_enrollment(
     credentials: BearerDep, expected: Annotated[str | None, Depends(_enrollment_hash)]
 ) -> None:
     if not _matches(credentials, expected):
-        raise _unauthorized("runner enrollment is not authorized")
+        raise _unauthorized("enrollment_refused")
 
 
 def require_runner(
@@ -159,11 +159,11 @@ def require_runner(
         None if credentials is None else runners.authenticate(session, credentials.credentials, now)
     )
     if principal is None:
-        raise _unauthorized("runner credentials are not valid")
+        raise _unauthorized("runner_credentials_invalid")
     if principal.runner_id != runner_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="runner credentials do not belong to this runner",
+            detail="runner_credentials_foreign",
         )
     return principal
 

@@ -117,7 +117,7 @@ def list_images(session: Session) -> Sequence[Image]:
 def get_image(session: Session, image_id: str) -> Image:
     image = session.get(Image, image_id)
     if image is None:
-        raise NotFoundError(f"image {image_id} does not exist")
+        raise NotFoundError(f"image {image_id} does not exist", code="image_not_found")
     return image
 
 
@@ -170,7 +170,10 @@ def delete_image(session: Session, image_id: str) -> None:
 def check_image(session: Session, ref: ImageRef) -> Image:
     image = session.get(Image, ref.id)
     if image is None or image.digest != ref.digest:
-        raise PolicyError(f"image {ref.id} with digest {ref.digest} is not a registered image")
+        raise PolicyError(
+            f"image {ref.id} with digest {ref.digest} is not a registered image",
+            code="image_not_registered",
+        )
     return image
 
 
@@ -183,9 +186,10 @@ def check_agent(
         return
     agent = next((agent for agent in stated if agent.name == harness), None)
     if agent is None:
-        raise PolicyError(f"image {image_id} has no agent {harness}")
+        raise PolicyError(f"image {image_id} has no agent {harness}", code="image_agent_missing")
     provider = start_provider(model, harness) if model else None
     if provider is not None and provider["api"] not in agent.apis:
         raise PolicyError(
-            f"agent {harness} of image {image_id} speaks no api of provider {provider['name']}"
+            f"agent {harness} of image {image_id} speaks no api of provider {provider['name']}",
+            code="image_agent_api_mismatch",
         )

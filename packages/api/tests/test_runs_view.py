@@ -286,5 +286,5 @@ def test_an_unfinished_run_is_never_deleted(client: TestClient, create_run: Crea
     refused = client.delete(f"/api/v1/runs/{run_id}")
 
     assert refused.status_code == 409
-    assert "is PENDING: stop it before deleting" in refused.json()["detail"]
+    assert refused.json()["error"] == "run_not_stopped"
     assert client.get(f"/api/v1/runs/{run_id}").status_code == 200

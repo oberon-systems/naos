@@ -1152,7 +1152,7 @@ wanted = {
     "mount": ["/home/naos/.claude holds settings and cannot be mounted over", "Save mount"],
     "card": ["/home/naos/.beta/token.json", "/secrets/beta-token/mount"],
     "used": ["mcp registry", "server alpha", run],
-    "refused": ["alpha-token cannot be deleted", "the api answered 409"],
+    "refused": ["alpha-token cannot be deleted", "Refused: a policy, a server or a Run still names this secret."],
     "audit": ["secret_created", "secret_rotated", "secret_mount_changed"],
 }
 for name, texts in wanted.items():
@@ -2010,7 +2010,7 @@ EOF
  "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"}}
 EOF
     )"
-    grep -q "image naos-spare has no agent claude" <<<"$refused" ||
+    grep -q "\"error\":\"image_agent_missing\"" <<<"$refused" ||
         fail "the api took a run of an agent its image does not carry: $refused"
     [ "$(image_status -X DELETE "$spare")" = 204 ] || fail "an unused image was not deleted"
     [ "$(image_status "$spare")" = 404 ] || fail "a deleted image is still in the catalog"

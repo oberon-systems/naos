@@ -55,7 +55,7 @@ def hold(session: Session, runner_id: str, run_id: str, now: int) -> None:
     lease = session.get(Lease, run.lease_id) if run is not None and run.lease_id else None
     live = lease is not None and lease.expired_at is None and lease.expires_at > now
     if lease is None or lease.runner_id != runner_id or not live:
-        raise LeaseError(f"run {run_id} is not held by runner {runner_id}")
+        raise LeaseError(f"run {run_id} is not held by runner {runner_id}", code="run_not_held")
 
 
 # Answers where the new bytes start and the bytes themselves, raw: the store may

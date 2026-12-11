@@ -262,7 +262,7 @@ def test_a_deleted_directory_needs_the_rename_out_of_it(
     refused = _decide(client, run_id, {"paths": ["docs"]})
 
     assert refused.status_code == 422
-    assert "moved.md" in refused.json()["detail"]
+    assert refused.json()["error"] == "merge_path_needs_parent"
     assert _decide(client, run_id, {"paths": ["docs", "moved.md"]}).status_code == 200
 
 
@@ -391,7 +391,7 @@ def test_an_entry_is_read_in_ranges_through_the_runner_socket(
     assert refused == {
         "side": "host",
         "offset": 64,
-        "error": "the runner could not read this range (error ab12)",
+        "error": "runner_read_failed",
     }
     viewed = session.exec(select(AuditEvent).where(AuditEvent.event == "merge_content_viewed"))
     assert [(row.actor, row.run_id, row.data) for row in viewed] == [
@@ -409,7 +409,7 @@ def test_a_range_waits_for_no_runner_that_is_not_connected(
         refused = json.loads(viewer.receive_text())
 
     assert refused["side"] == "agent"
-    assert "is not connected" in refused["error"]
+    assert refused["error"] == "runner_not_connected"
 
 
 @pytest.mark.parametrize("index", [0, 5, 99])

@@ -56,7 +56,7 @@ def _replay(profile: Profile, digest: str) -> Profile:
 def get_profile(session: Session, profile_id: str) -> Profile:
     profile = session.get(Profile, profile_id)
     if profile is None:
-        raise NotFoundError(f"profile {profile_id} does not exist")
+        raise NotFoundError(f"profile {profile_id} does not exist", code="profile_not_found")
     return profile
 
 

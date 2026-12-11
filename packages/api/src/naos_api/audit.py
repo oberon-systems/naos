@@ -444,7 +444,7 @@ def search(
 def find(session: Session, event_id: str) -> AuditEvent:
     found = session.exec(select(AuditEvent).where(col(AuditEvent.id) == event_id)).first()
     if found is None:
-        raise NotFoundError(f"audit event {event_id} does not exist")
+        raise NotFoundError(f"audit event {event_id} does not exist", code="audit_event_not_found")
     return found
 
 

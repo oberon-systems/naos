@@ -26,8 +26,12 @@ class ShellPolicy(StrictModel):
 
 def resolve_shell_policy(policy: ShellPolicyIn) -> ShellPolicy:
     if not policy.allow:
-        raise PolicyError("a shell policy must grant at least one capability")
+        raise PolicyError(
+            "a shell policy must grant at least one capability", code="shell_policy_empty"
+        )
     if len(set(policy.allow)) != len(policy.allow):
-        raise PolicyError("a shell policy must not repeat a capability")
+        raise PolicyError(
+            "a shell policy must not repeat a capability", code="shell_capability_repeated"
+        )
     # Ordered by CAPABILITIES so documents granting the same set share one digest.
     return ShellPolicy(allow=[name for name in CAPABILITIES if name in policy.allow])

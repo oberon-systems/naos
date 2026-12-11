@@ -1,7 +1,8 @@
 from fastapi import HTTPException
 from starlette.datastructures import Headers
-from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from naos_api.routes.deps import refused
 
 MAX_BODY_BYTES = 32 * 1024 * 1024
 
@@ -19,7 +20,9 @@ class BodyLimit:
             return
         declared = Headers(scope=scope).get("content-length", "")
         if declared and (not declared.isdigit() or int(declared) > self.limit):
-            await PlainTextResponse("request body too large", status_code=413)(scope, receive, send)
+            await refused("body_too_large", 413, "the declared body is past the limit")(
+                scope, receive, send
+            )
             return
         seen = 0
 
@@ -28,7 +31,7 @@ class BodyLimit:
             message = await receive()
             seen += len(message.get("body", b""))
             if seen > self.limit:
-                raise HTTPException(413, "request body too large")
+                raise HTTPException(413, "body_too_large")
             return message
 
         await self.app(scope, limited, send)

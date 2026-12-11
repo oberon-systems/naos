@@ -84,10 +84,13 @@ class ModelPolicy(StrictModel):
 
 def _provider(provider: ProviderIn) -> Provider:
     if len(set(provider.models)) != len(provider.models):
-        raise PolicyError(f"provider {provider.name} repeats a model")
+        raise PolicyError(f"provider {provider.name} repeats a model", code="model_repeated")
     granted = set(provider.provider_tools)
     if unknown := sorted(granted - PROVIDER_TOOLS[provider.api]):
-        raise PolicyError(f"a provider of api {provider.api} has no {', '.join(unknown)} tool")
+        raise PolicyError(
+            f"a provider of api {provider.api} has no {', '.join(unknown)} tool",
+            code="provider_tool_unknown",
+        )
     # The gateway appends the request path, so the base keeps no trailing slash.
     url = https_url(provider.url, "provider").rstrip("/")
     if provider.subscription and (
@@ -95,7 +98,8 @@ def _provider(provider: ProviderIn) -> Provider:
     ):
         raise PolicyError(
             f"provider {provider.name}: only an anthropic provider at "
-            f"https://{SUBSCRIPTION_HOST} can be a subscription"
+            f"https://{SUBSCRIPTION_HOST} can be a subscription",
+            code="subscription_provider_invalid",
         )
     return Provider(
         name=provider.name,
@@ -112,22 +116,32 @@ def _provider(provider: ProviderIn) -> Provider:
 
 def resolve_model_policy(policy: ModelPolicyIn) -> ModelPolicy:
     if not policy.providers:
-        raise PolicyError("a model policy must name at least one provider")
+        raise PolicyError(
+            "a model policy must name at least one provider", code="model_policy_empty"
+        )
     names = [provider.name for provider in policy.providers]
     if len(set(names)) != len(names):
-        raise PolicyError("provider names must be unique")
+        raise PolicyError("provider names must be unique", code="provider_name_repeated")
     if sum(provider.subscription for provider in policy.providers) > 1:
-        raise PolicyError("a model policy holds at most one subscription")
+        raise PolicyError(
+            "a model policy holds at most one subscription", code="subscription_repeated"
+        )
     providers = sorted((_provider(p) for p in policy.providers), key=lambda p: p.name)
     served: dict[str, str] = {}
     for provider in providers:
         for model in provider.models:
             if model in served:
-                raise PolicyError(f"model {model} is served by {served[model]} and {provider.name}")
+                raise PolicyError(
+                    f"model {model} is served by {served[model]} and {provider.name}",
+                    code="model_served_twice",
+                )
             served[model] = provider.name
     for harness, model in policy.start.items():
         if model not in served:
-            raise PolicyError(f"the start model {model} of agent {harness} is not in the policy")
+            raise PolicyError(
+                f"the start model {model} of agent {harness} is not in the policy",
+                code="start_model_unknown",
+            )
     return ModelPolicy(
         providers=providers,
         max_input_tokens=policy.max_input_tokens,

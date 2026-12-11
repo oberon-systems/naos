@@ -57,7 +57,9 @@ class ContentHub:
     async def ask(self, runner_id: str, frame: dict[str, object], timeout: float) -> Answer:
         entry = self._runners.get(runner_id)
         if entry is None:
-            raise ContentUnavailableError(f"runner {runner_id} is not connected")
+            raise ContentUnavailableError(
+                f"runner {runner_id} is not connected", code="runner_not_connected"
+            )
         loop, outbox = entry
         ask_id = secrets.randbits(63)
         while ask_id in self._waiting:
@@ -74,7 +76,9 @@ class ContentHub:
             loop.call_soon_threadsafe(outbox.put_nowait, _encode(ask_id, frame))
             return await asyncio.wait_for(waiting, timeout)
         except TimeoutError as err:
-            raise ContentUnavailableError(f"runner {runner_id} did not answer") from err
+            raise ContentUnavailableError(
+                f"runner {runner_id} did not answer", code="runner_no_answer"
+            ) from err
         finally:
             self._waiting.pop(ask_id, None)
 
@@ -84,7 +88,9 @@ class ContentHub:
         if entry is None or entry.runner_id != runner_id:
             return
         if isinstance(result, Piece) and len(result.data) > entry.length:
-            result = ContentUnavailableError(f"runner {runner_id} answered more than was asked")
+            result = ContentUnavailableError(
+                f"runner {runner_id} answered more than was asked", code="runner_answer_too_long"
+            )
         loop, waiting = entry.loop, entry.future
 
         def settle() -> None:

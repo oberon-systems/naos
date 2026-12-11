@@ -188,12 +188,12 @@ def test_a_delete_is_refused_while_a_run_is_open_and_names_it(
     client: TestClient, image: dict[str, Any]
 ) -> None:
     profile = _create(client)
-    run = _run(client, profile["id"], image)
+    _run(client, profile["id"], image)
 
     refused = client.delete(f"/api/v1/profiles/{profile['id']}")
 
     assert refused.status_code == 409
-    assert f"#{run['seq']} PENDING" in refused.json()["detail"]
+    assert refused.json()["error"] == "profile_busy"
     assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 200
 
 
@@ -253,12 +253,12 @@ def test_an_update_is_refused_while_a_run_is_active(
     client: TestClient, session: Session, image: dict[str, Any]
 ) -> None:
     profile = _create(client)
-    run = _run(client, profile["id"], image)
+    _run(client, profile["id"], image)
 
     refused = _update(client, profile["id"], BIGGER)
 
     assert refused.status_code == 409
-    assert f"#{run['seq']} is PENDING" in refused.json()["detail"]
+    assert refused.json()["error"] == "profile_busy"
     assert client.get(f"/api/v1/profiles/{profile['id']}").json()["spec"] == PROFILE_SPEC | {
         "mounts": {"policy": None},
         "network": {"policy": None},

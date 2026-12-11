@@ -49,21 +49,27 @@ class MountPolicy(StrictModel):
 def _host_path(raw: str) -> PurePosixPath:
     parts = raw.split("/")
     if _CONTROL.search(raw) or parts[0] != "" or any(p in ("", ".", "..") for p in parts[1:]):
-        raise PolicyError(f"host path {raw!r} must be absolute and normalized")
+        raise PolicyError(
+            f"host path {raw!r} must be absolute and normalized", code="host_path_not_normalized"
+        )
     return PurePosixPath(raw)
 
 
 def _guest_home_path(raw: str) -> PurePosixPath:
     parts = raw.split("/")
     if any(p in (".", "..") or not _SEGMENT.fullmatch(p) for p in parts):
-        raise PolicyError(f"guest path {raw!r} must be relative to {GUEST_HOME}")
+        raise PolicyError(
+            f"guest path {raw!r} must be relative to {GUEST_HOME}", code="guest_path_outside_home"
+        )
     return GUEST_HOME.joinpath(*parts)
 
 
 def _authorized(raw: str, roots: Sequence[PurePosixPath]) -> PurePosixPath:
     path = _host_path(raw)
     if not any(path.is_relative_to(root) for root in roots):
-        raise PolicyError(f"host path {raw!r} is outside the allowed mount roots")
+        raise PolicyError(
+            f"host path {raw!r} is outside the allowed mount roots", code="host_path_outside_roots"
+        )
     return path
 
 
@@ -71,7 +77,10 @@ def resolve_mount_policy(policy: MountPolicyIn, allowed_roots: Sequence[str]) ->
     roots = [_host_path(root) for root in allowed_roots]
     workspace_host = _authorized(policy.workspace.host_path, roots)
     if not _PROJECT_NAME.fullmatch(workspace_host.name):
-        raise PolicyError(f"workspace name {workspace_host.name!r} is not a valid project name")
+        raise PolicyError(
+            f"workspace name {workspace_host.name!r} is not a valid project name",
+            code="workspace_name_invalid",
+        )
 
     workdir = WORKSPACE_ROOT / workspace_host.name
     mounts = [
@@ -88,5 +97,5 @@ def resolve_mount_policy(policy: MountPolicyIn, allowed_roots: Sequence[str]) ->
 
     guest_paths = [mount.guest_path for mount in mounts]
     if len(set(guest_paths)) != len(guest_paths):
-        raise PolicyError("guest paths must be unique")
+        raise PolicyError("guest paths must be unique", code="guest_path_repeated")
     return MountPolicy(workdir=str(workdir), mounts=mounts)

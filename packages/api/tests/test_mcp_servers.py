@@ -184,7 +184,7 @@ def test_an_unknown_or_disabled_server_never_starts_a_run(
     assert client.post("/api/v1/mcp-servers/alpha/disable").json()["disabled_at"] is not None
     refused = _run(client, spec_body, policy_id)
     assert refused.status_code == 422
-    assert "alpha is disabled" in refused.json()["detail"]
+    assert refused.json()["error"] == "mcp_server_disabled"
     assert client.get("/api/v1/runs").json() == []
 
     assert client.post("/api/v1/mcp-servers/alpha/enable").json()["disabled_at"] is None

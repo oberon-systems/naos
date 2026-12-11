@@ -8,6 +8,7 @@ from naos_api.routes.content import router as content_router
 from naos_api.routes.content import runner_router as runner_content_router
 from naos_api.routes.deps import (
     domain_error_handler,
+    http_error_handler,
     internal_error_handler,
     validation_error_handler,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "console_router",
     "content_router",
     "domain_error_handler",
+    "http_error_handler",
     "internal_error_handler",
     "validation_error_handler",
     "runner_console_router",

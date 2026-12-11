@@ -38,13 +38,14 @@ class ToolList:
 def _asked(session: Session, name: str, now: int) -> tuple[dict[str, Any], str | None, int]:
     server = session.exec(select(McpServer).where(col(McpServer.name) == name)).first()
     if server is None:
-        raise NotFoundError(f"mcp server {name} is not registered")
+        raise NotFoundError(f"mcp server {name} is not registered", code="mcp_server_not_found")
     value = None
     if server.credential:
         issued = issue_credentials(session, [server.credential], now, CREDENTIAL_SECONDS)
         if server.credential not in issued:
             raise ContentUnavailableError(
-                f"the credential {server.credential} of {name} is missing or expired"
+                f"the credential {server.credential} of {name} is missing or expired",
+                code="mcp_credential_missing",
             )
         value = issued[server.credential].value
     doc = {

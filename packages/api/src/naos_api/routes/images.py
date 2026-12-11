@@ -90,7 +90,8 @@ router = APIRouter()
 def register(session: Session, body: ImageCreate, actor: Actor = "operator") -> tuple[Image, bool]:
     if body.manifest is not None and f"sha256:{body.manifest.sha256}" != body.digest:
         raise PolicyError(
-            "the manifest was written for another image: its sha256 is not the digest"
+            "the manifest was written for another image: its sha256 is not the digest",
+            code="manifest_digest_mismatch",
         )
     entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
     agents = body.manifest.sorted_agents() if body.manifest else None

@@ -48,7 +48,7 @@ class MeOut(BaseModel):
 def _keys() -> tuple[dict[str, str], str]:
     settings = get_settings()
     if settings.master_kid is None or settings.master_kid not in settings.master_keys:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "operator credentials are off")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "operator_credentials_off")
     return settings.master_keys, settings.master_kid
 
 
@@ -101,7 +101,7 @@ def credential(
     keys, kid = _keys()
     login_at = credentials.logged_in_at(request.headers.get("x-credential", ""))
     if login_at is None or login_at + credentials.SESSION_SECONDS <= now:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "log in again")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "login_expired")
     issued = credentials.issue(session, keys, kid, principal.user_id, now, login_at)
     audit.record(
         session, "operator_credential_issued", actor="operator", expires_at=issued.expires_at

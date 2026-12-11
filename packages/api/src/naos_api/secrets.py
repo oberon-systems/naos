@@ -140,7 +140,7 @@ def create_secret(
 def get_secret(session: Session, name: str) -> Secret:
     secret = _find(session, name)
     if secret is None:
-        raise NotFoundError(f"secret {name} does not exist")
+        raise NotFoundError(f"secret {name} does not exist", code="secret_not_found")
     return secret
 
 

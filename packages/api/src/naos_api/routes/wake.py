@@ -35,7 +35,7 @@ async def runner_wake(
     try:
         await asyncio.to_thread(partial(_serving, websocket, principal.runner_id))
     except DomainError as err:
-        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION, err.code) from err
     with hub.runner(principal.runner_id) as woken:
         await websocket.accept()
         closed = asyncio.create_task(_until_closed(websocket))

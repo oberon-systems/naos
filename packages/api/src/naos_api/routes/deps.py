@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Annotated
 from uuid import uuid4
 
@@ -6,31 +7,14 @@ from fastapi import Depends, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlmodel import Session
+from starlette.exceptions import HTTPException
 
 from naos_api.db import get_session
-from naos_api.errors import (
-    ConsoleFullError,
-    IdempotencyConflictError,
-    ImageBusyError,
-    ImageConflictError,
-    InvalidTransitionError,
-    LeaseError,
-    MergeError,
-    NotFoundError,
-    PolicyBusyError,
-    PolicyError,
-    PolicyNameError,
-    ProfileBusyError,
-    ProfileConflictError,
-    RefusalError,
-    SecretBusyError,
-    SecretConflictError,
-    SecretKeyError,
-    ServerConflictError,
-)
+from naos_api.errors import DomainError
 from naos_api.settings import get_settings
 
 log = logging.getLogger(__name__)
+CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
 def _lease_ttl() -> int:
@@ -61,33 +45,28 @@ ConsoleLimitDep = Annotated[int, Depends(_console_limit)]
 MountRootsDep = Annotated[list[str], Depends(_mount_roots)]
 IdempotencyKey = Annotated[str, Header(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
 
-_ERROR_STATUS: dict[type[Exception], int] = {
-    NotFoundError: 404,
-    InvalidTransitionError: 409,
-    IdempotencyConflictError: 409,
-    LeaseError: 409,
-    ImageBusyError: 409,
-    ImageConflictError: 409,
-    SecretConflictError: 409,
-    SecretKeyError: 503,
-    SecretBusyError: 409,
-    ServerConflictError: 409,
-    ProfileConflictError: 409,
-    ProfileBusyError: 409,
-    PolicyNameError: 409,
-    PolicyBusyError: 409,
-    PolicyError: 422,
-    MergeError: 422,
-    ConsoleFullError: 413,
-}
 
-
+# The answer names a code the clients word themselves and an id the log holds with the text.
 def domain_error_handler(_: Request, exc: Exception) -> JSONResponse:
-    if isinstance(exc, RefusalError):
-        error_id = uuid4().hex
-        log.info("refused %s %s: %s", error_id, exc.code, exc)
-        return JSONResponse({"error": exc.code, "error_id": error_id}, status_code=exc.status)
-    return JSONResponse({"detail": str(exc)}, status_code=_ERROR_STATUS.get(type(exc), 400))
+    code, status = (exc.code, exc.status) if isinstance(exc, DomainError) else ("refused", 400)
+    return refused(code, status, str(exc))
+
+
+def refused(
+    code: str, status: int, text: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    error_id = uuid4().hex
+    log.info("refused %s %s: %s", error_id, code, text)
+    return JSONResponse({"error": code, "error_id": error_id}, status_code=status, headers=headers)
+
+
+# naos raises these with a code for detail; the framework's own, such as an unknown path, get one.
+def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    status = exc.status_code if isinstance(exc, HTTPException) else 400
+    detail = str(getattr(exc, "detail", ""))
+    code = detail if CODE.fullmatch(detail) else f"http_{status}"
+    headers = getattr(exc, "headers", None)
+    return refused(code, status, detail, dict(headers) if headers else None)
 
 
 # The answer names an id the log holds with the real error, never the error's own text.

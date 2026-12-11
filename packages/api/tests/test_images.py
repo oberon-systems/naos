@@ -167,12 +167,12 @@ def test_run_needs_a_registered_image(
 def test_a_delete_is_refused_while_a_run_has_not_ended(
     client: TestClient, create_run: Callable[[str], str]
 ) -> None:
-    run = client.get(f"/api/v1/runs/{create_run('key-1')}").json()
+    create_run("key-1")
 
     refused = client.delete("/api/v1/images/image_alpha")
 
     assert refused.status_code == 409
-    assert f"#{run['seq']} PENDING" in refused.json()["detail"]
+    assert refused.json()["error"] == "image_busy"
     assert client.get("/api/v1/images/image_alpha").status_code == 200
     events = client.get("/api/v1/audit", params={"event": "image_deleted"}).json()
     assert events == []

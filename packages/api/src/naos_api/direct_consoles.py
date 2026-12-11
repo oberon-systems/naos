@@ -43,7 +43,7 @@ def configure(
     session: Session, runner_id: str, enabled: bool, address: str, port: int, now: int
 ) -> RunnerDirectConsole:
     if session.get(Runner, runner_id) is None:
-        raise NotFoundError(f"runner {runner_id} does not exist")
+        raise NotFoundError(f"runner {runner_id} does not exist", code="runner_not_found")
     row = setting(session, runner_id) or RunnerDirectConsole(
         runner_id=runner_id, enabled=enabled, address=address, port=port, updated_at=now
     )
@@ -80,7 +80,7 @@ def reported(session: Session, runner_id: str, fingerprint: str, now: int) -> No
 def issue(session: Session, run_id: str, who: Who, credential: str, now: int) -> Issued:
     run = session.get(Run, run_id)
     if run is None:
-        raise NotFoundError(f"run {run_id} does not exist")
+        raise NotFoundError(f"run {run_id} does not exist", code="run_not_found")
     lease = session.get(Lease, run.lease_id) if run.lease_id else None
     if run.status not in RUNNING or lease is None:
         raise DirectConsoleRunError(f"run #{run.seq} is {run.status}: its VM is not running")

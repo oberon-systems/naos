@@ -197,7 +197,7 @@ def test_a_run_of_an_agent_the_image_lacks_is_refused(
     refused = _run(client, spec_body, "kimi", {})
 
     assert refused.status_code == 422
-    assert refused.json()["detail"] == "image image_beta has no agent kimi"
+    assert refused.json()["error"] == "image_agent_missing"
 
 
 def test_an_image_without_stated_agents_takes_any_agent(
@@ -247,11 +247,7 @@ def test_the_start_model_of_the_agent_speaks_one_of_its_apis(
 
     assert answer.status_code == status, answer.text
     if status == 422:
-        assert answer.json()["detail"] == (
-            f"agent {harness} of image image_beta speaks no api of provider beta"
-            if harness == "codex"
-            else f"agent {harness} of image image_beta speaks no api of provider alpha"
-        )
+        assert answer.json()["error"] == "image_agent_api_mismatch"
 
 
 def test_a_started_run_keeps_a_start_model_its_agent_speaks(
@@ -276,4 +272,4 @@ def test_a_started_run_keeps_a_start_model_its_agent_speaks(
     )
 
     assert refused.status_code == 422
-    assert "speaks no api of provider beta" in refused.json()["detail"]
+    assert refused.json()["error"] == "image_agent_api_mismatch"

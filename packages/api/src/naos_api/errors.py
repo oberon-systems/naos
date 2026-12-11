@@ -1,28 +1,37 @@
 class DomainError(Exception):
-    """Base for every error the domain raises instead of an HTTP status."""
+    """A refusal the clients word themselves: the answer carries its code, only the log its text."""
+
+    code = "refused"
+    status = 400
+
+    def __init__(self, message: str = "", *, code: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
 
 
 class NotFoundError(DomainError):
-    """The addressed entity does not exist."""
+    code = "not_found"
+    status = 404
 
 
 class InvalidTransitionError(DomainError):
-    """The requested lifecycle move is not allowed from the current status."""
+    code = "run_state"
+    status = 409
 
 
 class IdempotencyConflictError(DomainError):
-    """The idempotency key was reused with a different request body."""
+    code = "idempotency_key_reused"
+    status = 409
 
 
 class PolicyError(DomainError):
-    """The submitted policy is invalid or does not resolve to a policy."""
+    code = "policy_invalid"
+    status = 422
 
 
 class RefusalError(PolicyError):
-    """A refusal the web words itself: the answer carries its code, only the log its text."""
-
-    code = "refused"
-    status = 422
+    pass
 
 
 class SubscriptionHarnessError(RefusalError):
@@ -135,60 +144,75 @@ class DirectConsoleRunError(RefusalError):
 
 
 class PolicyNameError(DomainError):
-    """The policy name is taken, or the document is already stored under another name."""
+    code = "policy_name_taken"
+    status = 409
 
 
 class LeaseError(DomainError):
-    """The runner lease is missing, expired, or belongs to another runner."""
+    code = "lease_lost"
+    status = 409
 
 
 class ImageConflictError(DomainError):
-    """The image id or digest is already registered with other values."""
+    code = "image_conflict"
+    status = 409
 
 
 class ImageBusyError(DomainError):
-    """The image cannot be deleted while a Run that has not ended boots it."""
+    code = "image_busy"
+    status = 409
 
 
 class SecretConflictError(DomainError):
-    """A secret with this name already exists."""
+    code = "secret_name_taken"
+    status = 409
 
 
 class SecretKeyError(DomainError):
-    """No key is configured to encrypt a secret with."""
+    code = "secret_key_missing"
+    status = 503
 
 
 class SecretBusyError(DomainError):
-    """The secret cannot be deleted while something names or holds it."""
+    code = "secret_busy"
+    status = 409
 
 
 class ServerConflictError(DomainError):
-    """The MCP server name is taken, or the server is built-in and cannot change."""
+    code = "mcp_server_conflict"
+    status = 409
 
 
 class MergeError(DomainError):
-    """The merge selection does not fit the collected diff."""
+    code = "merge_selection_invalid"
+    status = 422
 
 
 class ProfileConflictError(DomainError):
-    """A profile with this name already exists with another spec."""
+    code = "profile_name_taken"
+    status = 409
 
 
 class ProfileBusyError(DomainError):
-    """The profile cannot change while a Run copied from it is active."""
+    code = "profile_busy"
+    status = 409
 
 
 class PolicyBusyError(DomainError):
-    """The policy cannot be deleted while a profile or the record of a Run names it."""
+    code = "policy_busy"
+    status = 409
 
 
 class ConsoleFullError(DomainError):
-    """The run's console log reached its size limit."""
+    code = "console_full"
+    status = 413
 
 
 class ContentUnavailableError(DomainError):
-    """The runner holding a Run's changes is not connected, or did not answer in time."""
+    code = "content_unavailable"
+    status = 503
 
 
 class SizeError(DomainError):
-    """A console size outside what a terminal can be."""
+    code = "console_size_invalid"
+    status = 422

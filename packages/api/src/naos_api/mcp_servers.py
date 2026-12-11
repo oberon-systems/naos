@@ -90,10 +90,12 @@ def _find(session: Session, name: str) -> McpServer | None:
 
 def _external(session: Session, name: str) -> McpServer:
     if name in BUILT_IN:
-        raise ServerConflictError(f"mcp server {name} is built-in and cannot change")
+        raise ServerConflictError(
+            f"mcp server {name} is built-in and cannot change", code="mcp_server_builtin"
+        )
     server = _find(session, name)
     if server is None:
-        raise NotFoundError(f"mcp server {name} does not exist")
+        raise NotFoundError(f"mcp server {name} does not exist", code="mcp_server_not_found")
     return server
 
 
@@ -202,13 +204,15 @@ def get_server(session: Session, name: str, now: int) -> ServerView:
     else:
         server = _find(session, name)
         if server is None:
-            raise NotFoundError(f"mcp server {name} does not exist")
+            raise NotFoundError(f"mcp server {name} does not exist", code="mcp_server_not_found")
         view = view_servers(session, [server])[0]
     return view.model_copy(update={"calls": _calls(session, name, now)})
 
 
 def register_server(session: Session, body: ServerCreate) -> McpServer:
-    taken = ServerConflictError(f"mcp server {body.name} already exists")
+    taken = ServerConflictError(
+        f"mcp server {body.name} already exists", code="mcp_server_name_taken"
+    )
     if body.name in BUILT_IN or _find(session, body.name) is not None:
         raise taken
     server = McpServer(
@@ -235,11 +239,13 @@ def patch_server(session: Session, name: str, body: ServerPatch, now: int) -> Mc
     server = _external(session, name)
     fields = sorted(body.model_fields_set)
     if not fields:
-        raise PolicyError("a server change must name url, credential or a limit")
+        raise PolicyError(
+            "a server change must name url, credential or a limit", code="mcp_server_change_empty"
+        )
     for field in fields:
         value = getattr(body, field)
         if value is None and field != "credential":
-            raise PolicyError(f"{field} cannot be null")
+            raise PolicyError(f"{field} cannot be null", code="mcp_server_field_null")
         setattr(server, field, server_url(value) if field == "url" else value)
     server.updated_at = now
     session.add(server)
@@ -301,7 +307,7 @@ def check_names(session: Session, names: Collection[str]) -> None:
     known = set(session.exec(select(McpServer.name).where(col(McpServer.name).in_(names))).all())
     unknown = sorted(set(names) - known)
     if unknown:
-        raise PolicyError(f"mcp server {unknown[0]} is not registered")
+        raise PolicyError(f"mcp server {unknown[0]} is not registered", code="mcp_server_unknown")
 
 
 def snapshot(session: Session, document: dict[str, Any]) -> dict[str, Any]:
@@ -311,7 +317,7 @@ def snapshot(session: Session, document: dict[str, Any]) -> dict[str, Any]:
     servers = []
     for server in sorted(found, key=lambda server: server.name):
         if server.disabled_at is not None:
-            raise PolicyError(f"mcp server {server.name} is disabled")
+            raise PolicyError(f"mcp server {server.name} is disabled", code="mcp_server_disabled")
         servers.append(
             {
                 "name": server.name,
