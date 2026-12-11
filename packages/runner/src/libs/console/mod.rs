@@ -1,4 +1,5 @@
 pub mod control;
+pub mod direct;
 pub mod live;
 pub mod ship;
 

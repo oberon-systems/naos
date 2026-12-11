@@ -84,7 +84,12 @@ async fn serve(config: Config) -> Result<(), AgentError> {
         config.api_url.clone(),
         CredentialStore::new(&config.state_dir),
         config.runtime.vm_dir.clone(),
-    );
+    )
+    .with_direct(agent.direct());
+    tokio::spawn(console::direct::serve(
+        agent.direct(),
+        config.state_dir.join(console::direct::DIR),
+    ));
     tokio::spawn(async move {
         loop {
             if let Err(err) = shipper.tick().await {

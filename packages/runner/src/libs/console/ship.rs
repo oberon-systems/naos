@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use url::Url;
@@ -9,6 +10,7 @@ use url::Url;
 use crate::libs::api::Api;
 use crate::libs::audit;
 use crate::libs::console::control;
+use crate::libs::console::direct::Shared;
 use crate::libs::console::live::Sessions;
 use crate::libs::credentials::{CredentialStore, Credentials};
 use crate::libs::error::AgentError;
@@ -55,6 +57,13 @@ impl<A: Api> Shipper<A> {
             sized: HashMap::new(),
             sessions: Sessions::default(),
         }
+    }
+
+    /// Lets the live console sessions serve naos-cli's direct attach.
+    #[must_use]
+    pub fn with_direct(mut self, direct: Arc<Shared>) -> Self {
+        self.sessions = Sessions::with_direct(direct);
+        self
     }
 
     pub async fn tick(&mut self) -> Result<(), AgentError> {

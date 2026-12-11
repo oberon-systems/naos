@@ -1,16 +1,20 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::UnixStream;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
-use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 
 // The API sends keys, sizes and range asks, none near this; tungstenite would take 64 MiB.
@@ -23,6 +27,7 @@ use url::Url;
 
 use crate::libs::api::safe_segment;
 use crate::libs::console::control;
+use crate::libs::console::direct::{self, Event, Handle, Shared};
 use crate::libs::console::ship::read_at;
 use crate::libs::credentials::Credentials;
 use crate::libs::error::AgentError;
@@ -53,7 +58,43 @@ struct Reply {
     /// A viewer took the console and wants the screen painted again, whatever its size.
     #[serde(default)]
     redraw: bool,
+    /// Who holds the claim on the guest's size and keyboard; a direct attach types only then.
+    owner: Option<String>,
 }
+
+/// The API's answer about one direct attach.
+#[derive(Debug, Deserialize)]
+struct DirectReply {
+    direct: String,
+    #[serde(default)]
+    attached: bool,
+    user: Option<String>,
+    refused: Option<String>,
+    driving: Option<bool>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+    #[serde(default)]
+    typing: bool,
+    end: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typing {
+    No,
+    Asked,
+    Recorded,
+}
+
+/// A direct attach as its run's session sees it. The first keys wait until the API
+/// has recorded that the keyboard was taken.
+struct Direct {
+    client: mpsc::Sender<Message>,
+    pending: Option<oneshot::Sender<Result<String, String>>>,
+    typing: Typing,
+    held: Vec<u8>,
+}
+
+const MAX_HELD: usize = 64 * 1024;
 
 /// One socket per running VM, kept while the VM runs. The console report in
 /// `ship.rs` is the fallback and stands down for a VM this holds.
@@ -61,9 +102,17 @@ struct Reply {
 pub struct Sessions {
     live: HashMap<String, JoinHandle<()>>,
     failed: HashMap<String, Instant>,
+    direct: Arc<Shared>,
 }
 
 impl Sessions {
+    pub fn with_direct(direct: Arc<Shared>) -> Self {
+        Self {
+            direct,
+            ..Self::default()
+        }
+    }
+
     pub fn holds(&self, vm_id: &str) -> bool {
         self.live.get(vm_id).is_some_and(|task| !task.is_finished())
     }
@@ -108,11 +157,12 @@ impl Sessions {
             let credentials = credentials.clone();
             let run_id = vm.run_id.clone();
             let vm_id = vm.vm_id.clone();
+            let shared = Arc::clone(&self.direct);
             self.failed.insert(vm_id.clone(), Instant::now());
             self.live.insert(
                 vm_id,
                 tokio::spawn(async move {
-                    match session(&url, credentials, &run_id, paths, POLL).await {
+                    match session(&url, credentials, &run_id, paths, POLL, shared).await {
                         Ok(()) => tracing::info!(run_id, "console socket closed"),
                         Err(err) => tracing::warn!(error = %err, run_id, "console socket failed"),
                     }
@@ -150,6 +200,7 @@ async fn session(
     run_id: &str,
     paths: VmPaths,
     poll: Duration,
+    shared: Arc<Shared>,
 ) -> Result<(), AgentError> {
     let mut request = url.into_client_request().map_err(runtime)?;
     request.headers_mut().insert(
@@ -173,13 +224,32 @@ async fn session(
     let mut size: Option<(u16, u16)> = None;
     let mut buffer = vec![0u8; CHUNK];
     let mut ticker = tokio::time::interval(poll);
+    let (events_sender, mut events) = mpsc::channel(64);
+    let _registered = shared.register(
+        run_id,
+        Handle {
+            events: events_sender,
+            log: paths.console_log(),
+        },
+    );
+    let mut directs: HashMap<String, Direct> = HashMap::new();
+    let mut owner: Option<String> = None;
     loop {
         tokio::select! {
             message = socket.next() => {
                 let Some(message) = message else { return Ok(()) };
                 match message.map_err(runtime)? {
                     Message::Text(text) => {
-                        let reply: Reply = serde_json::from_str(text.as_str()).map_err(runtime)?;
+                        let value: Value = serde_json::from_str(text.as_str()).map_err(runtime)?;
+                        if value.get("direct").is_some() {
+                            let answer: DirectReply = serde_json::from_value(value).map_err(runtime)?;
+                            answered(answer, &mut directs, owner.as_deref(), &mut to_vm, &paths, run_id).await;
+                            continue;
+                        }
+                        let reply: Reply = serde_json::from_value(value).map_err(runtime)?;
+                        if let Some(held) = reply.owner {
+                            owner = (!held.is_empty()).then_some(held);
+                        }
                         if let Some(held) = reply.offset {
                             offset = held;
                             sent = false;
@@ -214,6 +284,18 @@ async fn session(
                     _ => {}
                 }
             }
+            Some(event) = events.recv() => {
+                if let Some(frame) = asked(event, &mut directs, owner.as_deref()) {
+                    socket.send(Message::text(frame.to_string())).await.map_err(runtime)?;
+                }
+                for (sid, keys) in typed(&mut directs, owner.as_deref()) {
+                    typed_at = Instant::now();
+                    if let Err(err) = type_in(&mut to_vm, &paths, &keys).await {
+                        tracing::warn!(error = %err, run_id, sid, "the keys did not reach the guest");
+                        to_vm = None;
+                    }
+                }
+            }
             _ = ticker.tick(), if !sent => {
                 if to_vm.is_some() && typed_at.elapsed() > IDLE {
                     to_vm = None;
@@ -225,6 +307,122 @@ async fn session(
                     socket.send(Message::Binary(frame.into())).await.map_err(runtime)?;
                     sent = true;
                 }
+            }
+        }
+    }
+}
+
+/// What a direct attach asks, turned into the frame the API is sent, if any.
+fn asked(
+    event: Event,
+    directs: &mut HashMap<String, Direct>,
+    owner: Option<&str>,
+) -> Option<Value> {
+    match event {
+        Event::Attach {
+            sid,
+            ticket,
+            client,
+            reply,
+        } => {
+            if directs.len() >= direct::MAX_DIRECT {
+                let _ = reply.send(Err("too many direct attaches on this run".into()));
+                return None;
+            }
+            directs.insert(
+                sid.clone(),
+                Direct {
+                    client,
+                    pending: Some(reply),
+                    typing: Typing::No,
+                    held: Vec::new(),
+                },
+            );
+            Some(json!({"direct": sid, "ticket": ticket}))
+        }
+        Event::Size {
+            sid,
+            cols,
+            rows,
+            take,
+        } => directs
+            .contains_key(&sid)
+            .then(|| json!({"direct": sid, "cols": cols, "rows": rows, "take": take})),
+        Event::Keys { sid, keys } => {
+            let held = directs.get_mut(&sid)?;
+            // keys typed while another viewer drives go nowhere, as they would through the API
+            if owner != Some(sid.as_str()) || held.pending.is_some() {
+                return None;
+            }
+            if held.held.len() + keys.len() <= MAX_HELD {
+                held.held.extend_from_slice(&keys);
+            }
+            (held.typing == Typing::No).then(|| {
+                held.typing = Typing::Asked;
+                json!({"direct": sid, "typing": true})
+            })
+        }
+        Event::End { sid } => directs
+            .remove(&sid)
+            .map(|_| json!({"direct": sid, "end": true})),
+    }
+}
+
+/// The keys of every direct attach that drives and whose taking the API has recorded.
+fn typed(directs: &mut HashMap<String, Direct>, owner: Option<&str>) -> Vec<(String, Vec<u8>)> {
+    directs
+        .iter_mut()
+        .filter(|(sid, held)| {
+            held.typing == Typing::Recorded && !held.held.is_empty() && owner == Some(sid.as_str())
+        })
+        .map(|(sid, held)| (sid.clone(), std::mem::take(&mut held.held)))
+        .collect()
+}
+
+async fn answered(
+    answer: DirectReply,
+    directs: &mut HashMap<String, Direct>,
+    owner: Option<&str>,
+    to_vm: &mut Option<Keyboard>,
+    paths: &VmPaths,
+    run_id: &str,
+) {
+    let sid = answer.direct;
+    let Some(held) = directs.get_mut(&sid) else {
+        return;
+    };
+    if let Some(reason) = answer.refused {
+        if let Some(reply) = held.pending.take() {
+            let _ = reply.send(Err(reason));
+        }
+        directs.remove(&sid);
+        return;
+    }
+    if let Some(reason) = answer.end {
+        let frame = CloseFrame {
+            code: CloseCode::Policy,
+            reason: reason.into(),
+        };
+        let _ = held.client.try_send(Message::Close(Some(frame)));
+        directs.remove(&sid);
+        return;
+    }
+    if answer.attached {
+        if let Some(reply) = held.pending.take() {
+            let _ = reply.send(Ok(answer.user.unwrap_or_default()));
+        }
+    }
+    if let (Some(driving), Some(cols), Some(rows)) = (answer.driving, answer.cols, answer.rows) {
+        let frame = json!({"driving": driving, "cols": cols, "rows": rows});
+        let _ = held.client.try_send(Message::text(frame.to_string()));
+    }
+    if answer.typing {
+        held.typing = Typing::Recorded;
+        if owner == Some(sid.as_str()) && !held.held.is_empty() {
+            let keys = std::mem::take(&mut held.held);
+            if let Err(err) = type_in(to_vm, paths, &keys).await {
+                tracing::warn!(error = %err, run_id, sid, "the keys did not reach the guest");
+                *to_vm = None;
             }
         }
     }
@@ -287,8 +485,9 @@ mod tests {
             token: "alpha-token".into(),
         };
         let hour = Duration::from_secs(3600);
-        let shipping =
-            tokio::spawn(async move { session(&url, credentials, "run_alpha", paths, hour).await });
+        let shipping = tokio::spawn(async move {
+            session(&url, credentials, "run_alpha", paths, hour, Arc::default()).await
+        });
         let (stream, _) = listener.accept().await.expect("accept");
         let mut api = tokio_tungstenite::accept_async(stream)
             .await
@@ -327,8 +526,9 @@ mod tests {
             token: "alpha-token".into(),
         };
         let hour = Duration::from_secs(3600);
-        let shipping =
-            tokio::spawn(async move { session(&url, credentials, "run_alpha", paths, hour).await });
+        let shipping = tokio::spawn(async move {
+            session(&url, credentials, "run_alpha", paths, hour, Arc::default()).await
+        });
         let (stream, _) = listener.accept().await.expect("accept");
         let mut api = tokio_tungstenite::accept_async(stream)
             .await

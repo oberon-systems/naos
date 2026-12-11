@@ -1,9 +1,11 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::libs::api::{Api, Beat};
+use crate::libs::api::{Api, Beat, DirectBeat};
 use crate::libs::audit::{self, Spool};
 use crate::libs::config::Config;
+use crate::libs::console::direct::Shared;
 use crate::libs::credentials::{read_secret_file, CredentialStore, Credentials};
 use crate::libs::error::AgentError;
 use crate::libs::image::ImageSource;
@@ -30,6 +32,7 @@ pub struct Agent<A, R> {
     enrollment_token_file: PathBuf,
     credentials: Option<Credentials>,
     lease: LeaseClock,
+    direct: Arc<Shared>,
 }
 
 impl<A: Api + Sync, R: Runtime> Agent<A, R> {
@@ -46,7 +49,13 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             enrollment_token_file: config.enrollment_token_file.clone(),
             credentials: None,
             lease: LeaseClock::starting(Instant::now(), STARTUP_GRACE),
+            direct: Arc::default(),
         }
+    }
+
+    /// What the heartbeat shares with the console sessions and the direct listener.
+    pub fn direct(&self) -> Arc<Shared> {
+        Arc::clone(&self.direct)
     }
 
     pub fn interval(&self) -> Duration {
@@ -80,6 +89,10 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             capacity,
             interval_seconds: self.interval().as_secs(),
             placement: &self.placement,
+            direct_console: self
+                .direct
+                .fingerprint()
+                .map(|fingerprint| DirectBeat { fingerprint }),
         };
         let beat = heartbeat(
             &self.api,
@@ -88,6 +101,7 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             &mut self.credentials,
             &credentials,
             &beat,
+            &self.direct,
         )
         .await;
         let credentials = match beat {
@@ -139,6 +153,7 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
                             capacity: self.capacity,
                             interval_seconds: interval.as_secs(),
                             placement: &self.placement,
+                            direct_console: self.direct.fingerprint().map(|fingerprint| DirectBeat { fingerprint }),
                         };
                         let beat = heartbeat(
                             &self.api,
@@ -147,6 +162,7 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
                             &mut self.credentials,
                             &current,
                             &beat,
+                            &self.direct,
                         )
                         .await;
                         match beat {
@@ -282,10 +298,20 @@ async fn heartbeat<A: Api>(
     cached: &mut Option<Credentials>,
     credentials: &Credentials,
     beat: &Beat<'_>,
+    direct: &Shared,
 ) -> Result<Credentials, AgentError> {
     let sent_at = Instant::now();
-    let reply = api.heartbeat(credentials, beat).await?;
+    let reply = match api.heartbeat(credentials, beat).await {
+        Ok(reply) => reply,
+        Err(err) => {
+            if matches!(err, AgentError::Unauthorized) {
+                direct.set_port(None);
+            }
+            return Err(err);
+        }
+    };
     lease.renewed(sent_at, Duration::from_secs(reply.lease.ttl_seconds));
+    direct.set_port(reply.direct_console.map(|setting| setting.port));
     match reply.token {
         Some(token) => remember(
             store,

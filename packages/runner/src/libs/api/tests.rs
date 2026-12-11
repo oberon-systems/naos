@@ -106,6 +106,7 @@ async fn heartbeat_and_transition_use_the_runner_token() {
         capacity: 2,
         interval_seconds: 20,
         placement: &placement,
+        direct_console: None,
     };
     let reply = api
         .heartbeat(&credentials(), &beat)
@@ -307,6 +308,7 @@ async fn unsafe_path_segments_never_reach_the_network() {
         capacity: 1,
         interval_seconds: 20,
         placement: &placement,
+        direct_console: None,
     };
     let outcome = api(&server).heartbeat(&forged, &beat).await;
 

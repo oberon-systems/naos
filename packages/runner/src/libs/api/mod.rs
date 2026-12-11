@@ -65,6 +65,19 @@ pub struct Registration {
 pub struct HeartbeatReply {
     pub lease: LeaseGrant,
     pub token: Option<IssuedToken>,
+    /// Present while the API wants naos-cli's direct attach served on this port.
+    #[serde(default)]
+    pub direct_console: Option<DirectConsole>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct DirectConsole {
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DirectBeat {
+    pub fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -232,6 +245,9 @@ pub struct Beat<'a> {
     pub capacity: u32,
     pub interval_seconds: u64,
     pub placement: &'a Placement,
+    /// Only once the runner has a certificate, so an API without direct attach sees no new field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_console: Option<DirectBeat>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

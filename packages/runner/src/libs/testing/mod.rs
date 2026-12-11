@@ -302,6 +302,7 @@ impl Api for FakeApi {
             token: lock(&self.rotated_token)
                 .take()
                 .map(|value| IssuedToken { value }),
+            direct_console: None,
         })
     }
 
