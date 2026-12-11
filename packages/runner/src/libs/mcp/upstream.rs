@@ -149,6 +149,7 @@ impl Upstream {
             url: self.url.clone(),
             headers,
             body: None,
+            grant: None,
         };
         let _ = tokio::time::timeout(self.timeout, self.network.send(request)).await;
     }
@@ -253,6 +254,7 @@ pub struct McpGate {
     changes: watch::Sender<()>,
     credentials: Mutex<BTreeMap<String, RunCredential>>,
     secrets: Mutex<BTreeMap<String, RunCredential>>,
+    grants: Mutex<Vec<Value>>,
 }
 
 impl fmt::Debug for McpGate {
@@ -301,7 +303,17 @@ impl McpGate {
             changes: watch::channel(()).0,
             credentials: Mutex::new(BTreeMap::new()),
             secrets: Mutex::new(BTreeMap::new()),
+            grants: Mutex::new(Vec::new()),
         })
+    }
+
+    /// The Run's requests as the API last answered them, for the agent's grants__list.
+    pub fn grants(&self) -> Value {
+        Value::Array(self.grants.lock().expect("grants").clone())
+    }
+
+    pub fn answered(&self, grants: &[Value]) {
+        grants.clone_into(&mut self.grants.lock().expect("grants"));
     }
 
     pub fn policy(&self) -> Arc<Policy> {
@@ -685,6 +697,7 @@ impl McpGate {
                 url: upstream.url.clone(),
                 headers,
                 body: Some(message.to_string().into_bytes()),
+                grant: None,
             })
             .await
             .map_err(|err| Refusal::Failed(Failure::provider(gate_reason(err))))?;

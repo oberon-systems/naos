@@ -7,6 +7,7 @@ pub mod console;
 pub mod content;
 pub mod credentials;
 pub mod error;
+pub mod grant;
 pub mod ids;
 pub mod image;
 pub mod lease;

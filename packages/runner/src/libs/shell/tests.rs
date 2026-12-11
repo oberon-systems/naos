@@ -870,3 +870,24 @@ fn a_search_whose_call_ended_stops() {
     assert_eq!(stopped.err(), Some("the search was cancelled"));
     assert!(matches!(running, Ok(ShellResponse::Matches(found)) if found.len() == 1));
 }
+
+#[tokio::test]
+async fn a_capability_granted_once_serves_only_the_call_charged_to_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("notes.txt"), "alpha\n").expect("write");
+    let gate = gate(&dir, &[]);
+    gate.replace(Some(&json!({"allow": [], "grants": [
+        {"capability": "read_file", "grant": "grant_a", "once": true},
+        {"capability": "list_dir", "grant": "grant_b", "until": 1}
+    ]})));
+
+    assert_eq!(gate.granted(), ["read_file"]);
+    gate.call(read("notes.txt")).await.expect_err("not charged");
+    gate.call_charged(read("notes.txt"), Some("grant_a"))
+        .await
+        .expect("charged");
+    let lapsed = ShellRequest::ListDir {
+        path: GUEST.to_owned(),
+    };
+    gate.call(lapsed).await.expect_err("lapsed");
+}

@@ -1,6 +1,7 @@
 //! Host-side HTTP(S) capability. Only the MCP broker calls it.
 use crate::libs::audit;
 use crate::libs::error::{unparsed, AgentError};
+use crate::libs::grant::Held;
 use crate::libs::ids::random_hex;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::HeaderMap;
@@ -34,6 +35,9 @@ struct RuleDoc {
     protocol: Option<String>,
     host: Option<String>,
     ip: Option<IpAddr>,
+    grant: Option<String>,
+    once: Option<bool>,
+    until: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -41,6 +45,7 @@ struct Rule {
     protocol: Option<String>,
     host: Option<String>,
     ip: Option<IpAddr>,
+    held: Option<Held>,
 }
 
 impl Rule {
@@ -69,6 +74,7 @@ impl Rule {
             protocol,
             host,
             ip: doc.ip,
+            held: Held::of(doc.grant, doc.once, doc.until),
         })
     }
 
@@ -87,6 +93,8 @@ pub struct GateRequest {
     pub url: String,
     pub headers: HeaderMap,
     pub body: Option<Vec<u8>>,
+    /// The grant allowed once that the broker charged this call to, if any.
+    pub grant: Option<String>,
 }
 
 #[derive(Debug)]
@@ -118,10 +126,14 @@ impl Rules {
         let rules = |docs: Vec<RuleDoc>| -> Result<Vec<Rule>, AgentError> {
             docs.into_iter().map(Rule::parse).collect()
         };
+        let deny = rules(doc.deny)?;
+        if deny.iter().any(|rule| rule.held.is_some()) {
+            return Err(invalid("a deny rule carries no grant"));
+        }
         Ok(Self {
             document: document.cloned(),
             allow: rules(doc.allow)?,
-            deny: rules(doc.deny)?,
+            deny,
         })
     }
 }
@@ -235,7 +247,9 @@ impl NetworkGate {
         let (protocol, host) = destination(url.as_str())?;
         self.spend(&protocol, &host)?;
 
-        let client = self.client_for(&url, timeout).await?;
+        let client = self
+            .client_for(&url, timeout, request.grant.as_deref())
+            .await?;
         let mut builder = client.request(request.method, url).headers(request.headers);
         if let Some(body) = request.body {
             builder = builder.body(body);
@@ -289,13 +303,24 @@ impl NetworkGate {
 
     /// The addresses the request may connect to: an allow rule naming an address narrows the
     /// resolution to that one address.
+    #[cfg(test)]
     fn authorize(
         &self,
         protocol: &str,
         host: &str,
         ips: &[IpAddr],
     ) -> Result<Vec<IpAddr>, AgentError> {
-        match self.decide(protocol, host, ips) {
+        self.authorize_for(protocol, host, ips, None)
+    }
+
+    fn authorize_for(
+        &self,
+        protocol: &str,
+        host: &str,
+        ips: &[IpAddr],
+        charged: Option<&str>,
+    ) -> Result<Vec<IpAddr>, AgentError> {
+        match self.decide(protocol, host, ips, charged) {
             Ok((rule, reachable)) => {
                 audit::network_allowed(&self.run_id, protocol, host, &rule);
                 Ok(reachable)
@@ -312,6 +337,7 @@ impl NetworkGate {
         protocol: &str,
         host: &str,
         ips: &[IpAddr],
+        charged: Option<&str>,
     ) -> Result<(String, Vec<IpAddr>), (String, &'static str)> {
         let Some(host) = normalize_host(host) else {
             return Err((NO_RULE.to_owned(), "invalid hostname"));
@@ -343,7 +369,10 @@ impl NetworkGate {
         rules
             .allow
             .iter()
-            .position(|rule| rule.matches(protocol, &host, ips))
+            .position(|rule| {
+                rule.matches(protocol, &host, ips)
+                    && rule.held.as_ref().is_none_or(|held| held.admits(charged))
+            })
             .map(|at| {
                 let reachable = rules.allow[at]
                     .ip
@@ -355,7 +384,12 @@ impl NetworkGate {
 
     /// Resolution is pinned, redirects are disabled so each Location is re-authorized, and the
     /// environment's proxy settings are ignored so neither can be routed around.
-    async fn client_for(&self, url: &Url, timeout: Duration) -> Result<Client, AgentError> {
+    async fn client_for(
+        &self,
+        url: &Url,
+        timeout: Duration,
+        charged: Option<&str>,
+    ) -> Result<Client, AgentError> {
         if let Some((address, reach)) = &self.plain {
             return self.plain_client(url, *address, reach, timeout).await;
         }
@@ -366,7 +400,7 @@ impl NetworkGate {
             .port_or_known_default()
             .ok_or_else(|| AgentError::Runtime("network deny: unsupported port".into()))?;
         let ips = self.lookup(host, port).await?;
-        let ips = self.authorize(url.scheme(), host, &ips)?;
+        let ips = self.authorize_for(url.scheme(), host, &ips, charged)?;
 
         let host = normalize_host(host).expect("authorized hostname");
         let pinned: Vec<SocketAddr> = ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect();

@@ -1,7 +1,7 @@
 //! The rules of a Run's mcp policy: what a call must match before it reaches a gate or a server.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde::Deserialize;
@@ -36,6 +36,11 @@ struct RuleDoc {
     max_calls_per_minute: Option<u32>,
     #[serde(default)]
     max_calls: Option<u64>,
+    /// Set by the API on a rule it adds for an operator's grant, never in a stored policy.
+    #[serde(default)]
+    grant: Option<String>,
+    #[serde(default)]
+    until: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -254,6 +259,8 @@ struct Rule {
     arguments: Vec<(String, Constraint)>,
     per_minute: Option<u32>,
     per_run: Option<u64>,
+    grant: Option<String>,
+    until: Option<u64>,
     spent: Arc<Mutex<Spent>>,
 }
 
@@ -281,6 +288,8 @@ impl Rule {
             arguments,
             per_minute: doc.max_calls_per_minute,
             per_run: doc.max_calls,
+            grant: doc.grant,
+            until: doc.until,
             spent: Arc::new(Mutex::new(Spent {
                 window: Instant::now(),
                 in_window: 0,
@@ -292,6 +301,16 @@ impl Rule {
     fn names(&self, server: &str, tool: &str) -> bool {
         matches!(&self.target, Target::Tool(named) if names_tool(named, tool))
             && self.server == server
+            && self.current()
+    }
+
+    /// A timed grant's rule matches nothing once its window closed, whatever the API sent since.
+    fn current(&self) -> bool {
+        self.until.is_none_or(|until| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .is_ok_and(|now| now.as_secs() < until)
+        })
     }
 
     fn matches(&self, server: &str, tool: &str, arguments: &Value) -> bool {
@@ -377,8 +396,13 @@ impl Rules {
                 reason: format!("denied by rule {index}"),
             };
         }
+        let once = |rule: &Rule| rule.grant.is_some() && rule.per_run == Some(1);
+        // A grant allowed once is charged before the policy's own rules, so its gate knows the call.
+        let ordered = matching()
+            .filter(|(_, rule)| once(rule))
+            .chain(matching().filter(|(_, rule)| !once(rule)));
         let mut spent = None;
-        for (index, rule) in matching() {
+        for (index, rule) in ordered {
             if rule.spend() {
                 return Verdict::Allow(index);
             }
@@ -391,6 +415,12 @@ impl Rules {
                 |index| format!("budget of rule {index} is spent"),
             ),
         }
+    }
+
+    /// The grant a single-use rule carries, once a call was charged to it.
+    pub fn used_grant(&self, index: usize) -> Option<&str> {
+        let rule = self.rules.get(index)?;
+        rule.grant.as_deref().filter(|_| rule.per_run == Some(1))
     }
 
     /// Whether this call passes however often it is made. It charges no budget, and a rule with
@@ -421,9 +451,12 @@ impl Rules {
     }
 
     fn allows(&self, server: &str, kind: impl Fn(&Target) -> bool) -> bool {
-        self.rules
-            .iter()
-            .any(|rule| rule.server == server && rule.effect == Effect::Allow && kind(&rule.target))
+        self.rules.iter().any(|rule| {
+            rule.server == server
+                && rule.effect == Effect::Allow
+                && kind(&rule.target)
+                && rule.current()
+        })
     }
 
     /// The allow prefix a URI matches on this server and its rule, unless a deny prefix matches too.

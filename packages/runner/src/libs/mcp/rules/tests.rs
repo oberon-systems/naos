@@ -349,3 +349,54 @@ fn a_tool_ending_in_a_star_names_every_tool_it_starts() {
         Verdict::Allow(_)
     ));
 }
+
+#[test]
+fn a_rule_allowed_once_names_its_grant_and_a_lapsed_one_matches_nothing() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let rules = Rules::parse(&[
+        json!({"server": "shell", "tool": "grep", "effect": "allow", "max_calls": 1, "grant": "grant_a"}),
+        json!({"server": "shell", "tool": "read_file", "effect": "allow", "grant": "grant_b", "until": now + 600}),
+        json!({"server": "shell", "tool": "list_dir", "effect": "allow", "grant": "grant_c", "until": now - 1}),
+    ])
+    .expect("rules");
+
+    assert_eq!(rules.check("shell", "grep", &json!({})), Verdict::Allow(0));
+    assert_eq!(rules.used_grant(0), Some("grant_a"));
+    assert!(matches!(
+        rules.check("shell", "grep", &json!({})),
+        Verdict::Deny { .. }
+    ));
+    assert_eq!(
+        rules.check("shell", "read_file", &json!({})),
+        Verdict::Allow(1)
+    );
+    assert_eq!(rules.used_grant(1), None);
+    assert!(!rules.could_allow("shell", "list_dir"));
+    assert!(matches!(
+        rules.check("shell", "list_dir", &json!({})),
+        Verdict::Deny { rule: None, .. }
+    ));
+}
+
+#[test]
+fn a_grant_allowed_once_is_charged_before_the_policys_own_rule() {
+    let rules = Rules::parse(&[
+        json!({"server": "network", "tool": "http_request", "effect": "allow"}),
+        json!({"server": "network", "tool": "http_request", "effect": "allow", "max_calls": 1,
+               "grant": "grant_a", "arguments": {"url": {"prefix": "https://example.com"}}}),
+    ])
+    .expect("rules");
+    let call = json!({"url": "https://example.com/", "method": "GET"});
+
+    assert_eq!(
+        rules.check("network", "http_request", &call),
+        Verdict::Allow(1)
+    );
+    assert_eq!(
+        rules.check("network", "http_request", &call),
+        Verdict::Allow(0)
+    );
+}

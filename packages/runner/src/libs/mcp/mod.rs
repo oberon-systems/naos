@@ -42,6 +42,10 @@ const SERVER: &str = "naos";
 const NO_RESOURCE: &str = "none";
 const UNKNOWN: &str = "unknown";
 const SECRETS: &str = "secrets";
+const GRANTS: &str = "grants";
+const GRANT_KINDS: &[&str] = &["network", "mcp", "shell"];
+const MAX_REASON: usize = 300;
+const MAX_TARGET: usize = 253;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,11 +80,25 @@ struct SecretArgs {
     name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GrantArgs {
+    kind: String,
+    protocol: Option<String>,
+    host: Option<String>,
+    server: Option<String>,
+    tool: Option<String>,
+    capability: Option<String>,
+    reason: String,
+}
+
 enum Call {
     Shell(ShellRequest),
     Http(GateRequest),
     Secrets,
     Secret(String),
+    GrantRequest(GrantArgs),
+    Grants,
 }
 
 /// Serves newline-delimited JSON-RPC until the guest side closes or breaks the framing.
@@ -281,6 +299,7 @@ impl<'a> Session<'a> {
             .unwrap_or_else(|| json!({}));
         let (server, tool) = match name.split_once("__") {
             Some((SECRETS, tool)) if matches!(tool, "list" | "get") => (SECRETS, tool),
+            Some((GRANTS, tool)) if matches!(tool, "request" | "list") => (GRANTS, tool),
             Some((server, tool)) => {
                 return self
                     .call_upstream(policy, server, tool, arguments, started)
@@ -296,8 +315,8 @@ impl<'a> Session<'a> {
                 return Err(reason);
             }
         };
-        let rule = match policy.rules().check(server, tool, &arguments) {
-            Verdict::Allow(rule) => Some(rule),
+        let (rule, charged) = match policy.rules().check(server, tool, &arguments) {
+            Verdict::Allow(rule) => (Some(rule), self.charged(policy, rule)),
             Verdict::Deny { rule, reason } => {
                 self.audit(server, tool, NO_RESOURCE, started, "denied", rule);
                 if let Call::Secret(name) = &call {
@@ -306,7 +325,8 @@ impl<'a> Session<'a> {
                 return Ok(tool_result(reason, true));
             }
         };
-        let outcome = tokio::time::timeout(self.timeout, self.dispatch(policy, call)).await;
+        let outcome =
+            tokio::time::timeout(self.timeout, self.dispatch(policy, call, charged)).await;
         let (text, category) = match outcome {
             Ok(Ok(text)) => (Ok(text), "none"),
             Ok(Err(reason)) => (Err(reason), "denied"),
@@ -349,7 +369,10 @@ impl<'a> Session<'a> {
             return Err("invalid arguments: expected an object".into());
         }
         let rule = match rules.check(&upstream.name, tool, &arguments) {
-            Verdict::Allow(rule) => rule,
+            Verdict::Allow(rule) => {
+                self.charged(policy, rule);
+                rule
+            }
             Verdict::Deny { rule, reason } => {
                 self.audit(&upstream.name, logged, NO_RESOURCE, started, "denied", rule);
                 return Ok(tool_result(reason, true));
@@ -477,12 +500,29 @@ impl<'a> Session<'a> {
         );
     }
 
-    async fn dispatch(&self, policy: &Policy, call: Call) -> Result<String, String> {
+    /// A grant allowed once is spent by the call charged to it; the API then takes it away.
+    fn charged(&self, policy: &Policy, rule: usize) -> Option<String> {
+        let grant = policy.rules().used_grant(rule)?;
+        audit::grant_used(self.run_id, grant);
+        Some(grant.to_owned())
+    }
+
+    async fn dispatch(
+        &self,
+        policy: &Policy,
+        call: Call,
+        charged: Option<String>,
+    ) -> Result<String, String> {
         match call {
-            Call::Shell(request) => {
-                render_shell(self.gates.shell.call(request).await.map_err(reason)?)
-            }
-            Call::Http(request) => {
+            Call::Shell(request) => render_shell(
+                self.gates
+                    .shell
+                    .call_charged(request, charged.as_deref())
+                    .await
+                    .map_err(reason)?,
+            ),
+            Call::Http(mut request) => {
+                request.grant = charged;
                 render_http(self.gates.network.send(request).await.map_err(reason)?)
             }
             Call::Secrets => Ok(json!(policy.granted()).to_string()),
@@ -492,7 +532,50 @@ impl<'a> Session<'a> {
                 audit::secret_read(self.run_id, logged_name(&name), decision);
                 value.ok_or_else(|| "secret is not available".to_owned())
             }
+            Call::GrantRequest(args) => self.ask(args),
+            Call::Grants => Ok(self.gates.mcp.grants().to_string()),
         }
+    }
+
+    /// Files the request with the API through the audit spool; an operator answers it later.
+    fn ask(&self, args: GrantArgs) -> Result<String, String> {
+        let fields = [
+            &args.protocol,
+            &args.host,
+            &args.server,
+            &args.tool,
+            &args.capability,
+        ];
+        let oversized = fields
+            .iter()
+            .any(|field| field.as_ref().is_some_and(|value| value.len() > MAX_TARGET));
+        if !GRANT_KINDS.contains(&args.kind.as_str()) || oversized {
+            return Err("a grant names a kind of network, mcp or shell and a short target".into());
+        }
+        let reason: String = args
+            .reason
+            .chars()
+            .map(|ch| if ch.is_control() { ' ' } else { ch })
+            .take(MAX_REASON)
+            .collect();
+        let grant_id = format!("grant_{}", random_hex(16).map_err(|err| err.to_string())?);
+        audit::grant_requested(
+            self.run_id,
+            &grant_id,
+            &args.kind,
+            [
+                &args.protocol,
+                &args.host,
+                &args.server,
+                &args.tool,
+                &args.capability,
+            ],
+            &reason,
+        );
+        Ok(format!(
+            "request {grant_id} is pending: an operator answers it, grants__list shows the answer \
+             and the tools list changes once it is allowed"
+        ))
     }
 }
 
@@ -554,6 +637,33 @@ fn builtin_tools(gates: &RunGates, rules: &Rules) -> Vec<Value> {
                 "required": ["name"],
                 "additionalProperties": false,
             },
+        }));
+    }
+    if rules.could_allow(GRANTS, "request") {
+        tools.push(json!({
+            "name": "grants__request",
+            "description": "Ask an operator for one more gate while you work: a network host, an MCP server of the registry (one tool or all of it), or a shell capability. You do not wait: the answer comes later, and the tools list changes when it is allowed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": GRANT_KINDS },
+                    "protocol": { "type": "string", "enum": ["https", "http"] },
+                    "host": { "type": "string", "description": "network: the host name" },
+                    "server": { "type": "string", "description": "mcp: the registered server" },
+                    "tool": { "type": "string", "description": "mcp: one tool; leave out for all of them" },
+                    "capability": { "type": "string", "enum": ["read_file", "list_dir", "grep", "git_status", "git_diff"] },
+                    "reason": { "type": "string", "maxLength": MAX_REASON, "description": "why, shown to the operator" },
+                },
+                "required": ["kind", "reason"],
+                "additionalProperties": false,
+            },
+        }));
+    }
+    if rules.could_allow(GRANTS, "list") {
+        tools.push(json!({
+            "name": "grants__list",
+            "description": "Your requests of this Run and how they were answered.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }));
     }
     if gates.network.allows_any() && rules.could_allow("network", "http_request") {
@@ -624,6 +734,8 @@ fn parse_call(name: &str, arguments: Value) -> Result<Call, String> {
         "http_request" => return http_request(args(arguments)?).map(Call::Http),
         "secrets__list" => return args::<NoArgs>(arguments).map(|_| Call::Secrets),
         "secrets__get" => return Ok(Call::Secret(args::<SecretArgs>(arguments)?.name)),
+        "grants__request" => return Ok(Call::GrantRequest(args(arguments)?)),
+        "grants__list" => return args::<NoArgs>(arguments).map(|_| Call::Grants),
         _ => return Err("unknown tool".into()),
     };
     Ok(Call::Shell(request))
@@ -659,6 +771,7 @@ fn http_request(args: HttpArgs) -> Result<GateRequest, String> {
         url: args.url,
         headers,
         body: args.body.map(String::into_bytes),
+        grant: None,
     })
 }
 

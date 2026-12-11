@@ -763,6 +763,7 @@ impl ModelGate {
                     url,
                     headers,
                     body: Some(forwarded),
+                    grant: None,
                 },
                 provider.timeout,
             )

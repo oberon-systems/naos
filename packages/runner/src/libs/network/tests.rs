@@ -25,6 +25,7 @@ fn get(url: &str) -> GateRequest {
         url: url.to_owned(),
         headers: HeaderMap::new(),
         body: None,
+        grant: None,
     }
 }
 
@@ -626,4 +627,27 @@ async fn the_network_policy_still_refuses_a_literal_loopback_address() {
         .send(get(&format!("http://{}/mcp", server.address())))
         .await
         .is_err());
+}
+
+#[test]
+fn a_host_granted_once_serves_only_the_call_charged_to_it() {
+    let gate = gate(json!({"allow": [
+        {"protocol": "https", "host": "example.com", "grant": "grant_a", "once": true},
+        {"protocol": "https", "host": "other.example.com", "grant": "grant_b", "until": 1}
+    ]}));
+
+    assert!(gate
+        .authorize_for("https", "example.com", &[PUBLIC], Some("grant_a"))
+        .is_ok());
+    assert!(gate.authorize("https", "example.com", &[PUBLIC]).is_err());
+    assert!(gate
+        .authorize_for("https", "example.com", &[PUBLIC], Some("grant_b"))
+        .is_err());
+    assert!(gate
+        .authorize("https", "other.example.com", &[PUBLIC])
+        .is_err());
+    assert!(
+        refused(json!({"deny": [{"host": "example.com", "grant": "grant_a"}]}))
+            .contains("a deny rule carries no grant")
+    );
 }

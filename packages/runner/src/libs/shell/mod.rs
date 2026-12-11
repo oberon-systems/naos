@@ -1,6 +1,7 @@
 //! Host-side read-only filesystem capabilities. Only the MCP broker calls it.
 use crate::libs::audit;
 use crate::libs::error::{unparsed, AgentError};
+use crate::libs::grant::Held;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -70,6 +71,34 @@ impl Capability {
 struct PolicyDoc {
     #[serde(default)]
     allow: Vec<Capability>,
+    #[serde(default)]
+    grants: Vec<GrantDoc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GrantDoc {
+    capability: Capability,
+    grant: String,
+    once: Option<bool>,
+    until: Option<u64>,
+}
+
+/// The capabilities a document grants for the Run, and those an operator's grant adds.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Granted {
+    allow: BTreeSet<Capability>,
+    grants: Vec<(Capability, Held)>,
+}
+
+impl Granted {
+    fn admits(&self, capability: Capability, charged: Option<&str>) -> bool {
+        self.allow.contains(&capability)
+            || self
+                .grants
+                .iter()
+                .any(|(granted, held)| *granted == capability && held.admits(charged))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,7 +183,7 @@ pub enum ShellResponse {
 #[derive(Debug)]
 pub struct ShellGate {
     run_id: String,
-    allow: Mutex<BTreeSet<Capability>>,
+    allow: Mutex<Granted>,
     changes: watch::Sender<()>,
     roots: Arc<[Root]>,
     git_binary: PathBuf,
@@ -195,8 +224,15 @@ impl ShellGate {
     }
 
     pub fn granted(&self) -> Vec<&'static str> {
-        let allow = self.allow.lock().expect("allow");
-        allow.iter().map(|capability| capability.name()).collect()
+        let held = self.allow.lock().expect("allow");
+        // A grant allowed once is listed while the call charged to it may still come.
+        let granted = held
+            .grants
+            .iter()
+            .filter(|(_, grant)| grant.admits(Some(&grant.grant)));
+        let mut names: BTreeSet<Capability> = held.allow.clone();
+        names.extend(granted.map(|(capability, _)| *capability));
+        names.into_iter().map(Capability::name).collect()
     }
 
     /// Fires after every replaced policy, so a session can tell the agent to list again.
@@ -224,13 +260,27 @@ impl ShellGate {
         self.changes.send_replace(());
     }
 
-    /// The whole capability surface: budget, grant, path confinement, then the operation.
+    #[cfg(test)]
     pub async fn call(&self, request: ShellRequest) -> Result<ShellResponse, AgentError> {
+        self.call_charged(request, None).await
+    }
+
+    /// The whole capability surface: budget, grant, path confinement, then the operation.
+    pub async fn call_charged(
+        &self,
+        request: ShellRequest,
+        charged: Option<&str>,
+    ) -> Result<ShellResponse, AgentError> {
         let capability = request.capability();
         let path = request.path();
         self.spend(capability, path)?;
         // Read once, so a call in flight ends under the policy it started with.
-        if !self.allow.lock().expect("allow").contains(&capability) {
+        if !self
+            .allow
+            .lock()
+            .expect("allow")
+            .admits(capability, charged)
+        {
             return Err(self.deny(capability, path, "capability not granted"));
         }
         let target = match self.resolve(path) {
@@ -556,13 +606,20 @@ fn list_dir(target: &Path) -> Result<ShellResponse, &'static str> {
     Ok(ShellResponse::Entries(entries))
 }
 
-fn granted_by(shell: Option<&Value>) -> Result<BTreeSet<Capability>, AgentError> {
+fn granted_by(shell: Option<&Value>) -> Result<Granted, AgentError> {
     let Some(value) = shell else {
-        return Ok(BTreeSet::new());
+        return Ok(Granted::default());
     };
     let policy: PolicyDoc =
         serde_json::from_value(value.clone()).map_err(|err| invalid(unparsed(&err)))?;
-    Ok(policy.allow.into_iter().collect())
+    let grants = policy.grants.into_iter().map(|doc| {
+        let held = Held::of(Some(doc.grant), doc.once, doc.until).expect("named grant");
+        (doc.capability, held)
+    });
+    Ok(Granted {
+        allow: policy.allow.into_iter().collect(),
+        grants: grants.collect(),
+    })
 }
 
 fn invalid(reason: &str) -> AgentError {

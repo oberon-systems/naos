@@ -315,6 +315,34 @@ pub fn secret_file_read(run_id: &str, name: &str) {
     audit!(info, "secret_file_read", run_id = run_id, name = name);
 }
 
+// The agent's words reach the operator as they are, cut and without control characters.
+pub fn grant_requested(
+    run_id: &str,
+    grant_id: &str,
+    kind: &str,
+    target: [&Option<String>; 5],
+    reason: &str,
+) {
+    let [protocol, host, server, tool, capability] = target.map(Option::as_deref);
+    audit!(
+        info,
+        "grant_requested",
+        run_id = run_id,
+        grant_id = grant_id,
+        kind = kind,
+        protocol = protocol,
+        host = host,
+        server = server,
+        tool = tool,
+        capability = capability,
+        reason = reason
+    );
+}
+
+pub fn grant_used(run_id: &str, grant_id: &str) {
+    audit!(info, "grant_used", run_id = run_id, grant_id = grant_id);
+}
+
 // Only the name of a secret is ever logged.
 pub fn secret_read(run_id: &str, name: &str, decision: &str) {
     audit!(

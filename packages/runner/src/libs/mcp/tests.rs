@@ -1938,3 +1938,125 @@ async fn the_tools_of_a_server_are_listed_outside_any_run_with_its_credential() 
         .get("authorization")
         .is_some_and(|value| value == "Bearer alpha-secret")));
 }
+
+fn grant_gates(rules: Value) -> RunGates {
+    RunGates {
+        mcp: ruled_mcp(rules),
+        ..no_gates()
+    }
+}
+
+fn listed(reply: &Value) -> Vec<String> {
+    reply["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("name").to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agent_asks_for_a_grant_only_when_a_rule_lets_it() {
+    let closed = grant_gates(json!([{"server": "shell", "tool": "*", "effect": "allow"}]));
+    let open = grant_gates(json!([
+        {"server": "grants", "tool": "*", "effect": "allow"},
+        {"server": "grants", "tool": "request", "effect": "deny",
+         "arguments": {"kind": {"equals": "network"}}},
+    ]));
+    let ask = |kind: &str| json!({"kind": kind, "host": "alpha.example.com", "reason": "docs"});
+    let input = [
+        request(1, "tools/list", json!({})),
+        call(2, "grants__request", ask("shell")),
+    ]
+    .concat();
+
+    let (_, shut) = exchange(&closed, input.as_bytes()).await;
+    let more = [
+        input.clone(),
+        call(3, "grants__request", ask("network")),
+        call(4, "grants__request", ask("secret")),
+        call(5, "grants__request", json!({"kind": "shell"})),
+        call(
+            6,
+            "grants__request",
+            json!({"kind": "mcp", "server": "a".repeat(254), "reason": "x"}),
+        ),
+    ]
+    .concat();
+    let (_, replies) = exchange(&open, more.as_bytes()).await;
+
+    assert!(listed(&shut[0]).is_empty());
+    assert_eq!(
+        tool_text(&shut[1]),
+        (true, "no rule allows this call".to_owned())
+    );
+    assert_eq!(listed(&replies[0]), ["grants__request", "grants__list"]);
+    let (failed, text) = tool_text(&replies[1]);
+    assert!(
+        !failed && text.starts_with("request grant_") && text.contains("is pending"),
+        "{text}"
+    );
+    assert_eq!(
+        tool_text(&replies[2]),
+        (true, "denied by rule 1".to_owned())
+    );
+    let shape = (
+        true,
+        "a grant names a kind of network, mcp or shell and a short target".to_owned(),
+    );
+    assert_eq!(tool_text(&replies[3]), shape);
+    assert_eq!(replies[4]["error"]["code"], INVALID_PARAMS);
+    assert_eq!(tool_text(&replies[5]), shape);
+}
+
+#[tokio::test]
+async fn the_agent_reads_the_answers_the_api_sent() {
+    let gates = grant_gates(json!([{"server": "grants", "tool": "list", "effect": "allow"}]));
+    let answer = json!({"id": "grant_a", "kind": "shell", "status": "allowed", "mode": "once"});
+    gates.mcp.answered(std::slice::from_ref(&answer));
+
+    let (_, replies) = exchange(&gates, call(1, "grants__list", json!({})).as_bytes()).await;
+
+    let (failed, text) = tool_text(&replies[0]);
+    assert!(!failed);
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).expect("json"),
+        json!([answer])
+    );
+}
+
+#[tokio::test]
+async fn a_capability_granted_once_answers_once_though_the_policy_allows_the_tool() {
+    let dir = TempDir::new().expect("tempdir");
+    fs::write(dir.path().join("notes.txt"), "alpha\n").expect("write");
+    let mut gates = shell_gates(&dir, &[]);
+    gates.shell.replace(Some(&json!({"allow": [], "grants": [
+        {"capability": "read_file", "grant": "grant_a", "once": true}
+    ]})));
+    gates.mcp = McpGate::from_snapshot(
+        "run_a",
+        Some(&json!({"servers": [], "rules": [
+            {"server": "shell", "tool": "*", "effect": "allow"},
+            {"server": "shell", "tool": "read_file", "effect": "allow", "max_calls": 1, "grant": "grant_a"}
+        ]})),
+    )
+    .expect("policy");
+    let read = |id| {
+        call(
+            id,
+            "read_file",
+            json!({"path": format!("{GUEST}/notes.txt")}),
+        )
+    };
+    let input = [read(1), read(2)].concat();
+
+    let (outcome, replies) = exchange(&gates, input.as_bytes()).await;
+
+    assert!(outcome.is_ok());
+    assert_eq!(tool_text(&replies[0]), (false, "alpha\n".to_owned()));
+    let (failed, reason) = tool_text(&replies[1]);
+    assert!(
+        failed && reason.contains("capability not granted"),
+        "{reason}"
+    );
+}

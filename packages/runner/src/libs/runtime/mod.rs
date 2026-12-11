@@ -318,6 +318,7 @@ impl QemuRuntime {
             .or_insert_with(|| Arc::new(gates))
             .clone();
         kept.mcp.replace(policy("mcp"));
+        kept.mcp.answered(&run.grants);
         kept.mcp.refresh(&run.credentials, &run.secrets);
         kept.model.refresh(&run.credentials);
         self.share_values(run);
