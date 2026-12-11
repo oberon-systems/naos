@@ -104,6 +104,7 @@ from naos_web.pages import (
 from naos_web.rows import (
     RunDetailRow,
     catalog,
+    direct_console,
     fleet,
     image_busy_note,
     image_detail,
@@ -1304,6 +1305,11 @@ async def _runner_panel(
         return failed_overlay(request, PAGES["runners"], err)
     row = runner_detail(detail.runner, detail.runs, now)
     seqs = {found["id"]: found["seq"] for found in detail.runs}
+    try:
+        direct = direct_console(await api.direct_console(runner_id))
+    except ApiError as err:
+        log.warning("the direct console of %s is unknown: %s", runner_id, err)
+        direct = []
     return render(
         request,
         PAGES["runners"],
@@ -1317,6 +1323,7 @@ async def _runner_panel(
         query="",
         runner=row,
         tab=tab,
+        direct=direct,
         lease_note=LEASE_NOTE,
         status_tone=STATUS_TONE,
         scopes=events.SCOPES,
@@ -1362,6 +1369,91 @@ async def runner_audit_export(request: Request, runner_id: str) -> Response:
         media_type="application/json",
         headers=attachment(f"{runner_id}-audit.json"),
     )
+
+
+DIRECT_NOTE = (
+    "naos-cli attaches to the consoles of this runner's Runs over TLS, past the API. "
+    "The API still authorizes each attach and records it."
+)
+
+
+def _direct_form(row: Row) -> dict[str, object]:
+    fingerprint = row.get("fingerprint")
+    return {
+        "enabled": bool(row.get("enabled")),
+        "address": row.get("address") or "",
+        "port": row.get("port") or "",
+        "fingerprint_note": f"Fingerprint \u00b7 sha256 {fingerprint} \u00b7 the runner's own "
+        "certificate, which naos-cli pins"
+        if fingerprint
+        else "The runner makes its certificate once it is on; naos-cli pins its fingerprint.",
+    }
+
+
+async def _direct_dialog(
+    request: Request, runner_id: str, now: int, form: dict[str, object], notice: str = ""
+) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        detail = await api.runner(runner_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["runners"], err)
+    return render(
+        request,
+        PAGES["runners"],
+        fleet(detail.fleet),
+        template="direct_console_overlay.html"
+        if wants_fragment(request)
+        else "direct_console_page.html",
+        runners=runner_rows(detail.fleet, now),
+        runner_filters=RUNNER_FILTERS,
+        runner_columns=RUNNER_COLUMNS,
+        runner_note=RUNNER_NOTE,
+        state="all",
+        query="",
+        runner_id=runner_id,
+        runner_name=detail.runner["name"],
+        direct=form,
+        direct_note=DIRECT_NOTE,
+        notice=notice,
+    )
+
+
+# Declared before the actions, whose path would otherwise take "direct-console" for one.
+@router.get("/runners/{runner_id}/direct-console", response_class=HTMLResponse)
+async def direct_console_dialog(request: Request, runner_id: str, now: NowDep) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        row = await api.direct_console(runner_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["runners"], err)
+    return await _direct_dialog(request, runner_id, now, _direct_form(row))
+
+
+@router.post("/runners/{runner_id}/direct-console", response_class=HTMLResponse)
+async def change_direct_console(request: Request, runner_id: str, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    form = await _form(request)
+    enabled = form.get("enabled") == "on"
+    address = form.get("address", "").strip()[:253]
+    port = form.get("port", "").strip()[:5]
+    shown: dict[str, object] = {
+        "enabled": enabled,
+        "address": address,
+        "port": port,
+        "fingerprint_note": "",
+    }
+    if not port.isdigit():
+        notice = "The port is a number, 1024 to 65535."
+        return await _direct_dialog(request, runner_id, now, shown, notice)
+    try:
+        await api.set_direct_console(runner_id, enabled, address, int(port))
+    except ApiError as err:
+        return await _direct_dialog(request, runner_id, now, shown, str(err))
+    target = f"/runners/{runner_id}"
+    if wants_fragment(request):
+        return Response(headers={"HX-Redirect": target})
+    return RedirectResponse(target, status_code=303)
 
 
 RunnerAct = Literal["revoke", "drain"]

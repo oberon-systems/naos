@@ -1,0 +1,108 @@
+{
+  "id": "e172cefa-3915-809d-8009-148e33be2ab0",
+  "name": "Card Direct console",
+  "type": "frame",
+  "x": 2120,
+  "y": 1237,
+  "width": 356,
+  "height": 136,
+  "rotation": 0,
+  "selrect": {
+    "x": 2120,
+    "y": 1237,
+    "width": 356,
+    "height": 136,
+    "x1": 2120,
+    "y1": 1237,
+    "x2": 2476,
+    "y2": 1373
+  },
+  "points": [
+    {
+      "x": 2120,
+      "y": 1237
+    },
+    {
+      "x": 2476,
+      "y": 1237
+    },
+    {
+      "x": 2476,
+      "y": 1373
+    },
+    {
+      "x": 2120,
+      "y": 1373
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-148e25001a7f",
+  "frameId": "e172cefa-3915-809d-8009-148e25001a7f",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 10,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "82f9a714-2547-80ed-8008-a9f9aad597e5",
+  "layoutItemVSizing": "auto",
+  "r3": 10,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 10,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 10,
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "e172cefa-3915-809d-8009-148e33be2ab1",
+    "e172cefa-3915-809d-8009-148e33be2ab2"
+  ]
+}

@@ -80,5 +80,22 @@
                 {% endfor %}
             </ul>
         </section>
+        <section class="card run__card">
+            <div class="run__card-header">
+                <h3 class="run__card-title">DIRECT CONSOLE</h3>
+                {% if can("runners.manage") %}
+                    <a class="button button--outline button--small"
+                       href="/runners/{{ runner.id }}/direct-console"
+                       hx-get="/runners/{{ runner.id }}/direct-console"
+                       hx-target="#overlay">Change</a>
+                {% endif %}
+            </div>
+            <dl class="run__facts">
+                {% for fact in direct %}
+                    <dt>{{ fact.label }}</dt>
+                    <dd{% if fact.mono %} class="run__mono"{% endif %}>{{ fact.value }}</dd>
+                {% endfor %}
+            </dl>
+        </section>
     </div>
 </div>

@@ -303,6 +303,26 @@ def runner_detail(runner: Row, runs: list[Row], now: int) -> RunnerDetailRow:
     )
 
 
+def _fingerprint(fingerprint: str | None) -> str:
+    return f"sha256 {fingerprint[:6]}\u2026{fingerprint[-6:]}" if fingerprint else format.DASH
+
+
+# Whether naos-cli may attach past the API, and what it then dials and pins.
+def direct_console(row: Row) -> list[Fact]:
+    if not row.get("enabled"):
+        state = "off"
+    elif row.get("fingerprint"):
+        state = "on \u00b7 listening"
+    else:
+        state = "on \u00b7 waiting for the runner"
+    address = f"{row['address']}:{row['port']}" if row.get("address") else format.DASH
+    return [
+        Fact("State", state),
+        Fact("Address", address, mono=True),
+        Fact("Fingerprint", _fingerprint(row.get("fingerprint")), mono=True),
+    ]
+
+
 def runner_rows(runners: list[Row], now: int) -> list[RunnerRow]:
     rows = []
     for runner in runners:

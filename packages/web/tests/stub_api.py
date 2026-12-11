@@ -721,6 +721,37 @@ def drain_runner(runner_id: str) -> Row | JSONResponse:
     return row
 
 
+DIRECT: dict[str, Row] = {
+    "rnr_8c1f42aa": {
+        "runner_id": "rnr_8c1f42aa",
+        "enabled": True,
+        "address": "alpha-01.example.com",
+        "port": 7443,
+        "fingerprint": "9f" * 32,
+        "updated_at": NOW - 600,
+    }
+}
+
+
+@stub.get("/api/v1/runners/{runner_id}/direct-console", response_model=None)
+def direct_console(runner_id: str) -> Row | JSONResponse:
+    if _runner_row(runner_id) is None:
+        return JSONResponse({"detail": f"runner {runner_id} does not exist"}, status_code=404)
+    off = {"enabled": False, "address": None, "port": None, "fingerprint": None, "updated_at": None}
+    return DIRECT.get(runner_id, {"runner_id": runner_id, **off})
+
+
+@stub.put("/api/v1/runners/{runner_id}/direct-console", response_model=None)
+def set_direct_console(runner_id: str, body: dict[str, Any]) -> Row | JSONResponse:
+    WRITES.append(("PUT", f"/runners/{runner_id}/direct-console", body, None))
+    if not 1024 <= body["port"] <= 65535:
+        detail = [{"loc": ["body", "port"], "msg": "Input should be greater than or equal to 1024"}]
+        return JSONResponse({"detail": detail}, status_code=422)
+    held = DIRECT.get(runner_id, {"fingerprint": None})
+    DIRECT[runner_id] = {"runner_id": runner_id, **body, "fingerprint": held["fingerprint"]}
+    return DIRECT[runner_id]
+
+
 def _trail(
     seq: int,
     ago: int,

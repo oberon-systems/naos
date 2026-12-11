@@ -1,0 +1,68 @@
+{% from "components.html" import closer, scrim with context %}
+{{ scrim("/runners/" ~ runner_id) }}
+<section class="panel panel--dialog panel--direct"
+         role="dialog"
+         aria-label="Direct console of {{ runner_name }}">
+    <header class="panel__header">
+        <div class="panel__title">
+            <h2 class="panel__name">Direct console of {{ runner_name }}</h2>
+            {{ closer("/runners/" ~ runner_id) }}
+        </div>
+        <p class="panel__facts">{{ direct_note }}</p>
+    </header>
+    <form class="dialog"
+          method="post"
+          action="/runners/{{ runner_id }}/direct-console"
+          hx-post="/runners/{{ runner_id }}/direct-console"
+          hx-target="#overlay">
+        <div class="dialog__body">
+            <div class="dialog__fields">
+                <label class="features__item">
+                    <input type="checkbox"
+                           name="enabled"
+                           value="on"
+                           {% if direct.enabled %}checked{% endif %}>
+                    <span class="features__text">On: the runner listens and naos-cli attaches directly</span>
+                </label>
+                <label class="field">
+                    <span class="field__label">Address</span>
+                    <span class="field__box">
+                        <input class="field__input"
+                               type="text"
+                               name="address"
+                               value="{{ direct.address }}"
+                               placeholder="alpha-01.example.com"
+                               pattern="[A-Za-z0-9][A-Za-z0-9.:\-]{0,252}"
+                               required>
+                    </span>
+                    <span class="field__error">required · a host name or an IP address</span>
+                    <span class="field__hint">the host or IP naos-cli dials; the runner listens on every address</span>
+                </label>
+                <label class="field">
+                    <span class="field__label">Port</span>
+                    <span class="field__box">
+                        <input class="field__input"
+                               type="text"
+                               name="port"
+                               value="{{ direct.port }}"
+                               placeholder="7443"
+                               pattern="[0-9]{4,5}"
+                               required>
+                    </span>
+                    <span class="field__error">required · 1024 to 65535</span>
+                    <span class="field__hint">1024 to 65535; open it from where operators run naos-cli</span>
+                </label>
+                <span class="field__hint">{{ direct.fingerprint_note }}</span>
+            </div>
+            {% if notice %}<p class="dialog__error">{{ notice }}</p>{% endif %}
+        </div>
+        <footer class="dialog__footer dialog__footer--end">
+            <div class="dialog__actions">
+                <a class="button button--outline"
+                   href="/runners/{{ runner_id }}"
+                   {% if not standalone %}hx-get="/runners/{{ runner_id }}" hx-target="#overlay"{% endif %}>Cancel</a>
+                <button class="button" type="submit">Save</button>
+            </div>
+        </footer>
+    </form>
+</section>

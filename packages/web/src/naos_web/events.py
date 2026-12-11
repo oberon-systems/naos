@@ -138,7 +138,17 @@ def _viewed(data: Row) -> str:
 
 
 def _typing(data: Row) -> str:
-    return f"keyboard taken by the {data['view']}"
+    return _joined(f"keyboard taken by the {data['view']}", _direct(data))
+
+
+def _direct(data: Row) -> str | None:
+    return "naos-cli, straight from the runner" if data.get("mode") == "direct" else None
+
+
+def _direct_set(data: Row) -> str:
+    if not data["enabled"]:
+        return "direct console off"
+    return f"direct console on {data['address']}:{data['port']}"
 
 
 def _network(data: Row) -> str:
@@ -388,9 +398,18 @@ API: dict[str, Schema] = {
         {"seq": _count, "path": _text, "index": _count},
         _data(lambda d: _joined(_checkpoint(d), _viewed(d))),
     ),
-    "console_attached": Schema({}, _none),
-    "console_typing": Schema({"view": _text}, _data(_typing)),
+    "console_attached": Schema(
+        {"mode": _one_of("direct")},
+        _data(lambda d: _direct(d) or ""),
+        optional=frozenset({"mode"}),
+    ),
+    "console_typing": Schema(
+        {"view": _text, "mode": _one_of("direct")}, _data(_typing), optional=frozenset({"mode"})
+    ),
     "runner_registered": Schema({}, lambda row: "enrollment token"),
+    "direct_console_set": Schema(
+        {"enabled": _flag, "address": _text, "port": _count}, _data(_direct_set)
+    ),
     "runner_revoked": Schema({}, lambda row: "tokens refused, lease ended", lambda d: True),
     "runner_drained": Schema({}, lambda row: "takes no new run"),
     "lease_acquired": Schema({"lease_id": _text}, _data(lambda d: str(d["lease_id"]))),

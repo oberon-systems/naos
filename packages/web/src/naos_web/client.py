@@ -385,6 +385,17 @@ class ApiClient:
         row: Row = await self._call("POST", f"/runners/{runner_id}/drain")
         return row
 
+    async def direct_console(self, runner_id: str) -> Row:
+        row: Row = await self._call("GET", f"/runners/{runner_id}/direct-console")
+        return row
+
+    async def set_direct_console(
+        self, runner_id: str, enabled: bool, address: str, port: int
+    ) -> Row:
+        body = {"enabled": enabled, "address": address, "port": port}
+        row: Row = await self._call("PUT", f"/runners/{runner_id}/direct-console", json=body)
+        return row
+
     # Newest first, so a short page is the latest of a runner that has run for months.
     async def events(self, runner_id: str, limit: int = 500) -> list[Row]:
         rows: list[Row] = await self._call(

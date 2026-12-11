@@ -93,6 +93,7 @@ KINDS: dict[str, Kind] = {
     "runner_registered": HEALTH,
     "runner_revoked": HEALTH,
     "runner_drained": HEALTH,
+    "direct_console_set": HEALTH,
     "runner_credentials_dropped": HEALTH,
     "lease_acquired": HEALTH,
     "lease_expired": HEALTH,

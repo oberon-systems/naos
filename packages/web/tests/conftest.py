@@ -21,6 +21,7 @@ from stub_api import (  # noqa: E402
     ACCOUNT_WRITES,
     CHECKPOINTS,
     CHOSEN,
+    DIRECT,
     GROUPS,
     LOGGED_OUT,
     MERGES,
@@ -46,6 +47,7 @@ def test_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def fresh_runs() -> Iterator[None]:
     saved, runners, merges = copy.deepcopy(RUNS), copy.deepcopy(RUNNERS), copy.deepcopy(MERGES)
     people, users, groups = copy.deepcopy(PEOPLE), copy.deepcopy(USERS), copy.deepcopy(GROUPS)
+    direct = copy.deepcopy(DIRECT)
     yield
     PEOPLE.clear()
     PEOPLE.update(people)
@@ -58,6 +60,8 @@ def fresh_runs() -> Iterator[None]:
     MERGES.clear()
     MERGES.update(merges)
     CHECKPOINTS.clear()
+    DIRECT.clear()
+    DIRECT.update(direct)
 
 
 def stubbed() -> FastAPI:

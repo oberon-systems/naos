@@ -8,7 +8,9 @@ EPSILON = "rnr_6f0d1811"
 HX = {"HX-Request": "true"}
 
 
+# The direct console card names its own State and Address.
 def _facts(body: str) -> dict[str, str]:
+    body = body.split(">DIRECT CONSOLE</h3>", 1)[0]
     pairs = re.findall(r"<dt>([^<]+)</dt>\s*<dd[^>]*>([^<]+)</dd>", body)
     return {label: value.strip() for label, value in pairs}
 
