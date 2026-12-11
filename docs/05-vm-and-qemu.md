@@ -58,6 +58,7 @@ shell. Everything the guest can reach is on this list:
 | `-chardev socket` + `-device virtconsole` + `-serial null` | `hvc0` on `console.sock`; the null serial holds `ttyS0` so the boot log stays on `ttyS1` |
 | `-chardev socket` + `-serial` | `ttyS0` on `console.sock`, in place of the line above, for an image whose console is `ttyS0` |
 | `-device virtio-serial-pci` + `-device virtserialport,name=naos.mcp` | the MCP port on `mcp.sock` |
+| `-chardev socket` + `-device virtserialport,name=naos.ctl` | the control port on `control.sock`: console size and workspace freeze ([Control port](#control-port)) |
 | `-chardev file` + `-serial` | `ttyS1` into `boot.log` |
 | `-qmp unix:qmp.sock` | monitor for readiness and power-down |
 | `-fw_cfg name=opt/naos/session` | per-Run parameters from `session.json` |
@@ -175,6 +176,30 @@ dialect the gateway serves (`openai` for a gemini provider, which also has
 when the policy has one the agent speaks, `workspace` with `workspace_mode` when there is one, and
 `model_port` when the Run has a model policy. `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
+
+## Control port
+
+The virtio-serial port `naos.ctl` carries the runner's requests to the guest,
+one JSON object per line, on `control.sock`. `naos-resize` in the guest reads
+it, and `naos-probe` fails the boot when the port is missing. The runner keeps
+one connection per VM and shares it between the console size and the freeze.
+
+| Line from the runner | What the guest does |
+|---|---|
+| `{"cols": n, "rows": n}` | sets the size of the console tty, which tmux follows |
+| `{"cols": n, "rows": n, "redraw": true}` | the same, then has tmux draw the screen again for a new viewer |
+| `{"freeze": "<id>"}` | `sync -f` and `fsfreeze -f` on `/run/naos/upper`, then answers `{"frozen": "<id>"}`, or `{"failed": "<id>"}` |
+| `{"thaw": "<id>"}` | `fsfreeze -u`, then answers `{"thawed": "<id>"}` |
+
+A frozen disk stalls every writer in the guest, so it never stays frozen for
+long: the guest thaws when the runner says `thaw`, closes the port or stays
+silent for 120 seconds. The runner gives the guest 60 seconds to answer
+`frozen` and 10 to answer `thawed`, and drops the connection on a timeout,
+which thaws the guest too. A size that arrives while the disk is frozen still
+applies. The freeze is what a checkpoint needs
+([09](09-overlay-and-merge.md#taking-the-copy)), and an image whose guest
+handles it says `"checkpoint": true` in its manifest
+([03](03-api-design.md#agents-of-an-image)).
 
 ## Agent
 

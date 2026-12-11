@@ -109,10 +109,10 @@ it drops. While the runtime cannot list VMs, the heartbeat offers capacity
 | PENDING | dead | destroy it, then claim and create |
 | STARTING | running or missing | create or reuse the VM, report STARTED |
 | STARTING | dead | destroy it, then create |
-| STARTED | running | refresh the gates, apply a changed mcp policy, reattach the MCP session |
+| STARTED | running | refresh the gates, apply a changed mcp policy, reattach the MCP session, take or apply an open checkpoint |
 | STARTED | dead or missing | report FAILED `vm lost`, destroy a dead VM |
 | STOPPING | any | stop the VM, report COLLECTING |
-| COLLECTING | running or dead | collect the workspace diff once and report it; on failure report FAILED `collection failed` |
+| COLLECTING | running or dead | apply a decided checkpoint first, then collect the workspace diff once and report it; on failure report FAILED `collection failed` |
 | COLLECTING | missing | report FAILED `vm lost` |
 | WAITING_MERGE | present, decided | merge and report the outcome |
 | WAITING_MERGE | present, undecided | none, the upper disk is kept |
@@ -208,12 +208,14 @@ $NAOS_AGENT_VM_DIR/vm_<32 hex>/
   upper.img      rw workspace: the disk the guest's changes land on
   diff.json      the collected workspace diff, mode 0600
   merge/         journal, result.json, backup/ and export/ of the merge
+  merge/checkpoints/<seq>/  the same for one checkpoint
+  checkpoints/<seq>/        upper.img, the frozen copy, and diff.json of one checkpoint
   virtiofsd.log  virtiofsd stderr, mode 0600
   secrets.sock   socket of the mounted secrets, for QEMU
   values.sock    where the runner hands their values to the helper
   secrets.log    the helper's stderr, mode 0600; never a value
 $NAOS_AGENT_VM_DIR/archive/vm_<32 hex>/
-  upper.img, diff.json, merge/, vm.json of a destroyed VM, kept until removed
+  upper.img, diff.json, merge/, checkpoints/, vm.json of a destroyed VM, kept until removed
 ```
 
 The gates live as long as the VM and are dropped when it is destroyed. They
@@ -245,13 +247,40 @@ The runtime writes audit events `image_cached`, `image_rejected`,
 `secret_mounted` and `secret_file_read` (each with `name`),
 `workspace_shared` (with `mode`), `workspace_collected` (with `entries` and
 `rejected`), `merge_conflict` (with `conflicts`), `merge_applied` (with
-`applied`, `backed_up` and `exported`) and `changes_archived`,
+`applied`, `backed_up` and `exported`), `checkpoint_frozen` (with `seq` and
+`frozen_ms`), `checkpoint_collected` (with `seq`, `entries` and `rejected`),
+`checkpoint_conflict` (with `seq` and `conflicts`), `checkpoint_applied` (with
+`seq`, `applied`, `backed_up` and `exported`) and `changes_archived`,
 each with its `run_id`, `vm_id` or digest.
 
 Each event also goes to the audit spool, which the agent posts to the API
 after every reconcile cycle and trims once the API took it
 ([11](11-observability.md#runner-spool)). A failed post keeps the spool for
 the next cycle; fencing does not wait for it.
+
+## Checkpoints
+
+The desired state of a STARTED Run carries `checkpoint`, the open checkpoint
+with its `seq`, `status` and `decision`, or null
+([09](09-overlay-and-merge.md#checkpoints)). For a `requested` one the runner
+reports `collecting`, freezes the guest's upper disk over `control.sock`,
+copies it with QMP, collects a diff from the copy and reports it. For a
+`waiting` one with a decision it applies the decision from that copy and
+reports the outcome. A failure is reported with its reason, which ends the
+checkpoint and leaves the Run as it is.
+
+Copying and applying run as background jobs, one per Run, kept across passes.
+Each pass waits for the job at most three seconds and goes on to the other
+Runs; while it runs, the Run's collection and merge wait for a later pass. Stopping a Run aborts a copy in progress, which
+closes the control connection and thaws the guest. A Run is never torn down
+while its checkpoint is being applied to the host.
+
+```text
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/collecting
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/diff
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/merge
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/fail
+```
 
 ## Console
 
@@ -304,7 +333,9 @@ its bearer token, and dials it again five seconds after it drops. The runner
 never listens on a port for it.
 
 Each text frame down the socket asks for a range:
-`{"id", "run_id", "index", "side", "offset", "length"}`. The runner finds the
+`{"id", "run_id", "index", "side", "offset", "length"}`, with `"checkpoint": seq`
+for an entry of a checkpoint, which the runner reads from that checkpoint's
+copy and diff instead. The runner finds the
 Run's `diff.json` and `upper.img` in its VM directory, or under
 `archive/<vm_id>/` once the VM is gone, by the `run_id` in `vm.json`. It reads
 the agent's side with its own read-only ext4 reader, never by mounting the

@@ -1,15 +1,16 @@
 # 13 - Install
 
 A naos release, tagged `X.Y.Z` or `X.Y.Z-rcN`, is the stack as one version: the compose file
-with the api and web images pinned by digest, and two installers that know the
-runner and the VM image of that release. It is made of the newest component
-releases (`naos-api-*`, `naos-web-*`, `runner-*`, `image-*`) at the time it is
-tagged. This document installs, upgrades and checks a stack and its runners;
+with the api and web images pinned by digest, and three installers that know the
+runner, the VM image and naos-cli of that release. It is made of the newest component
+releases (`naos-api-*`, `naos-web-*`, `runner-*`, `cli-*`, `image-*`) at the time it is
+tagged. This document installs, upgrades and checks a stack, its runners and naos-cli;
 [Run Claude Code](agents/claude-code.md) then starts a first agent.
 
 - [Install the stack](#install-the-stack)
 - [First login](#first-login)
 - [Install a runner](#install-a-runner)
+- [Install naos-cli](#install-naos-cli)
 - [Install from a checkout](#install-from-a-checkout)
 - [Upgrade](#upgrade)
 - [Uninstall](#uninstall)
@@ -130,6 +131,30 @@ a name or a malformed address in the list, `localhost` included, before it
 installs anything. The settings land in `runner.env`, which the unit hands
 to the runner through `NAOS_AGENT_ENV_FILE`.
 
+## Install naos-cli
+
+naos-cli, the terminal client ([14](14-cli.md)), goes on any Linux machine an
+operator works from, x86_64 or aarch64. It needs `curl` and `sha256sum` to
+install and nothing at run time: it is one static binary.
+
+```bash
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-cli.sh | sh
+```
+
+| Layout | Binary |
+|---|---|
+| `system` | `/usr/local/bin/naos-cli`, through `sudo` when that directory is not yours, the default |
+| `xdg` | `~/.local/bin/naos-cli`, no `sudo` |
+
+The installer of a release carries the version of naos-cli and the sha256 of
+both binaries, written in by the release itself, and refuses a download that
+does not match. Replacing a binary and its checksum therefore takes two
+releases, not one. `--release X.Y.Z` runs the installer of that release
+instead, checked against its `SHA256SUMS`.
+
+naos-cli is also on [crates.io](https://crates.io/crates/naos-cli), built
+from source by `cargo install naos-cli`.
+
 ## Install from a checkout
 
 `--from-source` installs the code of a naos checkout instead of a release, to
@@ -141,6 +166,7 @@ release.
 release/install-stack.sh --from-source
 release/install-runner.sh --from-source --api-url http://127.0.0.1:8080 \
   --enrollment-token-file ~/.config/naos/stack/secrets/enrollment
+release/install-cli.sh --from-source --layout xdg
 ```
 
 The stack builds the api and web images from `docker/` and tags them
@@ -150,7 +176,8 @@ database and the cache. The VM image is not built: the installer registers the
 newest `image-*` release, or the one `--image X.Y.Z` names, checked against the
 `SHA256SUMS` of that release. The runner is built with
 `cargo build --release --locked` and installed as `runner-local-<commit>`, so
-the doctor also asks for `cargo`.
+the doctor also asks for `cargo`. naos-cli is built the same way, without the
+musl target, and installed over the one in the layout.
 
 A checkout install upgrades like a release, and a release install over it, or
 the other way round, is an ordinary upgrade. Run the installer again after a
@@ -180,7 +207,11 @@ until the installer writes it again, and a restart before that can end the VMs.
 ```bash
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh -s -- update
 curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-runner.sh | sh -s -- update
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-cli.sh | sh -s -- update
 ```
+
+naos-cli is written next to the old binary and moved over it, so a naos-cli
+that is running keeps its file. Its login stays.
 
 A checkout updates with `release/install-stack.sh update --from-source`. When
 `--release` names a release whose installer is older than `update`, the
@@ -211,6 +242,7 @@ curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/insta
 |---|---|
 | `install-runner.sh` | the unit, the `runner` link, the binaries, `runner.env`, the enrollment token, the state, the Run data |
 | `install-stack.sh` | the unit, the containers, volumes and images, `compose.yaml`, `.env`, the tokens, the database and its backups |
+| `install-cli.sh` | the binary of the layout, after `naos-cli logout` ends its credentials on the API and deletes its session file |
 
 The Run data is `vm_*`, `images/` and `archive/` in `NAOS_AGENT_VM_DIR`, by
 default `~/.local/state/naos/runs` in both layouts; other files there stay.
@@ -221,6 +253,7 @@ it stops the runner, so you can end the Runs the usual way and run it again. If
 the runner no longer works, it prints the command that stops its VMs; what
 the agent changed in them is not collected then.
 
+Give `install-cli.sh uninstall` the `--layout` it was installed with.
 The api keeps the record of a removed runner. Linger stays on. An installer
 that turned it on says so; before `loginctl disable-linger`, check that none of
 your other user units needs it.
@@ -245,7 +278,22 @@ Otherwise each problem is listed with its fix, and the exit status is 1.
 
 ## Cut a release
 
-Release the components first, then bump the stack. `cz bump` in `release/`
+Release the components first, then bump the stack. Each component is bumped
+in its own directory and tagged with its prefix; naos-cli, for one:
+
+```bash
+cd packages/cli
+cz bump
+git push origin main "$(git tag --list 'cli-*' --sort=-v:refname | head -n 1)"
+```
+
+The `cli-X.Y.Z` tag starts `.github/workflows/cli.yml`. It checks that the tag
+is the crate's version, builds static binaries for x86_64 and aarch64,
+publishes them with `SHA256SUMS` as a release that is not the latest, and
+publishes the crate to crates.io through the `crates-io` environment, unless
+that version is already there.
+
+Then bump the stack. `cz bump` in `release/`
 writes the section of `release/CHANGELOG.md`: the api, web, runner and image
 commits since the previous release, grouped by type.
 

@@ -100,7 +100,7 @@ every feature of every group it is in; a missing one answers 403
 |---|---|
 | `runs.start` | Start a Run, from a profile or by hand |
 | `runs.operate` | Stop, delete, attach to and re-police a Run |
-| `runs.merge` | Merge or reject what a Run changed |
+| `runs.merge` | Merge or reject what a Run changed, and ask for a checkpoint |
 | `profiles.write` | Create, change and delete profiles |
 | `policies.write` | Create, change and delete policies |
 | `images.write` | Register and delete images |
@@ -225,6 +225,11 @@ GET /api/v1/runs/{run_id}/gates/{gate}
 GET /api/v1/runs/{run_id}/merge
 POST /api/v1/runs/{run_id}/merge
 POST /api/v1/runs/{run_id}/merge/reject
+POST /api/v1/runs/{run_id}/checkpoints
+GET /api/v1/runs/{run_id}/checkpoints
+GET /api/v1/runs/{run_id}/checkpoints/{seq}
+POST /api/v1/runs/{run_id}/checkpoints/{seq}/merge
+POST /api/v1/runs/{run_id}/checkpoints/{seq}/reject
 POST /api/v1/policies
 GET /api/v1/policies
 GET /api/v1/policies/{policy_id}
@@ -377,8 +382,8 @@ in, as `2026-01-01T00:00:00Z  naos login: naos`.
 
 `WS /runs/{run_id}/attach` is the live view. Its upgrade is signed like any
 operator request, writes a `console_attached` audit event with actor
-`operator`, sends the stored log so far as binary frames, and then every byte
-the runner reads, raw - redraws and lone echoed spaces included, since a
+`operator`, sends the stored log so far as binary frames, or nothing of it
+with `?replay=none`, and then every byte the runner reads, raw - redraws and lone echoed spaces included, since a
 terminal needs all of them and only the store is normalised. Nothing is held
 for a terminal that is not open. The socket closes once the Run has left
 STOPPING and every byte was sent. Every five seconds it checks its credential
@@ -386,7 +391,7 @@ again and closes with 1008 once a logout or the credential's expiry has ended
 it.
 
 A viewer speaks back. A text frame is the grid it asks for,
-`{"cols": n, "rows": n, "view": "panel" | "window", "take": bool}`, and the answer carries
+`{"cols": n, "rows": n, "view": "panel" | "window" | "terminal", "take": bool}`, and the answer carries
 `driving`, which says whether this viewer holds the guest's one size. A binary
 frame is what its operator typed, and it reaches the guest only from the viewer
 that is driving. A frame with `take` moves the claim to its viewer whatever kind
@@ -398,11 +403,18 @@ themselves are never stored or audited, though whatever the guest echoes back
 stands in the log like any other output. A keys frame over 64 KiB closes the
 viewer with 1009, and a grid frame over 1 KiB is ignored.
 
+`panel` and `window` are the two terminals of the web, and `terminal` is
+naos-cli ([14](14-cli.md#console)). A terminal client attaches with
+`?replay=none`: the log so far would scroll past in its own terminal, so it
+starts at the live end. Every frame with `take` sends the size to the runner
+with `"redraw": true`, so the guest draws the screen again at that size.
+
 `WS /runners/{runner_id}/runs/{run_id}/console` is the runner's own socket,
 authorized by its bearer token and refused unless its lease holds the Run. The
 runner sends binary frames of eight bytes of offset followed by the console
 bytes at that offset, and the API answers `{"offset": n}` with how far it now
-holds. The API sends the size as `{"cols": n, "rows": n}` and the driver's keys
+holds. The API sends the size as `{"cols": n, "rows": n}`, with `"redraw": true`
+when a viewer took the keyboard, and the driver's keys
 as binary frames, which the runner writes into the VM's console socket. The
 console report of [04](04-runner-design.md#console) stays the fallback for a
 runner whose socket is down; both carry offsets, so neither loses a byte. A
@@ -888,6 +900,49 @@ The API reads nothing itself. It forwards each range to the runner that holds
 the Run's changes over that runner's own socket, and only while the runner
 holds a live lease ([04](04-runner-design.md#content)).
 
+## Checkpoints
+
+A checkpoint merges what a STARTED Run changed so far while the Run goes on
+([09](09-overlay-and-merge.md#checkpoints)). Asking for one and deciding it
+need `runs.merge`.
+
+- `POST /api/v1/runs/{run_id}/checkpoints` asks for the next checkpoint and
+  answers 201 with it in `requested`. Each refusal is a 409 that answers
+  `{"error": "<code>", "error_id": "<id>"}` and nothing else:
+
+  | Code | Why |
+  |---|---|
+  | `checkpoint_run_not_started` | the Run is not STARTED |
+  | `checkpoint_workspace_read_only` | the Run has no `rw` workspace |
+  | `checkpoint_merge_never` | the merge policy is `never` |
+  | `checkpoint_image_cannot_freeze` | the image's manifest does not say `"checkpoint": true` |
+  | `checkpoint_open` | the Run already has a checkpoint `requested`, `collecting` or `waiting` |
+
+- `GET /api/v1/runs/{run_id}/checkpoints` lists the checkpoints of a Run by
+  `seq`, each with `status`, the `changed`, `sensitive` and `skipped_before`
+  counts once the diff is in, `conflicts`, `decided` and `reason`.
+- `GET /api/v1/runs/{run_id}/checkpoints/{seq}` answers with `run_id`, `seq`,
+  `status`, `entries`, `decision`, `conflicts`, `report`, `reason`,
+  `created_at` and `updated_at`.
+- `POST .../checkpoints/{seq}/merge` takes `paths` and `resolutions` as the
+  final merge does, with the same 422 for a selection that does not fit. A
+  checkpoint that is not `waiting`, or already has a decision, gets 409
+  `checkpoint_not_waiting`.
+- `POST .../checkpoints/{seq}/reject` ends an open checkpoint that has no
+  decision yet, and the Run goes on. A decision is never taken back: the
+  runner may already be writing it.
+
+`WS /api/v1/runs/{run_id}/checkpoints/{seq}/entries/{index}/content` reads one
+file entry of a checkpoint like the merge socket above, from the copy the
+runner took, and writes `checkpoint_content_viewed` with `seq`, `path` and
+`index`.
+
+```bash
+curl -fsS -X POST "$api/api/v1/runs/$run/checkpoints"
+curl -fsS "$api/api/v1/runs/$run/checkpoints/1"
+curl -fsS "$api/api/v1/runs/$run/checkpoints/1/merge" -d '{"paths": ["notes.txt"]}'
+```
+
 ## Runner interface
 
 Runners use the same API under `/api/v1/runners`. A runner token is not an
@@ -900,6 +955,10 @@ GET  /api/v1/runners/{runner_id}/runs                       runner token
 POST /api/v1/runners/{runner_id}/runs/{run_id}/transition  runner token
 POST /api/v1/runners/{runner_id}/runs/{run_id}/diff        runner token
 POST /api/v1/runners/{runner_id}/runs/{run_id}/merge       runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/collecting  runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/diff        runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/merge       runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/fail        runner token
 POST /api/v1/runners/{runner_id}/events                      runner token
 WS   /api/v1/runners/{runner_id}/content                     runner token
 WS   /api/v1/runners/{runner_id}/wake                        runner token
@@ -937,7 +996,8 @@ WS   /api/v1/runners/{runner_id}/wake                        runner token
 - `GET .../runs` returns the desired state: every non-terminal Run on the
   live lease, with its spec, the `image_url` of its image, the resolved
   policy documents, `credentials` and `merge`, the merge decision of a
-  WAITING_MERGE Run or null, and `images`, the digest of every registered
+  WAITING_MERGE Run or null, `checkpoint`, the open checkpoint of the Run
+  with its `seq`, `status` and `decision`, or null, and `images`, the digest of every registered
   image, so the runner can drop the cached images that are no longer listed.
 - `credentials` maps each secret the Run's MCP snapshot and model policy name to `value` and
   `expires_at`, only for PENDING, STARTING and STARTED Runs, so the start that
@@ -991,12 +1051,21 @@ A runner never sets WAITING_MERGE or COMPLETED itself; it reports what it did
 and the API moves the Run ([09](09-overlay-and-merge.md#merge)).
 
 - `POST .../diff` takes `lease_id` and the collected `entries`, at most
-  100000. It stores the diff once, applies the merge policy and moves a
+  100000. It stores the diff once, flags what a checkpoint left out
+  ([09](09-overlay-and-merge.md#left-out-before)), applies the merge policy and moves a
   COLLECTING Run to WAITING_MERGE; a repeated report is a no-op.
 - `POST .../merge` takes `lease_id` and `outcome`. `applied` carries the
   `applied`, `skipped`, `exported` and `backed_up` paths and completes the
   Run. `conflict` carries `conflicts`, each a `path` and a `reason`, keeps
   the Run waiting and clears the decision.
+- The checkpoint routes name the checkpoint by `seq` and take `lease_id`.
+  `collecting` moves it from `requested`. `diff` takes `entries`, flags what
+  an earlier checkpoint left out, applies the merge policy and moves it to
+  `waiting`, or straight to `applied` when nothing changed. `merge` takes the
+  same `outcome` as above: `applied` ends the checkpoint, `conflict` keeps it
+  `waiting` and clears the decision. `fail` takes a `reason` and ends it as
+  `failed`; the Run stays STARTED. A repeated `collecting`, `diff`, `fail`
+  or applied `merge` is a no-op.
 
 ### Audit events
 

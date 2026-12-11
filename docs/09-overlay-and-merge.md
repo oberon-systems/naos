@@ -113,10 +113,11 @@ what happens next:
 | Policy | Decision |
 |---|---|
 | `never` | nothing is selected, the Run completes with the workspace untouched |
-| `always` | every path that is not `rejected` is selected, unless one entry is `sensitive` |
+| `always` | every path that is not `rejected` is selected, unless one entry is `sensitive` or `skipped_before` |
 | `ask` | the operator decides, the default |
 
-An `always` diff with a sensitive entry waits for the operator like `ask`.
+An `always` diff with a sensitive entry, or one an earlier checkpoint left
+out ([Left out before](#left-out-before)), waits for the operator like `ask`.
 The operator reads the diff with `GET /api/v1/runs/{run_id}/merge` and
 selects paths with `POST /api/v1/runs/{run_id}/merge`, or merges nothing
 with `POST .../merge/reject` ([03](03-api-design.md#merge)). A selection
@@ -165,11 +166,108 @@ conflicting path under `resolutions`:
 applies reports `applied`, `skipped`, `exported` and `backed_up`, and the Run
 completes.
 
+## Checkpoints
+
+A checkpoint is a merge while the Run keeps going. The operator asks for one,
+the runner copies the upper disk as it stands at one instant, collects a diff
+from the copy and applies the decision to the host. The Run stays STARTED the
+whole time and the agent keeps working.
+
+A checkpoint needs a STARTED Run with a `rw` workspace, a merge policy other
+than `never` and an image whose manifest says `"checkpoint": true`
+([03](03-api-design.md#agents-of-an-image)). A Run holds at most one open
+checkpoint, and its number `seq` counts from 1 for each Run.
+
+| Status | Meaning |
+|---|---|
+| `requested` | the operator asked, the runner has not started yet |
+| `collecting` | the runner is copying the disk and collecting the diff |
+| `waiting` | the diff is there; with a decision, the runner is applying it |
+| `applied` | the decision reached the host, or the diff held no change |
+| `rejected` | the operator merged nothing |
+| `cancelled` | the Run stopped or ended first |
+| `failed` | the runner could not take or apply it, see `reason` |
+
+### Taking the copy
+
+A copy of a mounted ext4 taken mid-write is not readable, so the runner asks
+the guest to hold the upper disk still over the control port `naos.ctl`
+([05](05-vm-and-qemu.md#control-port)):
+
+1. The guest runs `sync -f` and `fsfreeze -f` on `/run/naos/upper` and
+   answers `frozen`.
+2. The runner starts a QMP `blockdev-backup` of the node `upper` with
+   `sync=top` into a new sparse `checkpoints/<seq>/upper.img` in the VM
+   directory.
+3. The runner says `thaw`, and the guest runs `fsfreeze -u`.
+4. QEMU copies each block before the guest overwrites it, so the copy keeps
+   the frozen instant while the agent goes on writing. When the job ends, the
+   runner punches holes where the copy holds zeros.
+
+The freeze lasts only until the job starts, 10 to 100 ms whatever the size of
+the disk, and `checkpoint_frozen` records it as `frozen_ms`. A guest whose
+runner drops the port, or stays silent for 120 seconds, thaws by itself. A
+copy is never taken from a disk that is not frozen.
+
+The runner collects the copy exactly as it collects a stopped Run
+([Collection](#collection)), into `checkpoints/<seq>/diff.json`, and reports
+the diff to the API.
+
+### Deciding
+
+The merge policy decides as it does for the final merge: `always` applies by
+itself unless an entry is sensitive or left out before, and `ask` waits for
+the operator. A diff with no change is `applied` at once. The operator reads a
+checkpoint with `GET /api/v1/runs/{run_id}/checkpoints/{seq}` and decides with
+`POST .../merge` or `POST .../reject` ([03](03-api-design.md#checkpoints)).
+
+The runner applies the decision from the copy with the same precheck, staging,
+journal, conflicts and resolutions as the final merge, and keeps its journal,
+backup and export under `merge/checkpoints/<seq>/`. A conflict keeps the
+checkpoint `waiting` and clears the decision. A merged path drops out of the
+next diff by itself, since the upper disk and the host now hold the same file.
+
+### Left out before
+
+An entry that a closed checkpoint showed and did not apply, unselected or
+rejected, carries `"skipped_before": true` in every later diff, the final one
+included. It does so only while its `change`, `kind`, `sha256`, `mode`,
+`target` and `from` are the same as then; once the agent changes it again, it
+is a normal entry. Like a sensitive entry, it starts unselected in the web and
+in naos-cli, and it makes an `always` policy wait for the operator.
+
+### Stops and failures
+
+A stop cancels an open checkpoint that has no decision. A decided one goes to
+the host first: the runner applies it before it collects the final diff, so
+the final diff no longer holds what it merged. A Run that fails or ends
+cancels every open checkpoint, decided or not.
+
+The runner takes and applies a checkpoint in the background, and each pass
+waits for it at most three seconds, so a long copy holds up no other Run. A
+copy left halfway by a runner that stopped is taken again from the start. A
+failure ends the checkpoint with one of `guest not frozen`, `snapshot failed`,
+`collection failed` or `merge failed` as its reason, and leaves the Run alone.
+
+### Known limit
+
+The guest's overlayfs reads the host workspace as its lower layer, and a
+checkpoint writes to that layer under a mounted overlay, which overlayfs calls
+undefined behaviour. In practice every merged path is shadowed by its
+identical copy on the upper disk, so the guest keeps seeing the file it wrote.
+
+The smoke test asks for a checkpoint through the web on a running Run that
+created three files, merges one of them, checks the host, that the Run is still
+STARTED and that the guest goes on and reads the merged file, then stops the
+Run and checks that the final diff flags the other one as left out before. On
+an image without the flag it checks that the API refuses the checkpoint and the
+web does not offer it.
+
 ## Retention
 
 The agent's changes outlive the Run. Destroying a VM that has an upper disk,
 because its Run ended or it became an orphan, moves `upper.img`,
-`diff.json`, `merge/` and `vm.json` to `archive/<vm_id>/` in the runner's VM
+`diff.json`, `merge/`, `checkpoints/` and `vm.json` to `archive/<vm_id>/` in the runner's VM
 directory and deletes the rest. `vm.json` names the workspace of a writable
 Run, so the content of an archived diff can still be read. The runner never
 removes the archive: an operator deletes a directory once its backup and

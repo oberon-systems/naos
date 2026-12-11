@@ -54,6 +54,19 @@ Views:
   character spelled out as `\u202e` or `\x1b`, so the name on screen is the
   name that is merged;
 - merge approval;
+- merge now: the Run panel of a started Run carries `Merge now`, which asks
+  for a checkpoint after a confirm ([09](09-overlay-and-merge.md#checkpoints)).
+  When the API would refuse it, the button is off and its tooltip says why:
+  no writable workspace, merge policy never, an image that cannot freeze its
+  disk, or a checkpoint still open. The Changes tab then shows the
+  checkpoint: collecting while the runner copies the disk, refreshed every two
+  seconds, then the same review as the final merge, saying the Run keeps
+  running, with `Reject checkpoint` in place of reject, and a banner once it
+  is applied, rejected, cancelled or failed. A `CHECKPOINTS` card lists the
+  earlier ones of the Run, and once the Run is stopped the tab shows the final
+  merge. An entry an earlier checkpoint left out and the agent has not touched
+  since carries a `left out before` pill, is counted on a card of its own and
+  starts unselected, like a sensitive one;
 - profiles;
 - policies, immutable: find by id or digest, read the resolved document and who uses it, create one of each kind, and delete one that no profile names and no Run took, after a confirm; a policy in use opens a refusal instead;
 - models: the `model` policy kind with its providers, credential names and token budget (a new form starts at 2000000 input and 200000 output tokens, a provider starts as openai with its real URL, the next one added starts at the next API not yet in the form, picking another API among openai, anthropic and gemini changes the name and the URL unless one was typed, the credential is picked from the existing secrets and nothing else is accepted, a bad name is explained in words, the models of that API are offered beside any typed name, and an anthropic provider picks its access, api key or subscription, where a subscription offers only secrets with a mount and a `+ New secret` link that opens the secret form with Mount on, names the claude harness it needs and is tagged in the policy view; a Start models section picks the model each agent starts on, offering only models of the apis the agent speaks, with the first of them as the empty choice, shown as `first model · <name>`, and the policy view lists them), picked in the new-run dialog and the profile form; the Run overview shows calls and tokens spent against the budget and the last refusals;

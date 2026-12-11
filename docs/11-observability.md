@@ -67,6 +67,14 @@ describe, so a change and its event land or fail together.
 | `merge_decided` | operator | `paths` and `resolutions` counts |
 | `merge_content_viewed` | operator | `path` and `index` of the entry read, never its bytes |
 | `merge_reported` | runner | `outcome`, `conflicts` and the `applied`, `skipped`, `exported`, `backed_up` counts |
+| `checkpoint_requested` | operator | `seq` |
+| `checkpoint_reported` | runner | `seq`, `entries`, `rejected`, `sensitive`, `skipped_before` counts, merge `policy`, `decided` |
+| `checkpoint_decided` | operator | `seq`, `paths` and `resolutions` counts |
+| `checkpoint_merged` | runner | `seq`, `outcome`, `conflicts` and the `applied`, `skipped`, `exported`, `backed_up` counts |
+| `checkpoint_rejected` | operator | `seq` |
+| `checkpoint_cancelled` | operator, runner, system | `seq` and the `status` it was in when the Run stopped or ended |
+| `checkpoint_failed` | runner | `seq` and the `reason` |
+| `checkpoint_content_viewed` | operator | `seq`, `path` and `index` of the entry read, never its bytes |
 | `policy_created` | operator | `policy_id`, `kind` |
 | `policy_named` | operator | `policy_id`, `kind`, `name` |
 | `policy_changed` | operator | `kind`, the policy ids `from` and `to` of a STARTED Run, null for none or for a temporary document, and the `digest` of the new document |
@@ -99,7 +107,9 @@ target, and appends it to its spool. The events are those of the runtime
 `console_attached`, and every gate decision, `network_allowed`,
 `network_denied`, `shell_allowed`, `shell_denied`, `mcp_call` and
 `model_call`. `secret_mounted` and `secret_file_read` name the mounted
-secrets of a Run ([08](08-mcp-gate.md#mounted-files)).
+secrets of a Run ([08](08-mcp-gate.md#mounted-files)). `checkpoint_frozen`,
+`checkpoint_collected`, `checkpoint_conflict` and `checkpoint_applied` follow
+a checkpoint on the runner ([09](09-overlay-and-merge.md#checkpoints)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails
