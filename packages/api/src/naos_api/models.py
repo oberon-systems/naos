@@ -237,6 +237,32 @@ class ConsoleSize(SQLModel, table=True):
     at: int
 
 
+# Whether a runner lets naos-cli attach to its consoles itself, and where the CLI dials it.
+class RunnerDirectConsole(SQLModel, table=True):
+    __tablename__ = "runner_direct_consoles"
+
+    runner_id: str = Field(primary_key=True)
+    enabled: bool
+    address: str
+    port: int
+    fingerprint: str | None = None
+    updated_at: int
+
+
+# One direct attach, taken once by the runner; only the ticket's hash is kept.
+class ConsoleTicket(SQLModel, table=True):
+    __tablename__ = "console_tickets"
+
+    digest: str = Field(primary_key=True)
+    run_id: str = Field(index=True)
+    runner_id: str
+    user_id: str
+    user_name: str
+    credential: str
+    expires_at: int
+    redeemed_at: int | None = None
+
+
 class Image(SQLModel, table=True):
     __tablename__ = "images"
 

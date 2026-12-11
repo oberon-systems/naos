@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
-from naos_api import audit, checkpoints, consoles, merges, runners
+from naos_api import audit, checkpoints, consoles, direct_consoles, merges, runners
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.images.agents import Console
@@ -58,10 +58,15 @@ class RegisterIn(StrictModel):
     placement: PlacementIn | None = None
 
 
+class DirectBeatIn(StrictModel):
+    fingerprint: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class HeartbeatIn(StrictModel):
     capacity: Capacity
     interval_seconds: Annotated[StrictInt, Field(ge=1, le=3600)] | None = None
     placement: PlacementIn | None = None
+    direct_console: DirectBeatIn | None = None
 
 
 def _address(request: Request) -> str | None:
@@ -188,9 +193,15 @@ class RegisterOut(BaseModel):
     lease: LeaseOut
 
 
+class DirectConsoleOut(BaseModel):
+    port: int
+
+
 class HeartbeatOut(BaseModel):
     lease: LeaseOut
     token: TokenOut | None
+    # Present while the runner is to listen for naos-cli's direct attach.
+    direct_console: DirectConsoleOut | None = None
 
 
 class DesiredRunOut(BaseModel):
@@ -261,9 +272,14 @@ def heartbeat(
         placement=body.placement.placement() if body.placement else None,
         address=_address(request),
     )
+    if body.direct_console is not None:
+        direct_consoles.reported(session, principal.runner_id, body.direct_console.fingerprint, now)
+        session.commit()
+    port = direct_consoles.port_of(session, principal.runner_id)
     return HeartbeatOut(
         lease=LeaseOut.of(beat.lease, now),
         token=TokenOut.of(beat.token) if beat.token else None,
+        direct_console=DirectConsoleOut(port=port) if port is not None else None,
     )
 
 

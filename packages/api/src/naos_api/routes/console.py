@@ -1,8 +1,10 @@
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -11,7 +13,8 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, WebSocke
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
 
-from naos_api import consoles, credentials, runners, users
+from naos_api import consoles, credentials, direct_consoles, runners, users
+from naos_api.audit import Who
 from naos_api.auth import (
     RequiresConnection,
     require_operator_connection,
@@ -39,6 +42,9 @@ RECHECK_SECONDS = 5.0
 # How long a viewer waits for the store to catch up with a frame ahead of it.
 GAP_TRIES = 10
 GAP_WAIT = 0.05
+# A runner names each direct attach itself; four are plenty for one guest console.
+DIRECT_ID = re.compile(r"dc_[0-9a-f]{32}")
+MAX_DIRECT = 4
 
 router = APIRouter(dependencies=[Depends(require_operator_connection)])
 # The runner carries its own credentials, so its socket has its own router.
@@ -59,7 +65,7 @@ async def _send(websocket: WebSocket, data: bytes) -> None:
 
 
 def _size_frame(size: ConsoleSize, redraw: bool = False) -> str:
-    frame: dict[str, int | bool] = {"cols": size.cols, "rows": size.rows}
+    frame: dict[str, int | bool | str] = {"cols": size.cols, "rows": size.rows, "owner": size.owner}
     if redraw:
         frame["redraw"] = True
     return json.dumps(frame)
@@ -269,6 +275,129 @@ async def _watch(db: Database, still: Callable[..., None], clock: Callable[[], i
         await _in_session(db, partial(still, now=clock()))
 
 
+@dataclass
+class _Direct:
+    who: Who
+    credential: str
+    typing: bool = False
+
+
+def _tell(outbox: Outbox, frame: dict[str, object]) -> None:
+    text = json.dumps(frame)
+    if not outbox.offer(text):
+        raise OutboxFull("the runner is not reading")
+    outbox.put(text)
+
+
+# What a direct attach sends through the runner: its ticket, its size and claim, that its
+# operator types, or that it ended. The API keeps the claim and the audit for it.
+async def _direct(
+    db: Database,
+    outbox: Outbox,
+    run_id: str,
+    runner_id: str,
+    directs: dict[str, _Direct],
+    text: str,
+    clock: Callable[[], int],
+) -> None:
+    try:
+        asked = json.loads(text)
+        sid = str(asked["direct"])
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return
+    if not DIRECT_ID.fullmatch(sid):
+        return
+    if "ticket" in asked:
+        redeemed = None
+        if sid not in directs and len(directs) < MAX_DIRECT:
+            redeemed = await _in_session(
+                db,
+                partial(
+                    direct_consoles.redeem,
+                    runner_id=runner_id,
+                    run_id=run_id,
+                    ticket=str(asked["ticket"]),
+                    now=clock(),
+                ),
+            )
+        if redeemed is None:
+            _tell(outbox, {"direct": sid, "refused": "the ticket was refused"})
+            return
+        directs[sid] = _Direct(redeemed.who, redeemed.credential)
+        _tell(outbox, {"direct": sid, "attached": True, "user": redeemed.who.name})
+        return
+    held = directs.get(sid)
+    if held is None:
+        return
+    if asked.get("end") is True:
+        directs.pop(sid, None)
+        await _in_session(db, partial(consoles.release, run_id=run_id, owner=sid))
+        return
+    if asked.get("typing") is True:
+        if not held.typing:
+            await _in_session(db, partial(direct_consoles.typing, run_id=run_id, who=held.who))
+            held.typing = True
+        _tell(outbox, {"direct": sid, "typing": True})
+        return
+    try:
+        cols, rows = int(asked["cols"]), int(asked["rows"])
+        take = asked.get("take") is True
+        size = await _in_session(
+            db,
+            partial(
+                consoles.resize,
+                run_id=run_id,
+                cols=cols,
+                rows=rows,
+                owner=sid,
+                view="terminal",
+                now=clock(),
+                take=take,
+            ),
+        )
+    except (TypeError, ValueError, KeyError, DomainError):
+        return
+    if size.owner == sid:
+        outbox_frame = _size_frame(size, redraw=take)
+        if not outbox.offer(outbox_frame):
+            raise OutboxFull("the runner is not reading")
+        outbox.put(outbox_frame)
+    _tell(
+        outbox,
+        {"direct": sid, "driving": size.owner == sid, "cols": size.cols, "rows": size.rows},
+    )
+
+
+# A direct attach lasts while its operator's login does, the runner lets it, and
+# the operator may still operate runs.
+async def _recheck_directs(
+    db: Database,
+    outbox: Outbox,
+    run_id: str,
+    runner_id: str,
+    directs: dict[str, _Direct],
+    clock: Callable[[], int],
+) -> None:
+    while True:
+        await asyncio.sleep(RECHECK_SECONDS)
+        for sid, held in list(directs.items()):
+            still = await _in_session(
+                db,
+                partial(
+                    direct_consoles.holds,
+                    runner_id=runner_id,
+                    user_id=held.who.user_id,
+                    credential=held.credential,
+                    now=clock(),
+                ),
+            )
+            if still or directs.get(sid) is not held:
+                continue
+            directs.pop(sid, None)
+            await _in_session(db, partial(consoles.release, run_id=run_id, owner=sid))
+            _tell(outbox, {"direct": sid, "end": "the direct attach is no longer allowed"})
+
+
 async def _to_runner(websocket: WebSocket, outbox: Outbox) -> None:
     while True:
         frame = await outbox.get()
@@ -301,10 +430,14 @@ async def runner_console(
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION, str(err)[:120]) from err
     await websocket.accept()
     store: asyncio.Queue[tuple[int, bytes] | None] = asyncio.Queue(STORE_FRAMES)
+    directs: dict[str, _Direct] = {}
     with hub.runner(run_id) as outbox:
         sender = asyncio.create_task(_to_runner(websocket, outbox))
         keeper = asyncio.create_task(_keep(db, principal.runner_id, run_id, limit, store, clock))
         watcher = asyncio.create_task(_watch(db, still, clock))
+        rechecker = asyncio.create_task(
+            _recheck_directs(db, outbox, run_id, principal.runner_id, directs, clock)
+        )
         try:
             if (size := await _in_session(db, partial(consoles.size, run_id=run_id))) is not None:
                 await websocket.send_text(_size_frame(size))
@@ -312,7 +445,8 @@ async def runner_console(
                 # a store that refuses ends the socket at once, not on the next frame
                 receiving = asyncio.create_task(websocket.receive())
                 await asyncio.wait(
-                    {receiving, keeper, sender, watcher}, return_when=asyncio.FIRST_COMPLETED
+                    {receiving, keeper, sender, watcher, rechecker},
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not receiving.done():
                     receiving.cancel()
@@ -320,6 +454,18 @@ async def runner_console(
                 message = receiving.result()
                 if message["type"] == "websocket.disconnect":
                     return
+                if (text := message.get("text")) is not None:
+                    if len(text) <= MAX_SIZE_TEXT:
+                        try:
+                            await _direct(
+                                db, outbox, run_id, principal.runner_id, directs, text, clock
+                            )
+                        except OutboxFull:
+                            await websocket.close(
+                                status.WS_1013_TRY_AGAIN_LATER, "the runner is not reading"
+                            )
+                            return
+                    continue
                 frame = message.get("bytes")
                 # an offset with no bytes after it is no output, and would only feed the queues
                 if frame is None or len(frame) <= OFFSET_BYTES:
@@ -346,6 +492,9 @@ async def runner_console(
         finally:
             sender.cancel()
             watcher.cancel()
+            rechecker.cancel()
+            for sid in list(directs):
+                await _in_session(db, partial(consoles.release, run_id=run_id, owner=sid))
             # what already arrived still reaches the store
             if not keeper.done():
                 await store.put(None)

@@ -198,6 +198,13 @@ def test_attach_streams_the_log_and_leaves_an_audit_entry(
     ]
 
 
+# The owner the runner is told is the viewer's own id, which a test cannot know.
+def _sized(shipped: WebSocketTestSession) -> dict[str, object]:
+    frame: dict[str, object] = json.loads(shipped.receive_text())
+    assert isinstance(frame.pop("owner"), str)
+    return frame
+
+
 def _runner_socket(client: TestClient, runner: dict[str, str], run_id: str) -> WebSocketTestSession:
     return client.websocket_connect(
         f"/api/v1/runners/{runner['runner_id']}/runs/{run_id}/console", headers=_bearer(runner)
@@ -218,7 +225,7 @@ def test_the_runner_socket_carries_the_output_and_the_keys(
             assert viewer.receive_bytes() == b"login: naos\r\n"
             viewer.send_text(json.dumps({"cols": 120, "rows": 30, "view": "panel"}))
             assert json.loads(viewer.receive_text())["driving"] is True
-            assert json.loads(shipped.receive_text()) == {"cols": 120, "rows": 30}
+            assert _sized(shipped) == {"cols": 120, "rows": 30}
 
             viewer.send_bytes(b"whoami\r")
             assert shipped.receive_bytes() == b"whoami\r"
@@ -283,7 +290,7 @@ def test_a_viewer_that_does_not_drive_types_nothing(
             driver.receive_bytes()
             driver.send_text(json.dumps({"cols": 100, "rows": 24, "view": "window"}))
             assert json.loads(driver.receive_text())["driving"] is True
-            assert json.loads(shipped.receive_text()) == {"cols": 100, "rows": 24}
+            assert _sized(shipped) == {"cols": 100, "rows": 24}
 
             with client.websocket_connect(f"/api/v1/runs/{run_id}/attach") as watcher:
                 watcher.receive_bytes()
@@ -312,13 +319,13 @@ def test_the_viewer_its_operator_acted_on_takes_the_keyboard(
             window.receive_bytes()
             window.send_text(json.dumps({"cols": 100, "rows": 24, "view": "window", "take": True}))
             assert json.loads(window.receive_text())["driving"] is True
-            assert json.loads(shipped.receive_text()) == {"cols": 100, "rows": 24, "redraw": True}
+            assert _sized(shipped) == {"cols": 100, "rows": 24, "redraw": True}
 
             with client.websocket_connect(f"/api/v1/runs/{run_id}/attach") as panel:
                 panel.receive_bytes()
                 panel.send_text(json.dumps({"cols": 90, "rows": 20, "view": "panel", "take": True}))
                 assert json.loads(panel.receive_text())["driving"] is True
-                assert json.loads(shipped.receive_text()) == {
+                assert _sized(shipped) == {
                     "cols": 90,
                     "rows": 20,
                     "redraw": True,
@@ -345,7 +352,7 @@ def test_a_terminal_client_takes_the_keyboard_as_its_own_view(
         frame = {"cols": 132, "rows": 40, "view": "terminal", "take": True}
         terminal.send_text(json.dumps(frame))
         assert json.loads(terminal.receive_text())["driving"] is True
-        assert json.loads(shipped.receive_text()) == {"cols": 132, "rows": 40, "redraw": True}
+        assert _sized(shipped) == {"cols": 132, "rows": 40, "redraw": True}
         terminal.send_bytes(b"ls\r")
         assert shipped.receive_bytes() == b"ls\r"
 

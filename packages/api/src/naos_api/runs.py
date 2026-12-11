@@ -32,6 +32,7 @@ from naos_api.model import ModelPolicyIn, resolve_model_policy
 from naos_api.models import (
     ConsoleChunk,
     ConsoleSize,
+    ConsoleTicket,
     Lease,
     Merge,
     Policy,
@@ -459,7 +460,7 @@ def cancel_checkpoints(
 
 
 # Every table naming a Run, cleared when the Run is deleted; the audit trail is history and stays.
-RUN_DEPENDENTS = (RunPolicy, Merge, RunCheckpoint, ConsoleChunk, ConsoleSize)
+RUN_DEPENDENTS = (RunPolicy, Merge, RunCheckpoint, ConsoleChunk, ConsoleSize, ConsoleTicket)
 
 
 # A finished Run goes with its console, merge and policy edits; the audit trail stays.

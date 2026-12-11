@@ -61,6 +61,17 @@ def key_of(keys: dict[str, str], credential: str) -> str | None:
     return hmac.new(bytes.fromhex(master), credential.encode(), hashlib.sha256).hexdigest()
 
 
+# The login behind a credential, past the credential's own hour: no logout since, and
+# its renewals not run out.
+def login_holds(session: Session, credential: str, now: int) -> bool:
+    parsed = CREDENTIAL.fullmatch(credential)
+    return (
+        parsed is not None
+        and int(parsed[5]) + SESSION_SECONDS > now
+        and int(parsed[3]) == generation(session, parsed[2])
+    )
+
+
 def logged_in_at(credential: str) -> int | None:
     parsed = CREDENTIAL.fullmatch(credential)
     return int(parsed[5]) if parsed is not None else None

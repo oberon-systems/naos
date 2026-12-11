@@ -124,6 +124,16 @@ class CheckpointStateError(RefusalError):
     status = 409
 
 
+class DirectConsoleOffError(RefusalError):
+    code = "direct_console_off"
+    status = 409
+
+
+class DirectConsoleRunError(RefusalError):
+    code = "direct_console_run_not_running"
+    status = 409
+
+
 class PolicyNameError(DomainError):
     """The policy name is taken, or the document is already stored under another name."""
 

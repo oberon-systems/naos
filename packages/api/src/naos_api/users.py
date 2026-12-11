@@ -25,6 +25,7 @@ from naos_api.errors import (
 from naos_api.features import EVERY, Feature
 from naos_api.models import (
     AuditEventUser,
+    ConsoleTicket,
     Group,
     GroupFeature,
     GroupMember,
@@ -43,6 +44,7 @@ USER_DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     (UserPassword, "user_id"),
     (GroupMember, "user_id"),
     (OperatorCredential, "id"),
+    (ConsoleTicket, "user_id"),
 )
 GROUP_DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     (GroupFeature, "group_id"),
