@@ -226,6 +226,23 @@ def _group(data: Row) -> str:
     return _joined(f"{renamed}{data['name']}", granted)
 
 
+def _asked(data: Row) -> str:
+    if data["kind"] == "network":
+        target = f"{data['protocol']}://{data['host']}"
+    elif data["kind"] == "mcp":
+        target = f"{data['server']} \u00b7 {data['tool'] or 'every tool'}"
+    else:
+        target = str(data["capability"])
+    return _joined(str(data["grant_id"]), data["kind"], target)
+
+
+def _allowed(data: Row) -> str:
+    until = data["expires_at"]
+    term = None if until is None else f"until {format.clock(until)}"
+    return _joined(str(data["grant_id"]), data["kind"], str(data["mode"]), term)
+
+
+GRANT: dict[str, Check] = {"grant_id": _text}
 POLICY: dict[str, Check] = {"policy_id": _text, "kind": _text}
 SERVER: dict[str, Check] = {"name": _text}
 
@@ -422,6 +439,23 @@ API: dict[str, Schema] = {
         _data(lambda d: f"{_plural(d['count'], 'event')} refused"),
         lambda d: True,
     ),
+    "grant_refused": Schema(
+        GRANT | {"code": _text},
+        _data(lambda d: _joined(d["grant_id"], d["code"])),
+        lambda d: True,
+    ),
+    "grant_allowed": Schema(
+        GRANT
+        | {"kind": _text, "mode": _one_of("once", "timed", "run"), "expires_at": _maybe_count},
+        _data(_allowed),
+    ),
+    "grant_denied": Schema(GRANT, _data(lambda d: str(d["grant_id"]))),
+    "grant_revoked": Schema(GRANT, _data(lambda d: str(d["grant_id"]))),
+    "grant_expired": Schema(GRANT, _data(lambda d: str(d["grant_id"]))),
+    "grant_settings_changed": Schema(
+        {"window_minutes": _count, "was": _count},
+        _data(lambda d: f"grant window {d['was']} \u2192 {d['window_minutes']} min"),
+    ),
 }
 
 RUNNER: dict[str, Schema] = {
@@ -512,6 +546,20 @@ RUNNER: dict[str, Schema] = {
         _data(_mcp_call),
         lambda d: d["decision"] == "deny",
     ),
+    "grant_requested": Schema(
+        GRANT
+        | {
+            "kind": _one_of("network", "mcp", "shell"),
+            "protocol": _maybe_text,
+            "host": _maybe_text,
+            "server": _maybe_text,
+            "tool": _maybe_text,
+            "capability": _maybe_text,
+            "reason": _text,
+        },
+        _data(_asked),
+    ),
+    "grant_used": Schema(GRANT, _data(lambda d: str(d["grant_id"]))),
     "model_policy_configured": Schema({}, _none),
     "model_attached": Schema({}, _none),
     "model_rejected": Schema({"reason": _text}, _data(_reason), lambda d: True),

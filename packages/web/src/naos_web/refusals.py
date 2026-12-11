@@ -58,6 +58,14 @@ REFUSALS = {
         "Refused: the mcp policy grants the agent a secret naos uses as a key itself. Drop that "
         "grant from the mcp policy."
     ),
+    # grants
+    "grant_not_found": "Not found: the Run has no such grant request.",
+    "grant_not_pending": "Refused: the request was already answered. Reload the page.",
+    "grant_not_active": "Refused: the grant is no longer in force. Reload the page.",
+    "grant_run_not_started": "Refused: only a started Run takes grants.",
+    "grant_invalid": "Refused: the request names no valid host, capability or mcp server.",
+    "grant_limit": "Refused: the Run already has as many grants waiting or in force as it may.",
+    "grant_repeated": "Refused: the same grant is already waiting or in force.",
     # images
     "image_not_found": "Not found: this image is not registered.",
     "image_not_registered": "Refused: the image and digest named are not a registered image.",

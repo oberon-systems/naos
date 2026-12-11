@@ -18,7 +18,7 @@
                     <div>#{{ run.seq }}</div>
                     <div class="table__id">{{ run.id }}</div>
                 </td>
-                <td>{{ pill(run.status, run.tone) }}</td>
+                <td>{{ pill(run.status, run.tone) }}{% if run.grants %} {{ pill(run.grants, "amber") }}{% endif %}</td>
                 <td>
                     <div>{{ run.workspace }}</div>
                     <div class="table__secondary">{{ run.image }}</div>

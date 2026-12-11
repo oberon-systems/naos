@@ -22,6 +22,8 @@ from stub_api import (  # noqa: E402
     CHECKPOINTS,
     CHOSEN,
     DIRECT,
+    GRANT_SETTINGS,
+    GRANTS,
     GROUPS,
     LOGGED_OUT,
     MERGES,
@@ -48,7 +50,11 @@ def fresh_runs() -> Iterator[None]:
     saved, runners, merges = copy.deepcopy(RUNS), copy.deepcopy(RUNNERS), copy.deepcopy(MERGES)
     people, users, groups = copy.deepcopy(PEOPLE), copy.deepcopy(USERS), copy.deepcopy(GROUPS)
     direct = copy.deepcopy(DIRECT)
+    grants, window = copy.deepcopy(GRANTS), copy.deepcopy(GRANT_SETTINGS)
     yield
+    GRANTS.clear()
+    GRANTS.update(grants)
+    GRANT_SETTINGS.update(window)
     PEOPLE.clear()
     PEOPLE.update(people)
     USERS[:] = users

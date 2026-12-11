@@ -27,6 +27,7 @@ from naos_web import (
     run_mcp,
     terminal,
 )
+from naos_web import grants as grant_views
 from naos_web import policies as documents
 from naos_web import secrets as vault
 from naos_web import servers as mcp_servers
@@ -133,7 +134,7 @@ def attachment(name: str) -> dict[str, str]:
 
 
 State = Literal["all", "active", "queued", "waiting_merge", "failed"]
-Tab = Literal["overview", "terminal", "logs", "changes", "gates"]
+Tab = Literal["overview", "terminal", "logs", "changes", "gates", "grants"]
 Network = tuple[gates.Decision, int, str | None]
 ShellView = tuple[gates.Decision, int]
 ModelView = tuple[gates.Decision, int]
@@ -562,6 +563,12 @@ def _wants_point(detail: RunDetail, tab: Tab, seq: int | None) -> Row | None:
     return checkpoints.shown(detail.checkpoints, seq)
 
 
+def _shown_tab(tab: Tab, diff: changes.Changes | None, closed: object, rows: list[Row]) -> Tab:
+    if tab == "changes" and diff is None and closed is None:
+        return "overview"
+    return "overview" if tab == "grants" and not rows else tab
+
+
 def _changes_label(detail: RunDetail, diff: changes.Changes | None) -> str | None:
     if diff is not None:
         return diff.label
@@ -584,10 +591,12 @@ async def _run_panel(
     model_view: ModelView | None = None,
     mcp_view: McpView | None = None,
     seq: int | None = None,
+    grant_error: str = "",
 ) -> HTMLResponse:
     api: ApiClient = request.app.state.api
     try:
         detail = await api.run_detail(run_id)
+        settings = await api.grant_settings() if tab == "grants" else None
         wanted = _wants_point(detail, tab, seq)
         point = await api.checkpoint(run_id, wanted["seq"]) if wanted is not None else None
         other = shell_view or model_view or mcp_view
@@ -616,7 +625,7 @@ async def _run_panel(
         PAGES["runs"],
         template="run_overlay.html" if wants_fragment(request) else "run_overlay_page.html",
         run=_detail_row(detail, now),
-        tab="overview" if tab == "changes" and diff is None and closed is None else tab,
+        tab=_shown_tab(tab, diff, closed, detail.grants),
         diff=diff,
         closed=closed,
         changes_label=closed.label if closed is not None else _changes_label(detail, diff),
@@ -646,6 +655,11 @@ async def _run_panel(
         model_gate=model_gate,
         mcp_gate=mcp_gate,
         mcp=mcp,
+        grants_label=grant_views.label(detail.grants),
+        grants_pending=grant_views.pending(detail.grants),
+        grants=grant_views.grants(detail.run, detail.grants, settings, now, grant_error)
+        if settings is not None
+        else None,
     )
 
 
@@ -786,6 +800,33 @@ async def run_gates_mcp(
     limit: Annotated[int, Query(ge=1, le=gates.MOST)] = gates.PAGE,
 ) -> HTMLResponse:
     return await _run_panel(request, run_id, now, "gates", mcp_view=(decision, limit))
+
+
+@router.get("/runs/{run_id}/grants", response_class=HTMLResponse)
+async def run_grants(request: Request, run_id: str, now: NowDep) -> HTMLResponse:
+    return await _run_panel(request, run_id, now, "grants")
+
+
+GrantPath = Annotated[str, Path(pattern=r"^grant_[0-9a-f]{32}$")]
+
+
+# A refusal redraws the tab with the api's words; the tab is then what the api holds now.
+@router.post("/runs/{run_id}/grants/{grant_id}/{action}", response_class=HTMLResponse)
+async def decide_grant(
+    request: Request, run_id: str, grant_id: GrantPath, action: grant_views.Action, now: NowDep
+) -> Response:
+    api: ApiClient = request.app.state.api
+    fields = await _form(request)
+    mode = fields.get("mode")
+    if action == "allow" and mode not in grant_views.MODES:
+        return await _run_panel(request, run_id, now, "grants", grant_error="Pick how long.")
+    try:
+        await api.decide_grant(run_id, grant_id, action, mode)
+    except ApiError as err:
+        return await _run_panel(request, run_id, now, "grants", grant_error=str(err))
+    if wants_fragment(request):
+        return await _run_panel(request, run_id, now, "grants")
+    return _moved(request, f"/runs/{run_id}/grants")
 
 
 @router.get("/runs/{run_id}/changes", response_class=HTMLResponse)
@@ -1955,6 +1996,7 @@ async def policy_shelf(
     request: Request, now: NowDep, kind: KindQuery = "all", q: SearchQuery = ""
 ) -> HTMLResponse:
     api: ApiClient = request.app.state.api
+    fragment = wants_fragment(request)
     try:
         every = await api.policies()
         shown = (
@@ -1962,14 +2004,39 @@ async def policy_shelf(
             if kind != "all" or q
             else every
         )
+        settings = None if fragment else await api.grant_settings()
     except ApiError as err:
         return failed(request, PAGES["policies"], err)
     return render(
         request,
         PAGES["policies"],
         documents.shelf(every),
-        template="partials/policies_body.html" if wants_fragment(request) else "policies.html",
+        template="partials/policies_body.html" if fragment else "policies.html",
+        grant_window=grant_views.window(settings, now) if settings else None,
         **_policy_list(shown, now, kind, q),
+    )
+
+
+# The strip redraws itself: with the api's refusal and what was typed, or with the new window.
+@router.post("/grant-settings", response_class=HTMLResponse)
+async def set_grant_window(request: Request, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    typed = (await _form(request)).get("window_minutes")
+    try:
+        settings, error = await api.set_grant_window(grant_views.minutes(typed)), ""
+    except (ValueError, ApiError) as err:
+        settings, error = None, grant_views.refused(err)
+    if not error and not wants_fragment(request):
+        return _moved(request, "/policies")
+    try:
+        settings = settings or await api.grant_settings()
+    except ApiError as err:
+        return failed(request, PAGES["policies"], err)
+    templates: Jinja2Templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/grant_window.html",
+        {"grant_window": grant_views.window(settings, now, error, typed if error else None)},
     )
 
 

@@ -1574,6 +1574,140 @@ form {
   color: var(--soft);
 }
 
+/* run grants */
+
+.run__body--grants {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.run__waiting {
+  color: var(--amber-text);
+}
+
+.grants__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--red-text);
+}
+
+.grants__request {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+}
+
+.grants__request + .grants__request {
+  border-top: 1px solid var(--divider);
+}
+
+.grants__what,
+.grants__left,
+.grants__right,
+.grants__answer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.grants__right {
+  flex-shrink: 0;
+}
+
+.grants__target {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.grants__meta,
+.grants__term {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.grants__said {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+}
+
+.grants__said-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.grants__reason {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.grants__hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.grants__list {
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+
+.grants__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+}
+
+.grant-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.grant-window__title {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.grant-window__text {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.grant-window__form {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--soft);
+}
+
+.grant-window > .grants__error {
+  flex-basis: 100%;
+}
+
+.grant-window__input {
+  width: 72px;
+  font-family: var(--font-mono);
+}
+
 /* run changes */
 
 .run__body--changes {

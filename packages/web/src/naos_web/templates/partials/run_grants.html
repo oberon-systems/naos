@@ -1,0 +1,108 @@
+{% from "components.html" import pill with context %}
+<div class="run__body run__body--grants" id="run-grants">
+    <div class="changes__banner tone-{{ "amber" if grants.waiting else "grey" }}">
+        <p class="changes__banner-title">
+            {{ grants.banner }}{% if grants.waiting %} · the Run keeps working{% endif %}
+        </p>
+        <p class="changes__banner-text">{{ grants.note }}</p>
+    </div>
+    {% if grants.error %}<p class="grants__error" role="alert">{{ grants.error }}</p>{% endif %}
+    {% if grants.waiting %}
+        <section class="card run__card" id="grants-waiting">
+            <div class="run__card-header">
+                <h3 class="run__card-title">WAITING FOR YOUR ANSWER · {{ grants.waiting | length }}</h3>
+            </div>
+            {% for asked in grants.waiting %}
+                <div class="grants__request" id="grant-{{ asked.id }}">
+                    <p class="grants__what">
+                        {{ pill(asked.kind, asked.tone) }}
+                        <span class="run__mono grants__target">{{ asked.target }}</span>
+                        <span class="grants__meta">#{{ asked.seq }} · {{ asked.asked }}</span>
+                    </p>
+                    <blockquote class="grants__said">
+                        <span class="grants__said-label">THE AGENT'S WORDS</span>
+                        <span class="grants__reason">“{{ asked.reason }}”</span>
+                    </blockquote>
+                    <p class="grants__hint">{{ asked.hint }}</p>
+                    {% if can("runs.operate") and grants.started %}
+                        <form class="grants__answer"
+                              method="post"
+                              action="/runs/{{ grants.run_id }}/grants/{{ asked.id }}/allow"
+                              hx-post="/runs/{{ grants.run_id }}/grants/{{ asked.id }}/allow"
+                              hx-target="#overlay">
+                            <button type="submit"
+                                    class="button button--secondary"
+                                    name="mode"
+                                    value="once">Allow once</button>
+                            <button type="submit"
+                                    class="button button--secondary"
+                                    name="mode"
+                                    value="timed">Allow for {{ grants.window }} min</button>
+                            <button type="submit"
+                                    class="button button--secondary"
+                                    name="mode"
+                                    value="run">Allow for this Run</button>
+                            <button type="submit"
+                                    class="button button--outline-danger"
+                                    formaction="/runs/{{ grants.run_id }}/grants/{{ asked.id }}/deny"
+                                    hx-post="/runs/{{ grants.run_id }}/grants/{{ asked.id }}/deny">Deny</button>
+                        </form>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </section>
+    {% endif %}
+    {% if grants.active %}
+        <section class="card run__card" id="grants-active">
+            <div class="run__card-header">
+                <h3 class="run__card-title">ACTIVE · {{ grants.active | length }}</h3>
+            </div>
+            <ul class="grants__list">
+                {% for held in grants.active %}
+                    <li class="grants__row" id="grant-{{ held.id }}">
+                        <span class="grants__left">
+                            {{ pill(held.kind, held.tone) }}
+                            <span class="run__mono grants__target">{{ held.target }}</span>
+                            <span class="grants__meta">#{{ held.seq }}{% if held.by %} · {{ held.by }}{% endif %}</span>
+                        </span>
+                        <span class="grants__right">
+                            <span class="grants__term">{{ held.term }}</span>
+                            {% if can("runs.operate") %}
+                                <form method="post"
+                                      action="/runs/{{ grants.run_id }}/grants/{{ held.id }}/revoke"
+                                      hx-post="/runs/{{ grants.run_id }}/grants/{{ held.id }}/revoke"
+                                      hx-target="#overlay">
+                                    <button type="submit"
+                                            class="button button--outline-danger button--small">Revoke</button>
+                                </form>
+                            {% endif %}
+                        </span>
+                    </li>
+                {% endfor %}
+            </ul>
+            <p class="changes__note">{{ grants.active_note }}</p>
+        </section>
+    {% endif %}
+    {% if grants.history %}
+        <section class="card run__card" id="grants-history">
+            <div class="run__card-header">
+                <h3 class="run__card-title">HISTORY</h3>
+            </div>
+            <ul class="grants__list">
+                {% for past in grants.history %}
+                    <li class="grants__row">
+                        <span class="grants__left">
+                            {{ pill(past.kind, past.tone) }}
+                            <span class="run__mono grants__target">{{ past.target }}</span>
+                            <span class="grants__meta">#{{ past.seq }}</span>
+                        </span>
+                        <span class="grants__right">
+                            {{ pill(past.status, past.status_tone) }}
+                            <span class="grants__meta">{{ past.note }}</span>
+                        </span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+</div>

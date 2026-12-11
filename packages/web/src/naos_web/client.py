@@ -126,6 +126,7 @@ class RunDetail:
     merge: Row | None
     model: Row | None
     checkpoints: list[Row]
+    grants: list[Row]
 
 
 @dataclass(frozen=True)
@@ -552,6 +553,27 @@ class ApiClient:
     async def delete_run(self, run_id: str) -> None:
         await self._request("DELETE", f"/runs/{run_id}")
 
+    async def grants(self, run_id: str) -> list[Row]:
+        rows: list[Row] = await self._call("GET", f"/runs/{run_id}/grants")
+        return rows
+
+    async def decide_grant(
+        self, run_id: str, grant_id: str, action: str, mode: str | None = None
+    ) -> Row:
+        body = {"mode": mode} if action == "allow" else None
+        path = f"/runs/{run_id}/grants/{grant_id}/{action}"
+        row: Row = await self._call("POST", path, json=body)
+        return row
+
+    async def grant_settings(self) -> Row:
+        row: Row = await self._call("GET", "/grant-settings")
+        return row
+
+    async def set_grant_window(self, minutes: int) -> Row:
+        body = {"window_minutes": minutes}
+        row: Row = await self._call("PUT", "/grant-settings", json=body)
+        return row
+
     async def profiles(self, query: str | None = None, policy: str | None = None) -> list[Row]:
         params = {"q": query} if query else {}
         if policy is not None:
@@ -755,7 +777,11 @@ class ApiClient:
         spec = run["spec"]
         kinds = ("mounts", "network", "mcp", "model")
         named = [spec[kind]["policy"] for kind in kinds if spec[kind]["policy"]]
-        (events, runners, images, policies, merge, model), checkpoints = await asyncio.gather(
+        (
+            (events, runners, images, policies, merge, model),
+            checkpoints,
+            grants,
+        ) = await asyncio.gather(
             asyncio.gather(
                 self.run_events(run_id),
                 self.runners(),
@@ -765,6 +791,7 @@ class ApiClient:
                 self._spent(run),
             ),
             self._checkpoints(run),
+            self.grants(run_id),
         )
         profile = await self._source_profile(run.get("profile_id"))
         holder = run["runner"]["id"] if run["runner"] else spec.get("runner")
@@ -779,6 +806,7 @@ class ApiClient:
             merge=merge,
             model=model,
             checkpoints=checkpoints,
+            grants=grants,
         )
 
     async def choices(self) -> Choices:

@@ -661,7 +661,7 @@ def list_runs(
         rows = [r for r in rows if r["runner"] and r["runner"]["id"] == runner]
     if image is not None:
         rows = [r for r in rows if r["spec"]["image"]["id"] == image]
-    return rows[:limit]
+    return [_pending(r) for r in rows[:limit]]
 
 
 @stub.get("/api/v1/runs/summary")
@@ -1781,10 +1781,102 @@ def _missing(what: str) -> JSONResponse:
     return _refused("not_found", 404)
 
 
+def grant(seq: int, kind: str, target: Row, status: str, ago: int, **fields: Any) -> Row:
+    return {
+        "id": f"grant_{seq:032x}",
+        "run_id": RUNS[0]["id"],
+        "seq": seq,
+        "kind": kind,
+        "target": target,
+        "reason": fields.pop("reason", "to finish the task"),
+        "status": status,
+        "code": None,
+        "mode": None,
+        "expires_at": None,
+        "decided_by": None,
+        "decided_at": None,
+        "created_at": NOW - ago,
+        "updated_at": NOW - ago,
+    } | fields
+
+
+DOCS = {"protocol": "https", "host": "docs.alpha.example.com"}
+GRANTS: dict[str, list[Row]] = {
+    RUNS[0]["id"]: [
+        grant(
+            1, "shell", {"capability": "git_diff"}, "allowed", 900, mode="run", decided_by="alpha"
+        ),
+        grant(
+            2,
+            "network",
+            {"protocol": "https", "host": "pypi.example.com"},
+            "allowed",
+            780,
+            mode="timed",
+            expires_at=NOW + 47 * 60,
+            decided_by="alpha",
+        ),
+        grant(3, "network", DOCS, "pending", 120, reason="I need the <b>alpha</b> API reference."),
+        grant(4, "mcp", {"server": "alpha", "tool": None}, "pending", 40),
+        grant(5, "network", {"protocol": "https", "host": "cdn.example.com"}, "denied", 300),
+        grant(6, "shell", {}, "refused", 200, code="grant_limit"),
+        grant(7, "network", {"protocol": "https", "host": "api.example.com"}, "used", 1080),
+        grant(8, "mcp", {"server": "beta", "tool": "*"}, "expired", 3700),
+    ]
+}
+GRANT_SETTINGS: Row = {"window_minutes": 60, "updated_by": None, "updated_at": None}
+DECIDED = {"allow": ("pending", "allowed"), "deny": ("pending", "denied")}
+
+
+def _pending(row: Row) -> Row:
+    held = GRANTS.get(row["id"], [])
+    return row | {"grants_pending": sum(1 for g in held if g["status"] == "pending")}
+
+
 @stub.get("/api/v1/runs/{run_id}", response_model=None)
 def get_run(run_id: str) -> Row | JSONResponse:
     found = next((row for row in RUNS if row["id"] == run_id), None)
-    return found if found else _missing(f"run {run_id}")
+    return _pending(found) if found else _missing(f"run {run_id}")
+
+
+@stub.get("/api/v1/runs/{run_id}/grants")
+def list_grants(run_id: str) -> list[Row]:
+    return GRANTS.get(run_id, [])
+
+
+# The api's own checks: an unknown grant, then one that is not in the state the action needs.
+@stub.post("/api/v1/runs/{run_id}/grants/{grant_id}/{action}", response_model=None)
+def decide_grant(
+    run_id: str, grant_id: str, action: str, body: Row | None = None
+) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/runs/{run_id}/grants/{grant_id}/{action}", body or {}, None))
+    found = next((g for g in GRANTS.get(run_id, []) if g["id"] == grant_id), None)
+    if found is None:
+        return _refused("grant_not_found", 404)
+    expected, target = DECIDED.get(action, ("allowed", "revoked"))
+    if found["status"] != expected:
+        code = "grant_not_pending" if expected == "pending" else "grant_not_active"
+        return _refused(code, 409)
+    found.update(status=target, decided_by="admin", decided_at=NOW, updated_at=NOW)
+    if action == "allow":
+        mode = (body or {})["mode"]
+        window = GRANT_SETTINGS["window_minutes"] * 60
+        found.update(mode=mode, expires_at=NOW + window if mode == "timed" else None)
+    return found
+
+
+@stub.get("/api/v1/grant-settings")
+def grant_settings() -> Row:
+    return GRANT_SETTINGS
+
+
+@stub.put("/api/v1/grant-settings", response_model=None)
+def set_grant_settings(body: Row) -> Row | JSONResponse:
+    WRITES.append(("PUT", "/grant-settings", body, None))
+    if not 1 <= body["window_minutes"] <= 1440:
+        return _refused("refused", 422)
+    GRANT_SETTINGS.update(window_minutes=body["window_minutes"], updated_by="admin", updated_at=NOW)
+    return GRANT_SETTINGS
 
 
 def _entry(path: str, change: str, kind: str = "file", **fields: Any) -> Row:

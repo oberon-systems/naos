@@ -1,4 +1,7 @@
 {% extends "list_page.html" %}
 {% block content %}
+    {% if grant_window %}
+        {% include "partials/grant_window.html" %}
+    {% endif %}
     {% include "partials/policies_body.html" %}
 {% endblock %}

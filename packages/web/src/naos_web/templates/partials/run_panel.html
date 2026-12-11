@@ -60,6 +60,10 @@
             <span class="run__mono">{{ run.elapsed }}</span>
             <span class="run__sep">·</span>
             <span>{{ run.attempt }}</span>
+            {% if grants_pending %}
+                <span class="run__sep">·</span>
+                <span class="run__waiting">{{ grants_pending }} grant request{{ "s" if grants_pending > 1 }} wait{{ "s" if grants_pending == 1 }}</span>
+            {% endif %}
         </p>
     </header>
     <nav class="run__tabs">
@@ -85,6 +89,12 @@
                hx-get="/runs/{{ run.id }}/changes"
                hx-target="#overlay">{{ changes_label }}</a>
         {% endif %}
+        {% if grants_label %}
+            <a class="run__tab{{ " run__tab--active" if tab == "grants" }}"
+               href="/runs/{{ run.id }}/grants"
+               hx-get="/runs/{{ run.id }}/grants"
+               hx-target="#overlay">{{ grants_label }}</a>
+        {% endif %}
     </nav>
     {% if tab == "terminal" %}
         {% include "partials/run_terminal.html" %}
@@ -96,6 +106,8 @@
         {% include "partials/run_changes.html" %}
     {% elif tab == "gates" %}
         {% include "partials/run_gates.html" %}
+    {% elif tab == "grants" and grants %}
+        {% include "partials/run_grants.html" %}
     {% else %}
         <div class="run__body" id="run-overview">
             <div class="run__column">

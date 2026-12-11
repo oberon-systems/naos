@@ -58,6 +58,7 @@ class RunRow:
     started: str
     duration: str
     action: Action
+    grants: str = ""
 
 
 @dataclass(frozen=True)
@@ -126,9 +127,14 @@ def run_rows(runs: list[Row], runners: list[Row], now: int) -> list[RunRow]:
                 started=format.ago(run["created_at"], now),
                 duration=format.duration(run["started_at"], run["finished_at"], now),
                 action=_action(run),
+                grants=_waiting(run.get("grants_pending") or 0),
             )
         )
     return rows
+
+
+def _waiting(count: int) -> str:
+    return f"{count} grant{'s' if count > 1 else ''}" if count else ""
 
 
 # A revoked runner says when it was revoked; a live or lapsed one says where its lease stands.

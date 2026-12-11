@@ -1,0 +1,30 @@
+<section class="card grant-window" id="grant-window">
+    <div>
+        <p class="grant-window__title">Grant window</p>
+        <p class="grant-window__text">{{ grant_window.note }}</p>
+    </div>
+    {% if can("policies.write") %}
+        <form class="grant-window__form"
+              method="post"
+              action="/grant-settings"
+              hx-post="/grant-settings"
+              hx-target="#grant-window"
+              hx-swap="outerHTML">
+            <input class="field__input grant-window__input"
+                   type="number"
+                   name="window_minutes"
+                   min="1"
+                   max="{{ grant_window.most }}"
+                   value="{{ grant_window.minutes }}"
+                   aria-label="Grant window in minutes">
+            <span>min · 1 to {{ grant_window.most }}</span>
+            <button type="submit" class="button button--secondary button--small">Save</button>
+            <span class="grants__meta">{{ grant_window.changed }}</span>
+        </form>
+    {% else %}
+        <p class="grant-window__form">
+            <span class="run__mono">{{ grant_window.minutes }}</span> min · <span class="grants__meta">{{ grant_window.changed }}</span>
+        </p>
+    {% endif %}
+    {% if grant_window.error %}<p class="grants__error" role="alert">{{ grant_window.error }}</p>{% endif %}
+</section>
