@@ -67,6 +67,16 @@ Views:
   merge. An entry an earlier checkpoint left out and the agent has not touched
   since carries a `left out before` pill, is counted on a card of its own and
   starts unselected, like a sensitive one;
+- grants: a Run whose agent asked for something carries a `Grants` tab, with
+  the count of waiting requests on the tab, in the header and as a pill in
+  the Runs list. Each request shows the kind, the target, when it was asked
+  and the agent's reason quoted under `THE AGENT'S WORDS`, as plain text, with
+  `Allow once`, `Allow for N min`, `Allow for this Run` and `Deny` for a user
+  holding `runs.operate` while the Run is STARTED. The grants in force are
+  listed with what is left of them and `Revoke`, and the rest under History
+  with how each ended; a refused request names its code in words. The
+  Policies page carries the grant window, set by a user holding
+  `policies.write` ([08](08-mcp-gate.md#grants));
 - profiles;
 - policies, immutable: find by id or digest, read the resolved document and who uses it, create one of each kind, and delete one that no profile names and no Run took, after a confirm; a policy in use opens a refusal instead;
 - models: the `model` policy kind with its providers, credential names and token budget (a new form starts at 2000000 input and 200000 output tokens, a provider starts as openai with its real URL, the next one added starts at the next API not yet in the form, picking another API among openai, anthropic and gemini changes the name and the URL unless one was typed, the credential is picked from the existing secrets and nothing else is accepted, a bad name is explained in words, the models of that API are offered beside any typed name, and an anthropic provider picks its access, api key or subscription, where a subscription offers only secrets with a mount and a `+ New secret` link that opens the secret form with Mount on, names the claude harness it needs and is tagged in the policy view; a Start models section picks the model each agent starts on, offering only models of the apis the agent speaks, with the first of them as the empty choice, shown as `first model · <name>`, and the policy view lists them), picked in the new-run dialog and the profile form; the Run overview shows calls and tokens spent against the budget and the last refusals;

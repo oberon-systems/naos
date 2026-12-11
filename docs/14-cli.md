@@ -56,9 +56,17 @@ The crate is `packages/cli` in the cargo workspace, with its modules under
 | `stop RUN` | stops a Run; its changes wait for a merge |
 | `merge RUN` | reviews and merges the changes of a stopped Run |
 | `merge RUN --now` | the same while the Run goes on, through a checkpoint |
+| `grants RUN` | lists what the agent asked for and what it holds, with the reason |
+| `grant RUN GRANT once\|timed\|run` | allows a request, named by its seq or id |
+| `deny RUN GRANT` | denies a request |
+| `revoke RUN GRANT` | takes an allowed grant back |
 
 `run` takes the newest image unless `--image` names one by id, name, version
 or `name:version`, and `--runner` asks for a runner by id.
+
+The agent writes the reason of a grant request, so `grants` prints it with
+every control and bidi character turned into a space: it cannot move the
+cursor or reorder the line it sits on ([08](08-mcp-gate.md#grants)).
 
 ## Credentials
 

@@ -91,6 +91,12 @@ describe, so a change and its event land or fail together.
 | `mcp_server_enabled` | operator | `name` only |
 | `mcp_tools_listed` | operator | `name`, the count of `tools` and the `runner_id` that listed them |
 | `console_attached` | operator | none; the Run is `run_id` |
+| `grant_refused` | runner | `grant_id` and the `code` a request was refused with on arrival |
+| `grant_allowed` | operator | `grant_id`, `kind`, `mode` and `expires_at`, null unless timed |
+| `grant_denied` | operator | `grant_id` |
+| `grant_revoked` | operator | `grant_id` |
+| `grant_expired` | system | `grant_id`, when its window ended or its Run left STARTED |
+| `grant_settings_changed` | operator | `window_minutes` and the window it replaced, `was` |
 | `runner_events_refused` | runner | `count` of the events in one batch that were invalid or named a Run the runner never held |
 
 A lease that expires fails its active Runs, and each of those is a
@@ -110,6 +116,9 @@ target, and appends it to its spool. The events are those of the runtime
 secrets of a Run ([08](08-mcp-gate.md#mounted-files)). `checkpoint_frozen`,
 `checkpoint_collected`, `checkpoint_conflict` and `checkpoint_applied` follow
 a checkpoint on the runner ([09](09-overlay-and-merge.md#checkpoints)).
+`grant_requested` carries an agent's request, its `grant_id`, `kind`, target
+and `reason`, and `grant_used` says a `once` grant spent its call
+([08](08-mcp-gate.md#grants)); the API acts on both as it stores them.
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails

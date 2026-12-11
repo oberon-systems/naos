@@ -663,6 +663,51 @@ mount policy never changes. The credentials of the desired state follow the
 held `model` document, so the key of a provider that was taken away is no
 longer issued.
 
+## Grants
+
+An agent asks for one host, shell capability or MCP server while its Run
+works ([08](08-mcp-gate.md#grants)); the runner sends the request up as a
+`grant_requested` event and the API files it in `run_grants`, one row per
+request with its `seq` within the Run. An operator answers it here.
+
+| Route | Feature | What it does |
+|---|---|---|
+| `GET /runs/{run_id}/grants` | any | the requests of the Run, oldest first |
+| `POST /runs/{run_id}/grants/{grant_id}/allow` | `runs.operate` | allows a pending request; the body is `{"mode": "once"}`, `timed` or `run` |
+| `POST /runs/{run_id}/grants/{grant_id}/deny` | `runs.operate` | denies a pending request |
+| `POST /runs/{run_id}/grants/{grant_id}/revoke` | `runs.operate` | takes an allowed grant back |
+| `GET /grant-settings` | any | the grant window in minutes, who set it and when |
+| `PUT /grant-settings` | `policies.write` | sets the window, `{"window_minutes": 1..1440}` |
+
+```bash
+curl -fsS "$api/api/v1/runs/$run/grants"
+curl -fsS "$api/api/v1/runs/$run/grants/$grant/allow" -d '{"mode": "timed"}'
+curl -fsS -X PUT "$api/api/v1/grant-settings" -d '{"window_minutes": 30}'
+```
+
+A grant's `status` is `pending`, `allowed`, `denied`, `used`, `expired`,
+`revoked` or `refused`, the last with a `code`. A `timed` grant takes the
+window that holds when it is allowed, as `expires_at`; a later change of the
+window leaves it alone. The window lives in `grant_settings`, one row, and
+is 60 minutes until an operator changes it. `decided_by` and `updated_by`
+keep the user's name. `GET /runs` and `GET /runs/{run_id}` carry
+`grants_pending`, the count of the Run's requests that wait.
+
+| Refusal | When |
+|---|---|
+| 404 `grant_not_found` | the Run has no such request |
+| 409 `grant_not_pending` | allow or deny of a request already answered |
+| 409 `grant_not_active` | revoke of a grant that is not in force |
+
+A request the API refuses on arrival is stored as `refused` with its code:
+`grant_invalid` for a malformed target, `host_*` for a host that cannot be
+used, `mcp_server_unknown` or `mcp_server_disabled`, `grant_limit` past 3
+pending or 32 in force, `grant_repeated` for one already pending or in
+force, and `grant_run_not_started`. The desired state carries the grants of
+the Run and the policies with the grant rules appended; a grant expires when
+its window ends or its Run leaves STARTED, and a deleted Run takes its rows
+with it.
+
 ## Profiles
 
 A profile is a named, reusable Run spec without `image` and `runner`: the

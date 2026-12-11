@@ -86,6 +86,7 @@ else. Every tool belongs to a server, the name a [rule](#rules) uses:
 | `read_file`, `list_dir`, `grep`, `git_status`, `git_diff` | `shell` | the shell policy grants that capability | [07](07-shell-gate.md) |
 | `http_request` | `network` | the network policy has an allow rule | [06](06-network-gate.md) |
 | `secrets__list`, `secrets__get` | `secrets` | a rule allows `list` or `get` | [Secrets](#secrets) |
+| `grants__request`, `grants__list` | `grants` | a rule allows `request` or `list` | [Grants](#grants) |
 | `<server>__<tool>` | `<server>` | the server lists it | [External servers](#external-servers) |
 
 A tool is listed only when some rule could allow a call of it as well. A Run
@@ -378,6 +379,72 @@ runner hands it to the Run's gate on its next reconcile pass:
 An agent that initialized without resources is not told the `resources`
 capability later; it still gets `notifications/tools/list_changed`, and the
 resource methods answer from then on.
+
+## Grants
+
+An agent that hits a closed gate may ask the operator for more, without a
+restart: one host, one shell capability or one MCP server. It asks through
+the built-in `grants` server, which an `mcp` rule has to allow like any
+other; a Run whose policy names no `grants` rule never sees the tools.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `grants__request` | `kind` (`network`, `shell` or `mcp`), the target, `reason` | the request id; the request waits |
+| `grants__list` | none | the requests of the Run with their state |
+
+The target is `protocol` and `host` for `network`, `capability` for
+`shell`, and `server` with an optional `tool` for `mcp`; a request without a
+`tool` asks for every tool of the server. A rule may pin `kind` with an
+`equals` constraint, so a policy can let an agent ask for hosts and nothing
+else. There is no kind for a secret: a secret the agent reads is granted by
+the policy alone ([Secrets](#secrets)).
+
+The request never waits for an answer. The runner writes it as a
+`grant_requested` audit event, which reaches the API through the spool
+([11](11-observability.md#runner-events)), and the API files it as pending
+or refuses it at once. The agent learns the answer from `grants__list`,
+which reads the requests the last desired state carried.
+
+The operator answers in the Run panel, with naos-cli or through the API
+([03](03-api-design.md#grants)), and allows a request in one of three modes:
+
+| Mode | What the agent gets |
+|---|---|
+| `once` | one call; the runner reports `grant_used` and the grant closes |
+| `timed` | calls until the grant window ends, 60 minutes by default |
+| `run` | calls until the Run ends |
+
+The API turns each grant in force into rules of the desired state,
+appended after the rules of the Run's own policy and marked with
+`grant: <id>`:
+
+- `network` adds an allow rule for the host to the network document and a
+  `network/http_request` rule limited to URLs on that host;
+- `shell` adds the capability under `grants` in the shell document and a
+  `shell/<capability>` rule;
+- `mcp` adds a `<server>/<tool>` or `<server>/*` rule, and attaches the
+  registered server when the Run does not hold it yet. Its credential is
+  issued to the runner like any other server's and reaches the broker only,
+  never the agent.
+
+A `once` rule carries `max_calls: 1`, and the broker charges a matching
+`once` rule before the policy's own rules, so the call is the grant's even
+when the policy allows the tool anyway. The host or capability the grant
+adds to its gate carries `once: true`, and the gate serves it only to the
+call charged to that grant: a second call is denied before the API hears of
+the first through `grant_used`.
+
+A `timed` rule and its gate entry carry
+`until`, the unix time they stop matching at, so a grant lapses on time
+even before the next reconcile pass. A deny rule of the Run's own policy
+still wins over a grant, and the swap follows [Live changes](#live-changes).
+
+A Run holds at most 3 pending requests and 32 grants in force; a request
+past either limit, a repeat of one that waits or holds, one on a Run that is
+not STARTED and one naming an unknown or disabled server are refused with a
+code the operator sees. The reason is cut to 300 characters and stripped of
+control and bidi characters. When a Run leaves STARTED, its pending and
+allowed grants expire.
 
 ## Credentials
 
