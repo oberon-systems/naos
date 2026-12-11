@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
-from naos_api import audit, checkpoints, consoles, direct_consoles, merges, runners
+from naos_api import audit, checkpoints, consoles, direct_consoles, grants, merges, runners
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.images.agents import Console
@@ -216,6 +216,8 @@ class DesiredRunOut(BaseModel):
     mounts: dict[str, str]
     merge: dict[str, Any] | None
     checkpoint: dict[str, Any] | None = None
+    # What the agent asked for and how it was answered, for its grants__list.
+    grants: list[dict[str, Any]] = []
 
 
 class DesiredStateOut(BaseModel):
@@ -231,6 +233,8 @@ def _issued(issued: dict[str, IssuedCredential]) -> dict[str, CredentialOut]:
         for name, item in issued.items()
     }
 
+
+GRANTS = frozenset({"grant_requested", "grant_used"})
 
 router = APIRouter(prefix="/runners")
 
@@ -303,6 +307,7 @@ def desired_runs(
                 mounts=item.mounts,
                 merge=item.merge,
                 checkpoint=item.checkpoint,
+                grants=item.grants,
             )
             for item in desired
         ],
@@ -422,7 +427,15 @@ def report_events(
     body: EventsIn, principal: PrincipalDep, session: SessionDep, now: NowDep
 ) -> EventsOut:
     events, invalid = audit.parse_events(body.events)
+    asked = [(event.id, event.event, event.fields) for event in events if event.event in GRANTS]
     accepted, refused = audit.ingest(session, principal.runner_id, events, now, invalid)
+    for event_id, name, fields in asked:
+        if event_id in refused:
+            continue
+        if name == "grant_requested":
+            grants.request(session, fields["run_id"], fields["grant_id"], fields, now)
+        else:
+            grants.used(session, fields["run_id"], fields["grant_id"], now)
     return EventsOut(accepted=accepted, refused=refused)
 
 

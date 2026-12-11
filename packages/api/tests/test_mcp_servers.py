@@ -77,13 +77,20 @@ def test_the_list_is_newest_first_with_the_built_in_servers(
 
     rows = client.get("/api/v1/mcp-servers").json()
 
-    assert [row["name"] for row in rows] == ["beta", "alpha", "shell", "network", "secrets"]
+    assert [row["name"] for row in rows] == [
+        "beta",
+        "alpha",
+        "shell",
+        "network",
+        "secrets",
+        "grants",
+    ]
     assert rows[1]["policies"] == [policy_id]
     assert rows[2]["policies"] == [policy_id]
     assert all(row["kind"] == "built-in" and row["url"] is None for row in rows[2:])
 
 
-@pytest.mark.parametrize("name", ["shell", "network", "secrets"])
+@pytest.mark.parametrize("name", ["shell", "network", "secrets", "grants"])
 def test_a_built_in_server_cannot_be_created_changed_or_disabled(
     client: TestClient, name: str
 ) -> None:

@@ -216,3 +216,13 @@ class ContentUnavailableError(DomainError):
 class SizeError(DomainError):
     code = "console_size_invalid"
     status = 422
+
+
+class GrantStateError(RefusalError):
+    code = "grant_not_pending"
+    status = 409
+
+
+class GrantRunError(RefusalError):
+    code = "grant_run_not_started"
+    status = 409

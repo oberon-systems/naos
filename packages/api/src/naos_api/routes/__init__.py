@@ -13,6 +13,7 @@ from naos_api.routes.deps import (
     validation_error_handler,
 )
 from naos_api.routes.direct_consoles import router as _direct_consoles_router
+from naos_api.routes.grants import router as _grants_router
 from naos_api.routes.images import router as _images_router
 from naos_api.routes.mcp_servers import router as _mcp_servers_router
 from naos_api.routes.policies import router as _policies_router
@@ -27,6 +28,7 @@ from naos_api.routes.wake import runner_router as runner_wake_router
 api_router = APIRouter()
 api_router.include_router(_runs_router)
 api_router.include_router(_checkpoints_router)
+api_router.include_router(_grants_router)
 api_router.include_router(_runners_router)
 api_router.include_router(_direct_consoles_router)
 api_router.include_router(_policies_router)

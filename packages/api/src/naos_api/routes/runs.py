@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
-from naos_api import consoles, gates, merges, runs
+from naos_api import consoles, gates, grants, merges, runs
 from naos_api.auth import Requires
 from naos_api.clock import NowDep
 from naos_api.features import Feature
@@ -71,6 +71,7 @@ class RunRead(BaseModel):
     workspace: str | None = None
     runner: RunnerRef | None = None
     merge: MergeSummary | None = None
+    grants_pending: int = 0
     created_at: int
     updated_at: int
     started_at: int | None = None
@@ -183,7 +184,7 @@ def list_runs(
     offset: Annotated[int, Query(ge=0, le=MAX_INT)] = 0,
 ) -> list[RunRead]:
     page = runs.list_runs(session, run_status, state, limit, offset, runner, image, profile, policy)
-    return [RunRead.viewed(view) for view in runs.view_runs(session, page)]
+    return _pending(session, [RunRead.viewed(view) for view in runs.view_runs(session, page)])
 
 
 # Declared before /runs/{run_id}, which would otherwise take "summary" for an id.
@@ -195,7 +196,12 @@ def run_summary(session: SessionDep) -> RunSummaryRead:
 @router.get("/runs/{run_id}")
 def get_run(run_id: str, session: SessionDep) -> RunRead:
     run = runs.get_run(session, run_id)
-    return _held(session, RunRead.viewed(runs.view_runs(session, [run])[0]))
+    return _held(session, _pending(session, [RunRead.viewed(runs.view_runs(session, [run])[0])])[0])
+
+
+def _pending(session: Session, reads: list[RunRead]) -> list[RunRead]:
+    counts = grants.pending_counts(session, [read.id for read in reads])
+    return [read.model_copy(update={"grants_pending": counts.get(read.id, 0)}) for read in reads]
 
 
 def _held(session: Session, read: RunRead) -> RunRead:

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, func, or_, select, update
 
-from naos_api import audit, runs
+from naos_api import audit, grants, runs
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.agents import Console
 from naos_api.images.service import check_image, consoles_of
@@ -99,6 +99,7 @@ class DesiredRun:
     mounts: dict[str, str]
     merge: dict[str, Any] | None
     checkpoint: dict[str, Any] | None
+    grants: list[dict[str, Any]]
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -593,7 +594,8 @@ def desired_state(
     assigned = session.exec(statement).all()
     desired: list[DesiredRun] = []
     for run in assigned:
-        policies = _policies(session, run)
+        grants.expire(session, run.id, now)
+        policies = grants.layered(session, run, _policies(session, run), now)
         credentials, secrets, mounts = _credentials(
             session, runner_id, run, policies, now, credential_ttl
         )
@@ -609,6 +611,7 @@ def desired_state(
                 mounts=mounts,
                 merge=_decision(session, run),
                 checkpoint=_checkpoint(session, run),
+                grants=grants.wire(grants.list_held(session, run.id)),
             )
         )
     session.commit()

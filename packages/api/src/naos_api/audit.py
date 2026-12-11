@@ -114,6 +114,12 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "group_member_added": frozenset({"group_id", "group", "user_id", "user"}),
     "group_member_removed": frozenset({"group_id", "group", "user_id", "user"}),
     "runner_events_refused": frozenset({"count"}),
+    "grant_refused": frozenset({"grant_id", "code"}),
+    "grant_allowed": frozenset({"grant_id", "kind", "mode", "expires_at"}),
+    "grant_denied": frozenset({"grant_id"}),
+    "grant_revoked": frozenset({"grant_id"}),
+    "grant_expired": frozenset({"grant_id"}),
+    "grant_settings_changed": frozenset({"window_minutes", "was"}),
 }
 
 _VM = {"vm_id": Id, "run_id": Id}
@@ -179,6 +185,18 @@ RUNNER_EVENTS: dict[str, dict[str, Any]] = {
         "duration_ms": Count,
         "category": Name,
     },
+    "grant_requested": _RUN
+    | {
+        "grant_id": Id,
+        "kind": Name,
+        "protocol": Name | None,
+        "host": Name | None,
+        "server": Name | None,
+        "tool": Name | None,
+        "capability": Name | None,
+        "reason": Text,
+    },
+    "grant_used": _RUN | {"grant_id": Id},
     "audit_dropped": {"dropped": Count},
 }
 

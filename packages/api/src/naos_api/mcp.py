@@ -14,7 +14,7 @@ MAX_ARGUMENTS = 16
 MAX_CONSTRAINT = 4096
 MAX_DEPTH = 8
 MAX_URL = 2048
-BUILT_IN = ("shell", "network", "secrets")
+BUILT_IN = ("shell", "network", "secrets", "grants")
 
 ServerName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
 # A trailing * names every tool that starts with what precedes it.
@@ -42,6 +42,18 @@ TOOLS: dict[str, dict[str, dict[str, str]]] = {
         "http_request": {"method": "string", "url": "string", "headers": "object", "body": "string"}
     },
     "secrets": {"list": {}, "get": {"name": "string"}},
+    "grants": {
+        "request": {
+            "kind": "string",
+            "protocol": "string",
+            "host": "string",
+            "server": "string",
+            "tool": "string",
+            "capability": "string",
+            "reason": "string",
+        },
+        "list": {},
+    },
 }
 SECRET_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _JSON_TYPES = ("string", "number", "integer", "boolean", "object", "array", "null")

@@ -167,6 +167,37 @@ class RunCheckpoint(SQLModel, table=True):
     updated_at: int = Field(default_factory=now_ts)
 
 
+class RunGrant(SQLModel, table=True):
+    __tablename__ = "run_grants"
+    __table_args__ = (UniqueConstraint("run_id", "seq"),)
+
+    id: str = Field(primary_key=True)
+    run_id: str = Field(index=True)
+    seq: int
+    kind: str
+    target: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    reason: str
+    status: str
+    code: str | None = None
+    mode: str | None = None
+    expires_at: int | None = None
+    # The registry entry of a granted mcp server, copied when the grant was allowed.
+    server: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    decided_by: str | None = None
+    decided_at: int | None = None
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+
+
+class GrantSettings(SQLModel, table=True):
+    __tablename__ = "grant_settings"
+
+    id: int = Field(primary_key=True)
+    window_minutes: int
+    updated_by: str | None = None
+    updated_at: int = Field(default_factory=now_ts)
+
+
 # The value lives on the table class only, so nothing built from SecretMeta can carry it.
 class SecretMeta(SQLModel):
     id: str = Field(primary_key=True)
