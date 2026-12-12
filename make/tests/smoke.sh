@@ -2207,7 +2207,16 @@ if sorted(agents) != ["claude", "codex", "gemini", "goose", "kimi", "opencode", 
     sys.exit(f"the image does not state its seven agents: {sorted(agents)}")
 if agents["codex"]["apis"] != ["openai"] or not agents["claude"]["subscription"]:
     sys.exit(f"the manifest misstates codex or claude: {agents}")
-' "$manifest" || fail "the registered image does not carry the agents and console of its manifest"
+tags = sorted(json.loads(sys.argv[1]).get("tags", ["agent"]))
+got = image["tags"]
+if got != tags or "agent" not in tags:
+    sys.exit(f"the image is tagged {got}, its manifest states {tags}")
+' "$manifest" || fail "the registered image does not carry the agents, console and tags of its manifest"
+    acurl -fsS "$api/api/v1/images?tag=sandbox" | "$VENV/bin/python" -c '
+import json, sys
+if any(image["id"] == "naos-agents" for image in json.load(sys.stdin)):
+    sys.exit(1)
+' || fail "the agent image is listed among the sandbox images"
 }
 
 image_status() {
