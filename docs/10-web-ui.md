@@ -54,6 +54,12 @@ Views:
   character spelled out as `\u202e` or `\x1b`, so the name on screen is the
   name that is merged;
 - merge approval;
+- suspend: the Run panel of a started Run carries `Suspend` and, once it is
+  suspended, `Resume`, for a user holding `runs.operate`; neither asks to
+  confirm, since each undoes the other. A suspended Run shows `SUSPENDED` in
+  the panel and the Runs list, the State fact names who paused it, the
+  terminal says it waits for a resume, `Merge now` is off and `Stop run`
+  still works ([03](03-api-design.md#suspending-runs));
 - merge now: the Run panel of a started Run carries `Merge now`, which asks
   for a checkpoint after a confirm ([09](09-overlay-and-merge.md#checkpoints)).
   When the API would refuse it, the button is off and its tooltip says why:

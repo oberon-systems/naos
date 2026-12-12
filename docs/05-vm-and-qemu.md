@@ -190,6 +190,7 @@ one connection per VM and shares it between the console size and the freeze.
 | `{"cols": n, "rows": n, "redraw": true}` | the same, then has tmux draw the screen again for a new viewer |
 | `{"freeze": "<id>"}` | `sync -f` and `fsfreeze -f` on `/run/naos/upper`, then answers `{"frozen": "<id>"}`, or `{"failed": "<id>"}` |
 | `{"thaw": "<id>"}` | `fsfreeze -u`, then answers `{"thawed": "<id>"}` |
+| `{"clock": n}` | sets the time to `n` seconds since the epoch, once the runner resumed a paused VM |
 
 A frozen disk stalls every writer in the guest, so it never stays frozen for
 long: the guest thaws when the runner says `thaw`, closes the port or stays
@@ -200,6 +201,21 @@ applies. The freeze is what a checkpoint needs
 ([09](09-overlay-and-merge.md#taking-the-copy)), and an image whose guest
 handles it says `"checkpoint": true` in its manifest
 ([03](03-api-design.md#agents-of-an-image)).
+
+## Suspend
+
+A suspended Run keeps its VM, paused: the runner sends QMP `stop`, and `cont`
+on resume ([04](04-runner-design.md#suspend)). The vCPUs stop and nothing in
+the guest runs, but the RAM stays with QEMU, so the Run keeps its slot on the
+runner. tmux, the session and the overlay are kept as they were, a runner
+restart leaves the pause as it found it, and a host reboot ends the VM like
+any other.
+
+The VM is not saved to a file. QEMU 8.2 cannot migrate a vhost-user-fs device,
+and the workspace and the mounted secrets are both one. kvmclock does not
+advance while the VM is paused, so after `cont` the runner tells the guest the
+time over the control port. An image built before that ignores the line, and
+its clock lags by the time it was paused.
 
 ## Agent
 

@@ -225,6 +225,8 @@ GET /api/v1/runs
 GET /api/v1/runs/summary
 GET /api/v1/runs/{run_id}
 POST /api/v1/runs/{run_id}/stop
+POST /api/v1/runs/{run_id}/suspend
+POST /api/v1/runs/{run_id}/resume
 DELETE /api/v1/runs/{run_id}
 POST /api/v1/runs/{run_id}/policies
 GET /api/v1/runners
@@ -298,6 +300,7 @@ beside the Run itself, resolved by the API rather than by the caller:
 | `policy_history` | On `GET /runs/{run_id}` only: every policy change of the Run, oldest first, as `seq`, `kind`, `previous_id`, `policy_id`, the `document` the Run took and `created_at` |
 | `profile_id` | The profile the spec was copied from, or null |
 | `merge` | `changed` and `conflicts` of the collected diff, or null |
+| `suspended_at`, `suspended_by` | When and by whom the Run was suspended, or null ([Suspending runs](#suspending-runs)) |
 | `started_at` | When the Run reached STARTING, or null while it queues |
 | `finished_at` | When it reached a terminal state, or null |
 
@@ -1013,6 +1016,7 @@ need `runs.merge`.
   | Code | Why |
   |---|---|
   | `checkpoint_run_not_started` | the Run is not STARTED |
+  | `checkpoint_run_suspended` | the Run is suspended |
   | `checkpoint_workspace_read_only` | the Run has no `rw` workspace |
   | `checkpoint_merge_never` | the merge policy is `never` |
   | `checkpoint_image_cannot_freeze` | the image's manifest does not say `"checkpoint": true` |
@@ -1041,6 +1045,34 @@ runner took, and writes `checkpoint_content_viewed` with `seq`, `path` and
 curl -fsS -X POST "$api/api/v1/runs/$run/checkpoints"
 curl -fsS "$api/api/v1/runs/$run/checkpoints/1"
 curl -fsS "$api/api/v1/runs/$run/checkpoints/1/merge" -d '{"paths": ["notes.txt"]}'
+```
+
+## Suspending runs
+
+A suspended Run stays STARTED while the runner holds its VM paused
+([05](05-vm-and-qemu.md#suspend)). Both routes need `runs.operate`, answer
+with the Run and wake its runner.
+
+- `POST /api/v1/runs/{run_id}/suspend` keeps who suspended the Run and when in
+  `run_suspensions`, writes `run_suspended` and sets `suspended` in the
+  desired state ([Runner interface](#runner-interface)). A Run already
+  suspended answers as it is.
+- `POST /api/v1/runs/{run_id}/resume` deletes that row and writes
+  `run_resumed`; a Run that is not suspended answers as it is.
+
+| Code | Status | Why |
+|---|---|---|
+| `suspend_run_not_started` | 409 | the Run is not STARTED |
+| `checkpoint_open` | 409 | a suspend while the Run has a checkpoint open; the guest could not freeze its disk |
+
+The suspension ends with STARTED: a stop, a failure or a lapsed lease delete
+the row, and the stop powers the VM down. A suspended Run keeps its slot and
+its credentials, and its grants run on: a timed one still ends when its window
+does. Nothing ends a suspension but a resume or the end of the Run.
+
+```bash
+curl -fsS -X POST "$api/api/v1/runs/$run/suspend"
+curl -fsS -X POST "$api/api/v1/runs/$run/resume"
 ```
 
 ## Runner interface

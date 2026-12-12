@@ -37,7 +37,7 @@ The crate is `packages/cli` in the cargo workspace, with its modules under
 | `api` | the HTTP client, the transport rules, request signing and credential renewal |
 | `sign` | the operator signature, HMAC-SHA256 over method, target, time, nonce and body hash |
 | `store` | the session file under `$XDG_STATE_HOME/naos-cli/` |
-| `commands` | login, whoami, profiles, run, runs, stop |
+| `commands` | login, whoami, profiles, run, runs, stop, suspend, resume |
 | `console` | raw mode through `rustix`, the attach socket, resize and detach |
 | `merge` | the final merge and the checkpoint merge, with the picker in `merge/pick.rs` |
 | `diff` and `content` | reading both sides of an entry in ranges and showing their difference |
@@ -54,6 +54,8 @@ The crate is `packages/cli` in the cargo workspace, with its modules under
 | `runs` | lists the Runs, `--state active`, `queued`, `waiting_merge` or `failed` |
 | `attach RUN` | works in the console of a Run |
 | `stop RUN` | stops a Run; its changes wait for a merge |
+| `suspend RUN` | pauses a started Run's VM; `runs` shows it SUSPENDED |
+| `resume RUN` | lets a suspended Run's VM go on |
 | `merge RUN` | reviews and merges the changes of a stopped Run |
 | `merge RUN --now` | the same while the Run goes on, through a checkpoint |
 | `grants RUN` | lists what the agent asked for and what it holds, with the reason |
@@ -147,5 +149,5 @@ a fake socket, the direct dial and its certificate pin, the content reader and
 the picker. The smoke test (`make smoke`) drives the built binary against a
 real stack: login, profiles, `run --detach`, attach through a pseudo-terminal
 both straight from the runner and through the API, `merge --now` with `--list`,
-`--diff` and `--path`, stop, the final `merge --list` and `--all`, and
-logout.
+`--diff` and `--path`, suspend, resume, stop of a suspended Run, the final
+`merge --list` and `--all`, and logout.

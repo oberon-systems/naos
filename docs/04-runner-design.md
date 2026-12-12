@@ -109,7 +109,7 @@ it drops. While the runtime cannot list VMs, the heartbeat offers capacity
 | PENDING | dead | destroy it, then claim and create |
 | STARTING | running or missing | create or reuse the VM, report STARTED |
 | STARTING | dead | destroy it, then create |
-| STARTED | running | refresh the gates, apply a changed mcp policy, reattach the MCP session, take or apply an open checkpoint |
+| STARTED | running | refresh the gates, apply a changed mcp policy, reattach the MCP session, take or apply an open checkpoint, pause or resume the VM ([Suspend](#suspend)) |
 | STARTED | dead or missing | report FAILED `vm lost`, destroy a dead VM |
 | STOPPING | any | stop the VM, report COLLECTING |
 | COLLECTING | running or dead | apply a decided checkpoint first, then collect the workspace diff once and report it; on failure report FAILED `collection failed` |
@@ -241,7 +241,7 @@ the same when it cannot reach the helper of a VM it finds running. The helper
 exits when QEMU does, and on any error of its own.
 
 The runtime writes audit events `image_cached`, `image_rejected`,
-`vm_created`, `vm_stopped`, `vm_destroyed`, `network_policy_configured`,
+`vm_created`, `vm_stopped`, `vm_suspended`, `vm_resumed`, `vm_destroyed`, `network_policy_configured`,
 `shell_policy_configured`, `mcp_policy_configured`,
 `mcp_credentials_updated`, `mcp_attached`, `mcp_rejected`, `mcp_call`,
 `secret_mounted` and `secret_file_read` (each with `name`),
@@ -257,6 +257,24 @@ Each event also goes to the audit spool, which the agent posts to the API
 after every reconcile cycle and trims once the API took it
 ([11](11-observability.md#runner-spool)). A failed post keeps the spool for
 the next cycle; fencing does not wait for it.
+
+## Suspend
+
+The desired state of a STARTED Run carries `suspended`
+([03](03-api-design.md#suspending-runs)). Each pass asks QEMU for its
+`query-status`. A suspended Run whose VM is `running` gets `stop`, and
+`vm_suspended` is written. A Run no longer suspended whose VM is `paused` gets
+`cont`, `vm_resumed` is written, and the guest is told the time over the
+control port ([05](05-vm-and-qemu.md#control-port)). Any other status, such as
+`io-error` after a full disk, is QEMU's own and is left alone. A pause that
+fails is logged and tried again on the next pass; the gates are refreshed
+either way.
+
+The gates, the MCP session and the secrets helper stay as they are while the
+VM is paused. Stopping a paused VM resumes it first, so the guest sees the
+power button. A runner restart finds the VM paused and leaves it so until the
+API says otherwise, and the lease fence destroys a paused VM like a running
+one.
 
 ## Checkpoints
 
