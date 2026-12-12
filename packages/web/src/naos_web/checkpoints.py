@@ -74,6 +74,8 @@ def merge_now(
 ) -> MergeNow | None:
     if run["status"] != "STARTED":
         return None
+    if run.get("suspended_at"):
+        return MergeNow("The run is suspended: resume it first.")
     opened = open_of(checkpoints)
     if not _writable(policies):
         return MergeNow("The run has no writable workspace: nothing it writes reaches the host.")

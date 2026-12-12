@@ -371,3 +371,44 @@ def test_a_run_opens_once_its_policy_is_deleted(
 
     assert response.status_code == 200
     assert f'hx-get="/policies/{MODELPOL}"' not in response.text
+
+
+def test_a_started_run_offers_suspend_and_a_suspended_one_resume(
+    client: TestClient, writes: list[tuple[str, str, dict[str, object], str | None]]
+) -> None:
+    started = client.get(f"/runs/{STARTED}", headers=HX).text
+    assert f'hx-post="/runs/{STARTED}/suspend"' in started
+    assert (
+        'hx-post="/runs/run_1e0c6b/suspend"' not in client.get(f"/runs/{FAILED}", headers=HX).text
+    )
+
+    suspended = client.post(f"/runs/{STARTED}/suspend", headers=HX).text
+
+    assert ">SUSPENDED</span>" in suspended
+    assert f'hx-post="/runs/{STARTED}/resume"' in suspended
+    assert f'hx-get="/runs/{STARTED}/stop"' in suspended
+    assert _facts(suspended)["State"] == "SUSPENDED · paused by alpha"
+    terminal = client.get(f"/runs/{STARTED}/terminal", headers=HX).text
+    assert "suspended: resume the run to go on" in terminal
+    assert ">SUSPENDED</span>" in client.get("/runs").text
+
+    resumed = client.post(f"/runs/{STARTED}/resume", headers=HX).text
+
+    assert ">STARTED</span>" in resumed
+    assert [path for _, path, *_ in writes] == [
+        f"/runs/{STARTED}/suspend",
+        f"/runs/{STARTED}/resume",
+    ]
+
+
+def test_without_htmx_suspend_comes_back_to_the_run(client: TestClient) -> None:
+    response = client.post(f"/runs/{STARTED}/suspend", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/runs/{STARTED}"
+
+
+def test_a_refused_suspend_is_worded(client: TestClient) -> None:
+    body = client.post(f"/runs/{FAILED}/suspend", headers=HX).text
+
+    assert "only a started Run can be suspended or resumed" in body

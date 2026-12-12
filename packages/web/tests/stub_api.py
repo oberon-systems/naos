@@ -1008,6 +1008,26 @@ def stop(run_id: str) -> Row:
     return RUNS[0]
 
 
+@stub.post("/api/v1/runs/{run_id}/suspend", response_model=None)
+def suspend(run_id: str) -> Row | JSONResponse:
+    return _hold(run_id, "suspend")
+
+
+@stub.post("/api/v1/runs/{run_id}/resume", response_model=None)
+def resume(run_id: str) -> Row | JSONResponse:
+    return _hold(run_id, "resume")
+
+
+def _hold(run_id: str, action: str) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/runs/{run_id}/{action}", {}, None))
+    row = next(row for row in RUNS if row["id"] == run_id)
+    if row["status"] != "STARTED":
+        return _refused("suspend_run_not_started", 409)
+    paused = action == "suspend"
+    row["suspended_at"], row["suspended_by"] = (NOW, "alpha") if paused else (None, None)
+    return row
+
+
 @stub.delete("/api/v1/runs/{run_id}", response_model=None)
 def delete_run(run_id: str) -> Response:
     WRITES.append(("DELETE", f"/runs/{run_id}", {}, None))

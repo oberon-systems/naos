@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 Tone = Literal["blue", "green", "amber", "red", "grey", "faint", "violet"]
@@ -218,6 +218,7 @@ STATUS_TONE: dict[str, Tone] = {
     "PENDING": "grey",
     "STARTING": "blue",
     "STARTED": "blue",
+    "SUSPENDED": "violet",
     "STOPPING": "blue",
     "COLLECTING": "blue",
     "WAITING_MERGE": "amber",
@@ -498,6 +499,12 @@ EXITS: tuple[tuple[str, str], ...] = (
 FENCING = "an expired lease fences its runs"
 
 FINISHED = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
+
+
+def shown_status(run: dict[str, Any]) -> str:
+    """A suspended Run is STARTED to the api, with its VM paused; screens name it apart."""
+    return "SUSPENDED" if run.get("suspended_at") else str(run["status"])
+
 
 # The states POST /runs/{id}/stop moves; the api answers the rest with the Run unchanged.
 STOPPABLE = frozenset({"PENDING", "STARTING", "STARTED"})

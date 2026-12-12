@@ -168,6 +168,8 @@ REFUSALS = {
     "checkpoint_merge_never": "Refused: the Run's merge policy is never.",
     "checkpoint_image_cannot_freeze": "Refused: the Run's image cannot freeze its workspace.",
     "checkpoint_open": "Refused: the Run already has a checkpoint open.",
+    "checkpoint_run_suspended": "Refused: the Run is suspended. Resume it first.",
+    "suspend_run_not_started": "Refused: only a started Run can be suspended or resumed.",
     "checkpoint_not_waiting": "Refused: the checkpoint has moved on. Reload the page.",
     "checkpoint_undecided": "Refused: the checkpoint has no decision to apply.",
     "checkpoint_decided": "Refused: the checkpoint already has a decision.",

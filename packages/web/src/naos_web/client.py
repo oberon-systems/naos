@@ -550,6 +550,14 @@ class ApiClient:
         row: Row = await self._call("POST", f"/runs/{run_id}/stop")
         return row
 
+    async def suspend_run(self, run_id: str) -> Row:
+        row: Row = await self._call("POST", f"/runs/{run_id}/suspend")
+        return row
+
+    async def resume_run(self, run_id: str) -> Row:
+        row: Row = await self._call("POST", f"/runs/{run_id}/resume")
+        return row
+
     async def delete_run(self, run_id: str) -> None:
         await self._request("DELETE", f"/runs/{run_id}")
 

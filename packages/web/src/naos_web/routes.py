@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from http import HTTPStatus
@@ -102,6 +102,7 @@ from naos_web.pages import (
     ListPage,
     Summary,
     TileValue,
+    shown_status,
 )
 from naos_web.refusals import REFUSALS
 from naos_web.rows import (
@@ -646,7 +647,7 @@ async def _run_panel(
         entry_note=changes.ENTRY_NOTE,
         sensitive_note=changes.SENSITIVE_NOTE,
         rejected_note=changes.REJECTED_NOTE,
-        terminal=terminal_view(request, run_id, detail.run["status"]),
+        terminal=terminal_view(request, run_id, shown_status(detail.run)),
         log_kinds=LOG_KINDS,
         log_kind=kind,
         log_rows=events.log_rows(detail.events, detail.runners, kind),
@@ -746,7 +747,7 @@ async def run_terminal(
         PAGES["runs"],
         template="run_terminal_window.html",
         run=_detail_row(detail, now),
-        terminal=terminal_view(request, run_id, detail.run["status"]),
+        terminal=terminal_view(request, run_id, shown_status(detail.run)),
     )
 
 
@@ -1288,6 +1289,28 @@ async def stop_run(request: Request, run_id: str, now: NowDep) -> Response:
     api: ApiClient = request.app.state.api
     try:
         await api.stop_run(run_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["runs"], err)
+    if wants_fragment(request):
+        return await run(request, run_id, now)
+    return _reopen(request, run_id)
+
+
+@router.post("/runs/{run_id}/suspend", response_class=HTMLResponse)
+async def suspend_run(request: Request, run_id: str, now: NowDep) -> Response:
+    return await _pause(request, run_id, now, request.app.state.api.suspend_run)
+
+
+@router.post("/runs/{run_id}/resume", response_class=HTMLResponse)
+async def resume_run(request: Request, run_id: str, now: NowDep) -> Response:
+    return await _pause(request, run_id, now, request.app.state.api.resume_run)
+
+
+async def _pause(
+    request: Request, run_id: str, now: int, call: Callable[[str], Awaitable[Row]]
+) -> Response:
+    try:
+        await call(run_id)
     except ApiError as err:
         return failed_overlay(request, PAGES["runs"], err)
     if wants_fragment(request):

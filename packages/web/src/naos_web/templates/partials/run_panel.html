@@ -26,6 +26,15 @@
                     {% endif %}
                 {% endif %}
                 {% if can("runs.operate") %}
+                    {% if run.suspendable or run.resumable %}
+                        {% set hold = "suspend" if run.suspendable else "resume" %}
+                        <form method="post"
+                              action="/runs/{{ run.id }}/{{ hold }}"
+                              hx-post="/runs/{{ run.id }}/{{ hold }}"
+                              hx-target="#overlay">
+                            <button class="button button--secondary" type="submit">{{ hold | capitalize }}</button>
+                        </form>
+                    {% endif %}
                     {% if run.stoppable %}
                         <a class="button button--secondary"
                            href="/runs/{{ run.id }}/stop"

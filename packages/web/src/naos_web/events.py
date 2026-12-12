@@ -331,6 +331,8 @@ API: dict[str, Schema] = {
         lambda d: d["to"] == "FAILED",
     ),
     "run_stop_requested": Schema({"status": _text}, _data(lambda d: f"while {d['status']}")),
+    "run_suspended": Schema({}, lambda row: "the vm pauses"),
+    "run_resumed": Schema({}, lambda row: "the vm goes on"),
     "run_deleted": Schema(
         {"seq": _count, "status": _text}, _data(lambda d: f"#{d['seq']} {d['status']}")
     ),
@@ -480,6 +482,8 @@ RUNNER: dict[str, Schema] = {
     "orphan_destroyed": Schema({}, _vm),
     "vm_created": Schema({}, _vm),
     "vm_stopped": Schema({}, _vm),
+    "vm_suspended": Schema({}, _vm),
+    "vm_resumed": Schema({}, _vm),
     "vm_destroyed": Schema({}, _vm),
     "changes_archived": Schema({}, _vm),
     "console_attached": Schema({}, _vm),

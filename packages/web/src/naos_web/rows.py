@@ -19,6 +19,7 @@ from naos_web.pages import (
     Summary,
     TileValue,
     Tone,
+    shown_status,
 )
 
 Row = dict[str, Any]
@@ -117,8 +118,8 @@ def run_rows(runs: list[Row], runners: list[Row], now: int) -> list[RunRow]:
             RunRow(
                 id=run["id"],
                 seq=run["seq"],
-                status=run["status"],
-                tone=STATUS_TONE[run["status"]],
+                status=shown_status(run),
+                tone=STATUS_TONE[shown_status(run)],
                 workspace=run["workspace"] or format.DASH,
                 image=f"{image['id']} \u00b7 {image['digest'].removeprefix('sha256:')[:12]}",
                 secondary=_secondary(run),
@@ -458,6 +459,8 @@ class RunDetailRow:
     elapsed: str
     attempt: str
     stoppable: bool
+    suspendable: bool
+    resumable: bool
     deletable: bool
     profile_id: str | None
     run: list[Fact]
@@ -480,6 +483,8 @@ def _image(ref: Row, images: list[Row]) -> str:
 
 
 def _state(run: Row) -> str:
+    if run.get("suspended_at"):
+        return f"SUSPENDED \u00b7 paused by {run['suspended_by']}"
     if run["status_reason"]:
         return f"{run['status']} \u00b7 {run['status_reason']}"
     if run["runner"]:
@@ -629,8 +634,8 @@ def run_detail(
     return RunDetailRow(
         id=run["id"],
         seq=run["seq"],
-        status=run["status"],
-        tone=STATUS_TONE[run["status"]],
+        status=shown_status(run),
+        tone=STATUS_TONE[shown_status(run)],
         workspace=run["workspace"] or format.DASH,
         image=spec["image"]["id"],
         runner=run["runner"]["name"] if run["runner"] else "unassigned",
@@ -639,6 +644,8 @@ def run_detail(
         elapsed=elapsed,
         attempt=f"attempt {format.DASH}",
         stoppable=run["status"] in STOPPABLE,
+        suspendable=shown_status(run) == "STARTED",
+        resumable=shown_status(run) == "SUSPENDED",
         deletable=run["status"] in FINISHED,
         profile_id=profile["id"] if profile else None,
         run=[

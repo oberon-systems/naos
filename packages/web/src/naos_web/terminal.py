@@ -16,7 +16,9 @@ class TerminalView:
 
 def view(run_id: str, status: str, api_attach_url: str) -> TerminalView:
     attach_path = f"/api/v1/runs/{run_id}/attach"
-    if status in LIVE:
+    if status == "SUSPENDED":
+        state = "suspended: resume the run to go on"
+    elif status in LIVE:
         state = "still running"
     elif status == "PENDING":
         state = "not started yet"
