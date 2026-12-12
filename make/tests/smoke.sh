@@ -2094,6 +2094,8 @@ if attached != ["admin"]:
         ! grep -q 'answered 409: direct_console_off' "$TEMP_DIR/cli-direct-off"; then
         fail "naos-cli attached straight to a runner that is off"
     fi
+    cli suspend "$run_id" >/dev/null
+    wait_for 30 vm_is paused "$run_id"
     cli stop "$run_id" >/dev/null
     cli merge "$run_id" --list >"$TEMP_DIR/cli-final"
     if [ "$checkpoints" = True ]; then
@@ -2108,6 +2110,65 @@ if attached != ["admin"]:
     cli logout >/dev/null
     [ ! -e "$state" ] || fail "naos-cli kept its session after the logout"
     ! cli whoami 2>/dev/null || fail "naos-cli answered after the logout"
+}
+
+# What QEMU says a Run's VM is doing, asked on its own monitor.
+vm_is() {
+    local dir
+    dir="$(vm_dir_of "${2:-$run}")"
+    [ -n "$dir" ] && [ "$(
+        "$VENV/bin/python" - "$dir/qmp.sock" <<'QMP'
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.settimeout(10)
+    sock.connect(sys.argv[1])
+    stream = sock.makefile("rw")
+    stream.readline()
+    for command in ("qmp_capabilities", "query-status"):
+        stream.write(json.dumps({"execute": command}) + "\n")
+        stream.flush()
+        reply = json.loads(stream.readline())
+        while "return" not in reply and "error" not in reply:
+            reply = json.loads(stream.readline())
+print(reply["return"]["status"])
+QMP
+    )" = "$1" ]
+}
+
+# The VM pauses with its session, takes no checkpoint meanwhile and goes on where it stopped;
+# the web suspends and naos-cli resumes, then the other way round.
+check_suspend() {
+    [ "$(web_post "$run" suspend)" = "$web/runs/$run" ] || fail "suspend did not return to the run"
+    wait_for 30 vm_is paused
+    [ "$(events vm_suspended)" -ge 1 ] || fail "vm_suspended is missing from the agent log"
+    run_is "$run" STARTED || fail "a suspended run left STARTED"
+    curl -fsS "$web/runs/$run" >"$TEMP_DIR/run-suspended.html"
+    for text in ">SUSPENDED</span>" "hx-post=\"/runs/$run/resume\"" "paused by admin"; do
+        grep -qF -- "$text" "$TEMP_DIR/run-suspended.html" || fail "the suspended run misses: $text"
+    done
+    acurl -sS -X POST "$api/api/v1/runs/$run/checkpoints" | grep -q '"checkpoint_run_suspended"' ||
+        fail "a suspended run was given a checkpoint"
+    cli runs --state active | grep -q "^$run .*SUSPENDED" || fail "naos-cli does not show the run suspended"
+    sleep 5
+    vm_is paused || fail "the runner let a suspended run go on"
+    [ "$(cli resume "$run")" = "$run is STARTED" ] || fail "naos-cli did not resume the run"
+    wait_for 30 vm_is running
+    [ "$(events vm_resumed)" -ge 1 ] || fail "vm_resumed is missing from the agent log"
+    cli_type "$run" "echo resumed" api || fail "the session did not go on after the resume"
+    [ "$(cli suspend "$run")" = "$run is SUSPENDED" ] || fail "naos-cli did not suspend the run"
+    wait_for 30 vm_is paused
+    [ "$(web_post "$run" resume)" = "$web/runs/$run" ] || fail "resume did not return to the run"
+    wait_for 30 vm_is running
+    acurl -fsS "$api/api/v1/runs/$run/events?limit=10000" | "$VENV/bin/python" -c '
+import json, sys
+rows = json.load(sys.stdin)
+held = [(row["event"], row["user"]) for row in rows if row["event"] in ("run_suspended", "run_resumed")]
+if sorted(held) != [("run_resumed", "admin")] * 2 + [("run_suspended", "admin")] * 2:
+    sys.exit(f"the suspends and resumes were not audited: {held}")
+' || fail "the operator who suspended the run left no audit entry"
 }
 
 # A Run keeps its slot until it ends, and the next two need theirs.
@@ -2740,6 +2801,8 @@ echo "reading the console through the api and the terminal tab..."
 wait_for 30 console_shipped
 check_terminal
 check_terminal_input
+echo "suspending and resuming the run from the web and naos-cli..."
+check_suspend
 echo "run $run booted, stopping it from the run overlay..."
 [ "$(web_post "$run" stop)" = "$web/runs/$run" ] || fail "stop did not return to the run"
 wait_for 120 collected
