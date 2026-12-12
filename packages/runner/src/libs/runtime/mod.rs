@@ -10,7 +10,7 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nix::errno::Errno;
 use nix::sys::signal::{kill, Signal};
@@ -27,6 +27,7 @@ use crate::libs::api::DesiredRun;
 use crate::libs::audit;
 use crate::libs::checkpoint::{self, COLLECTION_FAILED, MERGE_FAILED, SNAPSHOT_FAILED};
 use crate::libs::config::{prepare_private_dir, RuntimeConfig};
+use crate::libs::console::control;
 use crate::libs::error::{unparsed, AgentError};
 use crate::libs::ids::random_hex;
 use crate::libs::image::{ImageCache, ImageSource};
@@ -65,6 +66,8 @@ const CID_FIRST: u32 = 1000;
 const CID_LAST: u32 = 0x7fff_ffff;
 // A checkpoint is waited for this long in the pass; a longer one is answered on a later pass.
 const CHECKPOINT_WAIT: Duration = Duration::from_secs(3);
+const RUNNING: &str = "running";
+const PAUSED: &str = "paused";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalVm {
@@ -837,13 +840,25 @@ impl Runtime for QemuRuntime {
         self.register(run)?;
         let paths = self.paths(&vm.vm_id)?;
         self.attach(run, vm, &paths);
-        prune_checkpoints(&paths, run.checkpoint.as_ref().map(|open| open.seq))
+        prune_checkpoints(&paths, run.checkpoint.as_ref().map(|open| open.seq))?;
+        // The gates are in step whatever QEMU answers; the next pass tries the pause again.
+        if let Err(err) = hold(&paths, vm, run.suspended).await {
+            tracing::warn!(run_id = vm.run_id, error = %err, "the vm was not paused or resumed");
+        }
+        Ok(())
     }
 
     async fn stop(&self, vm: &LocalVm) -> Result<(), AgentError> {
         self.release(&vm.run_id);
         let paths = self.paths(&vm.vm_id)?;
         if find_pid(&vm.vm_id).is_some() {
+            // A paused guest never sees the power button; one that stays paused is killed below.
+            if qemu::status(&paths.qmp())
+                .await
+                .is_ok_and(|status| status == PAUSED)
+            {
+                let _ = qemu::qmp(&paths.qmp(), "cont").await;
+            }
             let powered_down = qemu::qmp(&paths.qmp(), "system_powerdown").await.is_ok()
                 && wait_gone(&vm.vm_id, POWERDOWN_TIMEOUT).await;
             if !powered_down {
@@ -1243,6 +1258,30 @@ async fn apply_checkpoint(
         }
     }
     Ok(Done::Applied(outcome))
+}
+
+/// Pauses the VM of a suspended Run and resumes it once the Run is not; a VM QEMU stopped on
+/// its own, after an I/O error say, is left as it is.
+pub async fn hold(paths: &VmPaths, vm: &LocalVm, suspended: bool) -> Result<(), AgentError> {
+    let qmp = paths.qmp();
+    match (suspended, qemu::status(&qmp).await?.as_str()) {
+        (true, RUNNING) => {
+            qemu::qmp(&qmp, "stop").await?;
+            audit::vm_suspended(&vm.vm_id, &vm.run_id);
+        }
+        (false, PAUSED) => {
+            qemu::qmp(&qmp, "cont").await?;
+            audit::vm_resumed(&vm.vm_id, &vm.run_id);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            if let Err(err) = control::clock(&paths.control(), now).await {
+                tracing::warn!(run_id = vm.run_id, error = %err, "the guest was not told the time");
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 pub fn is_vm_id(value: &str) -> bool {

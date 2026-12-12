@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 
 use tempfile::TempDir;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
 
 use super::*;
 use crate::libs::api::{RunCredential, RunStatus};
@@ -1557,4 +1558,112 @@ async fn a_slow_copy_leaves_the_pass_and_a_stop_ends_it_and_thaws_the_guest() {
         .await
         .expect("the port stayed open after the stop");
     assert!(matches!(closed, Ok(None)));
+}
+
+/// A QMP monitor in run state `status` that obeys `stop` and `cont` and logs what it was asked.
+fn paused_monitor(socket: &Path, status: &str) -> Arc<Mutex<Vec<String>>> {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let (seen, state) = (Arc::clone(&log), Arc::new(Mutex::new(status.to_owned())));
+    let listener = tokio::net::UnixListener::bind(socket).expect("bind");
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (read, mut write) = stream.into_split();
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            write.write_all(b"{\"QMP\": {}}\n").await.expect("greeting");
+            while let Ok(Some(line)) = lines.next_line().await {
+                let asked: Value = serde_json::from_str(&line).expect("json");
+                let command = asked["execute"].as_str().expect("execute").to_owned();
+                let answer = {
+                    let mut state = state.lock().expect("state");
+                    match command.as_str() {
+                        "query-status" => json!({ "return": { "status": *state } }),
+                        "stop" => {
+                            *state = "paused".into();
+                            json!({ "return": {} })
+                        }
+                        "cont" => {
+                            *state = "running".into();
+                            json!({ "return": {} })
+                        }
+                        _ => json!({ "return": {} }),
+                    }
+                };
+                if command != "qmp_capabilities" {
+                    seen.lock().expect("log").push(command);
+                }
+                write
+                    .write_all(format!("{answer}\n").as_bytes())
+                    .await
+                    .expect("reply");
+            }
+        }
+    });
+    log
+}
+
+fn held_vm(dir: &TempDir) -> (VmPaths, LocalVm) {
+    let paths = VmPaths::new(dir.path().to_path_buf());
+    let vm = LocalVm {
+        vm_id: "vm_alpha".into(),
+        run_id: "run_alpha".into(),
+        running: true,
+    };
+    (paths, vm)
+}
+
+#[tokio::test]
+async fn a_suspended_run_pauses_its_vm_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (paths, vm) = held_vm(&dir);
+    let asked = paused_monitor(&paths.qmp(), "running");
+
+    hold(&paths, &vm, true).await.expect("suspend");
+    hold(&paths, &vm, true).await.expect("again");
+
+    assert_eq!(
+        *asked.lock().expect("log"),
+        ["query-status", "stop", "query-status"]
+    );
+}
+
+#[tokio::test]
+async fn a_resumed_run_continues_its_vm_and_tells_the_guest_the_time() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (paths, vm) = held_vm(&dir);
+    let asked = paused_monitor(&paths.qmp(), "paused");
+    let guest = tokio::net::UnixListener::bind(paths.control()).expect("control");
+    let before = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("time")
+        .as_secs();
+
+    hold(&paths, &vm, false).await.expect("resume");
+
+    assert_eq!(*asked.lock().expect("log"), ["query-status", "cont"]);
+    let (port, _) = guest.accept().await.expect("accept");
+    let told = tokio::io::BufReader::new(port)
+        .lines()
+        .next_line()
+        .await
+        .expect("read")
+        .expect("clock");
+    let seconds = serde_json::from_str::<Value>(&told).expect("json")["clock"]
+        .as_u64()
+        .expect("seconds");
+    assert!(seconds >= before && seconds <= before + 5, "{told}");
+}
+
+#[tokio::test]
+async fn a_vm_qemu_stopped_on_its_own_is_left_alone() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (paths, vm) = held_vm(&dir);
+    let asked = paused_monitor(&paths.qmp(), "io-error");
+
+    hold(&paths, &vm, true).await.expect("suspended");
+    hold(&paths, &vm, false).await.expect("resumed");
+
+    assert_eq!(
+        *asked.lock().expect("log"),
+        ["query-status", "query-status"]
+    );
 }

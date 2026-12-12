@@ -183,6 +183,9 @@ pub struct DesiredRun {
     /// What the agent asked for and how it was answered; an older API sends none.
     #[serde(default)]
     pub grants: Vec<serde_json::Value>,
+    /// The operator paused the VM; an older API sends none.
+    #[serde(default)]
+    pub suspended: bool,
 }
 
 impl DesiredRun {

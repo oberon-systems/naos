@@ -106,6 +106,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         merge: None,
         checkpoint: None,
         grants: Vec::new(),
+        suspended: false,
     }
 }
 

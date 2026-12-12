@@ -280,6 +280,15 @@ pub async fn qmp(socket: &Path, command: &str) -> Result<(), AgentError> {
     execute(socket, command, Value::Null).await.map(drop)
 }
 
+/// What QEMU says the VM is doing: `running`, `paused` after a `stop`, or another run state.
+pub async fn status(socket: &Path) -> Result<String, AgentError> {
+    let answer = execute(socket, "query-status", Value::Null).await?;
+    answer["status"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| AgentError::Runtime(format!("qmp query-status answered {answer}")))
+}
+
 /// Runs one QMP command with its arguments and returns what it answered.
 pub async fn execute(socket: &Path, command: &str, arguments: Value) -> Result<Value, AgentError> {
     tokio::time::timeout(QMP_TIMEOUT, session(socket, command, arguments))

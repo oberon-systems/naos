@@ -129,6 +129,14 @@ pub fn vm_stopped(vm_id: &str, run_id: &str) {
     audit!(info, "vm_stopped", vm_id = vm_id, run_id = run_id);
 }
 
+pub fn vm_suspended(vm_id: &str, run_id: &str) {
+    audit!(info, "vm_suspended", vm_id = vm_id, run_id = run_id);
+}
+
+pub fn vm_resumed(vm_id: &str, run_id: &str) {
+    audit!(info, "vm_resumed", vm_id = vm_id, run_id = run_id);
+}
+
 pub fn workspace_shared(run_id: &str, mode: &str) {
     audit!(info, "workspace_shared", run_id = run_id, mode = mode);
 }

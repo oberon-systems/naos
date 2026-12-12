@@ -67,6 +67,17 @@ pub async fn resize(socket: &Path, cols: u16, rows: u16, redraw: bool) -> Result
     sent
 }
 
+/// Tells the guest the time: its clock stood still while the VM was paused.
+pub async fn clock(socket: &Path, seconds: u64) -> Result<(), AgentError> {
+    let port = port(socket);
+    let mut held = port.lock().await;
+    let sent = write(&mut held, socket, &json!({ "clock": seconds }).to_string()).await;
+    if sent.is_err() {
+        *held = None;
+    }
+    sent
+}
+
 /// The guest's upper disk held frozen, and the port with it.
 pub struct Frozen {
     held: OwnedMutexGuard<Option<Link>>,
