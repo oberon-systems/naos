@@ -934,8 +934,8 @@ from anyone.
 ### Agents of an image
 
 The image build writes `naos-agents-<version>.json` next to the qcow2: the
-`sha256` of the qcow2, the `console` the image logs `naos` in on, and the
-`agents` it installed, each with `name`, `title`, `apis` (the dialects of the
+`sha256` of the qcow2, the `console` the image logs `naos` in on, its
+`tags`, and the `agents` it installed, each with `name`, `title`, `apis` (the dialects of the
 providers whose models it can start on) and `subscription`. The release
 publishes the file with the image.
 
@@ -960,6 +960,16 @@ publishes the file with the image.
   `image_checkpoints`, written and deleted like the agents, and every image
   answer carries it. A checkpoint of a Run on any other image answers 409
   `checkpoint_image_cannot_freeze`.
+- `tags` says what the image is for: `agent` for an image a Run boots,
+  `sandbox` for the base of a sandbox profile. A manifest without them states
+  `agent`, and an `agent` image states at least one agent while any other
+  needs none. A tag is lowercase letters, digits and dashes, at most 32 long,
+  and a manifest names at most 8, each once. The API keeps them in the table
+  `image_tags`, written and deleted like the agents, and every image answer
+  carries them sorted, `["agent"]` for an image registered without a manifest.
+  `GET /images?tag=sandbox` lists only the images with that tag, and
+  `POST /runs` refuses an image without `agent` with 422
+  `run_image_not_agent`.
 - `POST /runs` and a change of the model policy of a started Run refuse with
   422 an agent the image does not list, and a start model
   ([12](12-model-gateway.md#start-model)) whose provider speaks no api of the
