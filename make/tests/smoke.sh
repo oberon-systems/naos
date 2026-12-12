@@ -2265,6 +2265,52 @@ check_policy_delete() {
         fail "deleting a policy left no audit entry"
 }
 
+# A sandbox profile boots a sandbox image with its recipe; an a2a policy naming it holds it.
+check_sandbox_api() {
+    local sum profile a2a recipe egress
+    egress="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "network", "document": {"allow": [{"host": "www.example.org"}]}}' | field id)"
+    sum="$(printf 'sandbox' | sha256sum | cut -d' ' -f1)"
+    acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
+{"id": "naos-sandbox", "version": "0.0.0", "digest": "sha256:$sum",
+ "url": "https://images.example.com/naos-sandbox.qcow2",
+ "manifest": {"sha256": "$sum", "console": "hvc0", "tags": ["sandbox"]}}
+EOF
+    acurl -fsS "$api/api/v1/images?tag=sandbox" | grep -q '"id": *"naos-sandbox"' ||
+        fail "the sandbox image is not listed among the sandbox images"
+    profile="$(
+        acurl -fsS "$api/api/v1/sandbox-profiles" -d @- <<EOF | field id
+{"name": "alpha", "spec": {"image": {"id": "naos-sandbox", "digest": "sha256:$sum"},
+ "recipe": "#!/bin/sh\necho prepared > /srv/marker\n",
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8},
+ "network": {"run": {"policy": "$egress"}}}}
+EOF
+    )"
+    recipe="$(acurl -fsS "$api/api/v1/sandbox-profiles/$profile" | "$VENV/bin/python" -c '
+import json, sys
+print(json.load(sys.stdin)["spec"]["recipe"])')"
+    acurl -fsS "$api/api/v1/sandbox-recipes/$recipe" | grep -q 'prepared > /srv/marker' ||
+        fail "the recipe of the sandbox profile is not stored"
+    a2a="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "a2a", "document": {"peers": [{"sandbox": "alpha"}]}}' | field id)"
+    [ "${a2a#a2apol_}" != "$a2a" ] || fail "the api did not store the a2a policy"
+    [ "$(image_status -X DELETE "$api/api/v1/sandbox-profiles/$profile")" = 409 ] ||
+        fail "a sandbox profile an a2a policy names was deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$egress")" = 409 ] ||
+        fail "the network policy of a sandbox profile was deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$a2a")" = 204 ] ||
+        fail "an a2a policy nothing holds was not deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/sandbox-profiles/$profile")" = 204 ] ||
+        fail "a sandbox profile nothing names was not deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$egress")" = 204 ] ||
+        fail "the network policy of a deleted sandbox profile was not deleted"
+    acurl -fsS "$api/api/v1/audit?event=sandbox_profile_deleted" |
+        grep -q "\"profile_id\": *\"$profile\"" ||
+        fail "deleting a sandbox profile left no audit entry"
+    [ "$(image_status -X DELETE "$api/api/v1/images/naos-sandbox")" = 204 ] ||
+        fail "an unused sandbox image was not deleted"
+}
+
 start_agent() {
     NAOS_AGENT_API_URL="$api" \
         NAOS_AGENT_NAME=alpha \
@@ -2641,6 +2687,7 @@ done
 check_image_source
 check_image_delete
 check_policy_delete
+check_sandbox_api
 credentials="$(first_line mcp_credentials_updated)"
 if [ -z "$credentials" ] || [ "$credentials" -gt "$(first_line vm_created)" ]; then
     echo "the vm started before its mcp gate held the credentials" >&2
