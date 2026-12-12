@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# The A2A agent the runner sends this sandbox's tasks to, on vsock port 5000.
+
+description="Serve the tasks of the runner"
+command=/usr/local/bin/naos-sandboxd
+command_background=true
+pidfile=/run/naos-sandboxd.pid
+output_log=/var/log/naos-sandboxd.log
+error_log=/var/log/naos-sandboxd.log
+
+depend() {
+    need localmount
+    after modules naos-workspace naos-egress docker
+}
+
+start_pre() {
+    modprobe vmw_vsock_virtio_transport 2> /dev/null || true
+}

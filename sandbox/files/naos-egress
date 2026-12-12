@@ -1,0 +1,41 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# The proxy of this sandbox on port 3128. socat pipes each connection to the
+# runner over vsock, and the runner's network policy decides where it goes.
+
+description="Pipe the egress proxy to the runner"
+session_config=/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw
+pidfile=/run/naos-egress.pid
+
+depend() {
+    need localmount
+    before docker naos-sandboxd
+}
+
+egress_port() {
+    sed -n 's/.*"egress_port": *\([0-9][0-9]*\).*/\1/p' "$session_config" 2> /dev/null
+}
+
+start() {
+    port=$(egress_port)
+    if [ -z "$port" ]; then
+        einfo "The sandbox has no network"
+        return 0
+    fi
+    modprobe vmw_vsock_virtio_transport 2> /dev/null || true
+    ebegin "Starting the egress proxy"
+    # Containers reach it on their bridge gateway; the VM has no other interface.
+    start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
+        --exec /usr/bin/socat -- \
+        TCP-LISTEN:3128,reuseaddr,fork "VSOCK-CONNECT:2:$port"
+    eend $?
+}
+
+stop() {
+    [ -f "$pidfile" ] || return 0
+    ebegin "Stopping the egress proxy"
+    start-stop-daemon --stop --pidfile "$pidfile"
+    eend $?
+}

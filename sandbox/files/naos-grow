@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads $description itself
+#
+# Grows the root filesystem to the disk the sandbox profile asked for.
+
+description="Grow the root filesystem to the disk"
+
+depend() {
+    need localmount
+    before docker naos-sandboxd
+}
+
+start() {
+    root=$(awk '$2 == "/" { print $1 }' /proc/mounts)
+    disk=${root%"${root##*[!0-9]}"}
+    ebegin "Growing $root to $disk"
+    growpart "$disk" "${root#"$disk"}" > /dev/null 2>&1
+    resize2fs "$root" > /dev/null 2>&1
+    eend 0
+}
