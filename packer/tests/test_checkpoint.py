@@ -48,3 +48,7 @@ def test_a_resumed_guest_takes_the_time_the_runner_tells_it(tmp_path: Path) -> N
 
 def test_a_clock_line_without_a_number_sets_nothing(tmp_path: Path) -> None:
     assert _clock('{"clock":"soon; reboot"}', tmp_path) == ""
+
+
+def test_the_manifest_tags_the_image_as_an_agent_image() -> None:
+    assert '\\"tags\\": [\\"agent\\"]' in BUILD
