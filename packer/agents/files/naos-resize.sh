@@ -3,6 +3,7 @@
 # hvc0, which is the tty tmux sizes its session to. The port gives EOF while
 # the runner holds no connection, so the read is reopened rather than trusted.
 # "redraw":true has tmux paint the screen again for a viewer that just came in.
+# {"clock":N} sets the time: kvmclock stands still while the runner holds the VM paused.
 
 upper=/run/naos/upper
 # A frozen disk stalls every writer, so it thaws on its own past this.
@@ -39,6 +40,12 @@ resize() {
     esac
 }
 
+clock() {
+    local seconds
+    seconds=$(sed -n 's/.*"clock" *: *\([0-9]\{1,12\}\).*/\1/p' <<<"$1")
+    [ -z "$seconds" ] || date -s "@$seconds" >/dev/null 2>&1 || true
+}
+
 # Holds the upper disk still while the runner starts a checkpoint's copy, until it says thaw,
 # lets go of the port or goes quiet; sizes that come meanwhile still apply.
 freeze() {
@@ -70,6 +77,8 @@ while true; do
         id=$(id_of freeze "$line")
         if [ -n "$id" ]; then
             freeze "$id"
+        elif [[ $line == *'"clock"'* ]]; then
+            clock "$line"
         else
             resize "$line"
         fi
