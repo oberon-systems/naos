@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from naos_api import policies
+from naos_api.a2a import A2aPolicyIn
 from naos_api.auth import Requires
 from naos_api.features import Feature
 from naos_api.mcp import McpPolicyIn
@@ -46,12 +47,19 @@ class ModelPolicyCreate(StrictModel):
     document: ModelPolicyIn
 
 
+class A2aPolicyCreate(StrictModel):
+    kind: Literal["a2a"]
+    name: PolicyName | None = None
+    document: A2aPolicyIn
+
+
 PolicyCreate = Annotated[
     MountPolicyCreate
     | NetworkPolicyCreate
     | ShellPolicyCreate
     | McpPolicyCreate
-    | ModelPolicyCreate,
+    | ModelPolicyCreate
+    | A2aPolicyCreate,
     Field(discriminator="kind"),
 ]
 
@@ -102,8 +110,10 @@ def create_policy(
         policy, created = policies.create_shell_policy(session, body.document, body.name)
     elif isinstance(body, McpPolicyCreate):
         policy, created = policies.create_mcp_policy(session, body.document, body.name)
-    else:
+    elif isinstance(body, ModelPolicyCreate):
         policy, created = policies.create_model_policy(session, body.document, body.name)
+    else:
+        policy, created = policies.create_a2a_policy(session, body.document, body.name)
     if not created:
         response.status_code = 200
     return _read(session, policy)

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, inspect, select
 
 from naos_api.db import Database
-from naos_api.images.service import DEPENDENTS
+from naos_api.images.service import DEPENDENTS, KEEPS_IMAGE
 from naos_api.models import ImageCheckpoint, ImageConsole, ImageHarness
 
 HEX = "d" * 64
@@ -188,7 +188,8 @@ def test_every_table_naming_an_image_is_cleaned_up_and_none_has_a_foreign_key(
 
     naming = {name for name, table in tables.items() if "image_id" in table.columns}
 
-    assert naming == {model.__tablename__ for model, _ in DEPENDENTS}
+    kept = {model.__tablename__ for model in KEEPS_IMAGE}
+    assert naming - kept == {model.__tablename__ for model, _ in DEPENDENTS}
     assert all(schema.get_foreign_keys(name) == [] for name in schema.get_table_names())
 
 

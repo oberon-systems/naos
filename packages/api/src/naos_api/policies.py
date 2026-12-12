@@ -5,12 +5,13 @@ from uuid import uuid4
 
 from sqlmodel import Session, case, col, delete, func, or_, select
 
-from naos_api import audit, mcp_servers
+from naos_api import audit, mcp_servers, sandboxes
+from naos_api.a2a import A2aPolicyIn, resolve_a2a_policy
 from naos_api.errors import NotFoundError, PolicyBusyError, PolicyError, PolicyNameError
 from naos_api.lifecycle import TERMINAL
 from naos_api.mcp import McpPolicyIn, external_servers, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
-from naos_api.models import Policy, Profile, Run, RunPolicy, Secret
+from naos_api.models import Policy, Profile, Run, RunPolicy, RunSandbox, Secret
 from naos_api.mounts import MountPolicyIn, resolve_mount_policy
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
 from naos_api.shell import ShellPolicyIn, resolve_shell_policy
@@ -22,6 +23,7 @@ ID_PREFIX = {
     PolicyKind.SHELL: "shellpol",
     PolicyKind.MCP: "mcppol",
     PolicyKind.MODEL: "modelpol",
+    PolicyKind.A2A: "a2apol",
 }
 
 
@@ -124,6 +126,19 @@ def create_model_policy(
     return _store(session, PolicyKind.MODEL, resolved.model_dump(mode="json"), name)
 
 
+def create_a2a_policy(
+    session: Session, policy: A2aPolicyIn, name: str | None = None
+) -> tuple[Policy, bool]:
+    resolved = resolve_a2a_policy(policy)
+    for peer in resolved.peers:
+        if sandboxes.profile_by_name(session, peer.sandbox, lock=True) is None:
+            raise PolicyError(
+                f"a2a peer {peer.name} names sandbox profile {peer.sandbox}, which does not exist",
+                code="sandbox_profile_not_found",
+            )
+    return _store(session, PolicyKind.A2A, resolved.model_dump(mode="json"), name)
+
+
 def list_policies(
     session: Session,
     kind: PolicyKind | None = None,
@@ -165,6 +180,9 @@ RUN_COLUMNS = {
 
 def held_document(session: Session, run: Run, kind: PolicyKind) -> dict[str, Any] | None:
     """The document of a kind a Run holds now: its latest change, else the policy it names."""
+    if kind == PolicyKind.A2A:
+        sandbox = session.get(RunSandbox, run.id)
+        return sandbox.document["a2a"] if sandbox else None
     changes = select(RunPolicy).where(col(RunPolicy.run_id) == run.id, col(RunPolicy.kind) == kind)
     change = session.exec(changes.order_by(col(RunPolicy.seq).desc())).first()
     if change is not None:
@@ -183,7 +201,11 @@ class PolicyView:
 
 
 def names_policy(policy_id: str) -> Any:
-    return or_(*(col(column) == policy_id for column in RUN_COLUMNS.values()))
+    sandboxed = select(RunSandbox.run_id).where(col(RunSandbox.policy_id) == policy_id)
+    return or_(
+        *(col(column) == policy_id for column in RUN_COLUMNS.values()),
+        col(Run.id).in_(sandboxed),
+    )
 
 
 # Profile specs are JSON, so the policies they name are read in Python, not queried.
@@ -216,6 +238,15 @@ def view_policies(session: Session, policies: Sequence[Policy]) -> list[PolicyVi
             .group_by(column)
         ).all():
             counts[str(policy_id)] = (int(total), int(opened or 0))
+    a2a = [policy.id for policy in policies if policy.kind == PolicyKind.A2A]
+    if a2a:
+        for policy_id, total, opened in session.exec(
+            select(RunSandbox.policy_id, func.count(), func.sum(open_run))
+            .join(Run, col(Run.id) == col(RunSandbox.run_id))
+            .where(col(RunSandbox.policy_id).in_(a2a))
+            .group_by(col(RunSandbox.policy_id))
+        ).all():
+            counts[str(policy_id)] = (int(total), int(opened or 0))
     return [
         PolicyView(
             policy=policy,
@@ -241,6 +272,10 @@ def delete_policy(session: Session, policy_id: str) -> None:
     if profiles:
         names = ", ".join(profile.name for profile in profiles)
         parts.append(f"named by {_plural(len(profiles), 'profile')}: {names}")
+    named = sandboxes.profiles_naming_policy(session, policy_id)
+    if named:
+        names = ", ".join(profile.name for profile in named)
+        parts.append(f"named by {_plural(len(named), 'sandbox profile')}: {names}")
     holding = names_policy(policy_id), col(Run.status).not_in(TERMINAL)
     runs = session.exec(select(Run).where(*holding).order_by(col(Run.seq))).all()
     if runs:

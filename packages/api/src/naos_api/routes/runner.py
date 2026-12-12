@@ -3,7 +3,16 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
-from naos_api import audit, checkpoints, consoles, direct_consoles, grants, merges, runners
+from naos_api import (
+    audit,
+    checkpoints,
+    consoles,
+    direct_consoles,
+    grants,
+    merges,
+    runners,
+    sandboxes,
+)
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.images.agents import Console
@@ -21,7 +30,7 @@ from naos_api.routes.runs import RunRead
 from naos_api.runners import IssuedToken, RunnerPrincipal
 from naos_api.runs import MAX_REASON_LENGTH
 from naos_api.secrets import IssuedCredential
-from naos_api.spec import PolicyKind, RunSpec, StrictModel
+from naos_api.spec import Digest, ImageId, PolicyKind, RunSpec, StrictModel
 
 PrincipalDep = Annotated[RunnerPrincipal, Depends(require_runner)]
 
@@ -146,6 +155,22 @@ class CheckpointFailIn(StrictModel):
 
 
 Seq = Annotated[int, Path(ge=1, le=MAX_INT)]
+BranchKey = Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]
+Timestamp = Annotated[StrictInt, Field(ge=0, le=MAX_INT)]
+
+
+class BranchIn(StrictModel):
+    profile_id: Annotated[str, Field(pattern=r"^sbxprof_[0-9a-f]{32}$")] | None = None
+    profile_name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
+    image_id: ImageId
+    image_digest: Digest
+    recipe_digest: Digest | None = None
+    status: sandboxes.BranchStatus
+    size_bytes: Annotated[StrictInt, Field(ge=0, le=2**63 - 1)] | None = None
+    exit_code: Annotated[StrictInt, Field(ge=-255, le=255)] | None = None
+    log_tail: Annotated[str, Field(max_length=sandboxes.LOG_TAIL)] | None = None
+    built_at: Timestamp | None = None
+    used_at: Timestamp | None = None
 
 
 class EventsIn(StrictModel):
@@ -219,13 +244,16 @@ class DesiredRunOut(BaseModel):
     # What the agent asked for and how it was answered, for its grants__list.
     grants: list[dict[str, Any]] = []
     suspended: bool = False
+    # The sandbox the Run's a2a policy lets it start, as the Run took it.
+    sandbox: dict[str, Any] | None = None
 
 
 class DesiredStateOut(BaseModel):
     lease_id: str
     runs: list[DesiredRunOut]
-    # The runner drops every cached image whose digest is not here.
+    # The runner drops every cached image whose digest is not here, and every branch not named.
     images: list[str]
+    branches: list[str] = []
 
 
 def _issued(issued: dict[str, IssuedCredential]) -> dict[str, CredentialOut]:
@@ -310,10 +338,12 @@ def desired_runs(
                 checkpoint=item.checkpoint,
                 grants=item.grants,
                 suspended=item.suspended,
+                sandbox=item.sandbox,
             )
             for item in desired
         ],
         images=runners.listed_images(session),
+        branches=runners.kept_branches(session, principal.runner_id, desired),
     )
 
 
@@ -461,3 +491,15 @@ def report_console(
     if wanted is None:
         return ConsoleOut(offset=held)
     return ConsoleOut(offset=held, cols=wanted.cols, rows=wanted.rows)
+
+
+@router.put("/{runner_id}/branches/{key}", status_code=204)
+def report_branch(
+    key: BranchKey, body: BranchIn, principal: PrincipalDep, session: SessionDep
+) -> None:
+    sandboxes.report_branch(
+        session,
+        principal.runner_id,
+        key,
+        sandboxes.BranchReport(**body.model_dump()),
+    )

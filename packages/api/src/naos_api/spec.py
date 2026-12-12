@@ -24,9 +24,10 @@ class PolicyKind(StrEnum):
     SHELL = "shell"
     MCP = "mcp"
     MODEL = "model"
+    A2A = "a2a"
 
 
-PolicyId = Annotated[str, Field(pattern=r"^[a-z]+_[0-9a-f]{32}$")]
+PolicyId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*_[0-9a-f]{32}$")]
 PolicyName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
 ImageId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
 Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
@@ -65,15 +66,18 @@ class ProfileSpec(StrictModel):
     shell: PolicyRef = PolicyRef()
     mcp: PolicyRef = PolicyRef()
     model: PolicyRef = PolicyRef()
+    a2a: PolicyRef = PolicyRef()
     merge: MergeSpec = MergeSpec()
     timeout: Annotated[StrictInt, Field(ge=60, le=86400)]
 
-    # The default is left out, so specs stored before the choice keep their digests.
+    # Defaults are left out, so specs stored before the choice keep their digests.
     @model_serializer(mode="wrap")
     def _chosen(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         document: dict[str, Any] = handler(self)
         if self.harness == DEFAULT_HARNESS:
             del document["harness"]
+        if self.a2a.policy is None:
+            del document["a2a"]
         return document
 
     def policy_refs(self) -> dict[PolicyKind, str | None]:
@@ -83,6 +87,7 @@ class ProfileSpec(StrictModel):
             PolicyKind.SHELL: self.shell.policy,
             PolicyKind.MCP: self.mcp.policy,
             PolicyKind.MODEL: self.model.policy,
+            PolicyKind.A2A: self.a2a.policy,
         }
 
 

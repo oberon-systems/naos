@@ -6,7 +6,8 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import audit, mcp_servers
+from naos_api import audit, mcp_servers, sandboxes
+from naos_api.a2a import sandbox_names
 from naos_api.audit import Actor
 from naos_api.clock import now_ts
 from naos_api.errors import (
@@ -43,6 +44,7 @@ from naos_api.models import (
     RunGrant,
     Runner,
     RunPolicy,
+    RunSandbox,
     RunSuspension,
 )
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
@@ -171,6 +173,29 @@ def check_grants(
         raise SubscriptionHarnessError("only the claude harness can use a claude subscription")
 
 
+def _sandbox(session: Session, policy_id: str | None) -> dict[str, Any] | None:
+    """What a Run's a2a policy lets it start: the sandbox profiles it names, as they stand now."""
+    policy = session.get(Policy, policy_id) if policy_id else None
+    if policy is None:
+        return None
+    for name in sandbox_names(policy.document):
+        profile = sandboxes.profile_by_name(session, name, lock=True)
+        if profile is None:
+            raise PolicyError(
+                f"the a2a policy names sandbox profile {name}, which does not exist",
+                code="sandbox_profile_not_found",
+            )
+        taken = sandboxes.snapshot(session, profile)
+        return {
+            "policy_id": policy.id,
+            "profile_id": profile.id,
+            "image_id": taken["image"]["id"],
+            "branch_key": taken["branch_key"],
+            "document": {"a2a": policy.document, "sandbox": taken},
+        }
+    return None
+
+
 def create_run(
     session: Session,
     spec: RunSpec,
@@ -199,6 +224,7 @@ def create_run(
     subscriptions = subscription_names(model.document if model else None)
     if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
         raise SubscriptionMountError(f"the secret {unmounted[0]} of the subscription has no mount")
+    sandbox = _sandbox(session, refs[PolicyKind.A2A])
     profile = session.get(Profile, profile_id) if profile_id else None
     created = {
         "workspace": _workspace(session, refs[PolicyKind.MOUNT]),
@@ -223,6 +249,8 @@ def create_run(
         position = _waiting(session, spec.runner) + 1
         queued = _free_slots(session, spec.runner, now or now_ts()) < position
         session.add(run)
+        if sandbox is not None:
+            session.add(RunSandbox(run_id=run.id, **sandbox))
         audit.record(session, "run_created", actor="operator", run_id=run.id, **created)
         if queued:
             audit.record(session, "run_queued", actor="operator", run_id=run.id, position=position)
@@ -470,6 +498,7 @@ def cancel_checkpoints(
 # Every table naming a Run, cleared when the Run is deleted; the audit trail is history and stays.
 RUN_DEPENDENTS = (
     RunPolicy,
+    RunSandbox,
     Merge,
     RunCheckpoint,
     RunGrant,

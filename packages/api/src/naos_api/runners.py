@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import audit, grants, runs, suspensions
+from naos_api import audit, grants, runs, sandboxes, suspensions
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.agents import Console
 from naos_api.images.service import check_image, consoles_of
@@ -20,6 +20,7 @@ from naos_api.models import (
     Run,
     RunCheckpoint,
     Runner,
+    RunSandbox,
     RunSuspension,
 )
 from naos_api.policies import held_document
@@ -110,6 +111,7 @@ class DesiredRun:
     checkpoint: dict[str, Any] | None
     grants: list[dict[str, Any]]
     suspended: bool
+    sandbox: dict[str, Any] | None = None
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -537,6 +539,7 @@ def _policies(session: Session, run: Run) -> dict[PolicyKind, dict[str, Any] | N
         PolicyKind.NETWORK: held_document(session, run, PolicyKind.NETWORK),
         PolicyKind.SHELL: held_document(session, run, PolicyKind.SHELL),
         PolicyKind.MODEL: held_document(session, run, PolicyKind.MODEL),
+        PolicyKind.A2A: held_document(session, run, PolicyKind.A2A),
     }
 
 
@@ -590,6 +593,18 @@ def _checkpoint(session: Session, run: Run) -> dict[str, Any] | None:
     return {"seq": checkpoint.seq, "status": checkpoint.status, "decision": checkpoint.decision}
 
 
+def _sandbox(session: Session, run: Run) -> dict[str, Any] | None:
+    sandbox = session.get(RunSandbox, run.id)
+    return sandbox.document["sandbox"] if sandbox else None
+
+
+def kept_branches(session: Session, runner_id: str, desired: Sequence[DesiredRun]) -> list[str]:
+    """The branches the runner keeps: those it reported, and those its Runs are about to build."""
+    keys = set(sandboxes.kept_branches(session, runner_id))
+    keys |= {item.sandbox["branch_key"] for item in desired if item.sandbox}
+    return sorted(keys)
+
+
 def desired_state(
     session: Session, runner_id: str, now: int, credential_ttl: int
 ) -> tuple[str, list[DesiredRun]]:
@@ -625,6 +640,7 @@ def desired_state(
                 checkpoint=_checkpoint(session, run),
                 grants=grants.wire(grants.list_held(session, run.id)),
                 suspended=run.id in suspended,
+                sandbox=_sandbox(session, run),
             )
         )
     session.commit()

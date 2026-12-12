@@ -2,14 +2,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlmodel import Session, case, col, delete, func, select
+from sqlmodel import Session, case, col, delete, func, or_, select
 
 from naos_api import audit
 from naos_api.errors import ImageBusyError, ImageConflictError, NotFoundError, PolicyError
 from naos_api.images.agents import DEFAULT_CONSOLE, DEFAULT_TAGS, Agent, Console
 from naos_api.lifecycle import TERMINAL, RunStatus
 from naos_api.model import start_provider
-from naos_api.models import Image, ImageCheckpoint, ImageConsole, ImageHarness, ImageTag, Run
+from naos_api.models import (
+    Image,
+    ImageCheckpoint,
+    ImageConsole,
+    ImageHarness,
+    ImageTag,
+    Run,
+    RunSandbox,
+    SandboxBranch,
+)
 from naos_api.spec import ImageRef
 
 FIELDS = ("id", "version", "digest", "url", "name", "size_bytes", "built_at")
@@ -19,7 +28,11 @@ DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     (ImageConsole, "image_id"),
     (ImageCheckpoint, "image_id"),
     (ImageTag, "image_id"),
+    # A branch of a deleted image is never used again, and its runner drops the file.
+    (SandboxBranch, "image_id"),
 )
+# A Run's sandbox is its history and keeps the image it named, as the Run keeps its spec.
+KEEPS_IMAGE = (RunSandbox,)
 
 
 @dataclass(frozen=True)
@@ -159,10 +172,15 @@ def usage(session: Session) -> dict[str, Usage]:
     }
 
 
+def _using(image_id: str) -> Any:
+    sandboxed = select(RunSandbox.run_id).where(col(RunSandbox.image_id) == image_id)
+    return or_(booted_image() == image_id, col(Run.id).in_(sandboxed))
+
+
 def _busy_detail(session: Session, image: Image) -> str:
     active = session.exec(
         select(Run.seq, Run.status)
-        .where(booted_image() == image.id, col(Run.status).not_in(TERMINAL))
+        .where(_using(image.id), col(Run.status).not_in(TERMINAL))
         .order_by(col(Run.seq).desc())
     ).all()
     named = " and ".join(f"#{seq} {RunStatus(status)}" for seq, status in active)
@@ -171,7 +189,7 @@ def _busy_detail(session: Session, image: Image) -> str:
 
 def delete_image(session: Session, image_id: str) -> None:
     image = get_image(session, image_id)
-    busy = select(Run.id).where(booted_image() == image_id, col(Run.status).not_in(TERMINAL))
+    busy = select(Run.id).where(_using(image_id), col(Run.status).not_in(TERMINAL))
     result = session.exec(delete(Image).where(col(Image.id) == image_id, ~busy.exists()))
     if result.rowcount == 1:
         for model, column in DEPENDENTS:

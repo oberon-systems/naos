@@ -351,6 +351,60 @@ class ImageTag(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# A sandbox recipe by its digest: the shell script that prepares a branch, never changed.
+class SandboxRecipe(SQLModel, table=True):
+    __tablename__ = "sandbox_recipes"
+
+    digest: str = Field(primary_key=True)
+    script: str
+    created_at: int = Field(default_factory=now_ts)
+
+
+class SandboxProfile(SQLModel, table=True):
+    __tablename__ = "sandbox_profiles"
+
+    id: str = Field(primary_key=True)
+    name: str = Field(unique=True)
+    spec: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    digest: str
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+
+
+# A branch a runner prepared from a sandbox image and a recipe, kept in its cache between Runs.
+class SandboxBranch(SQLModel, table=True):
+    __tablename__ = "sandbox_branches"
+
+    runner_id: str = Field(primary_key=True)
+    key: str = Field(primary_key=True)
+    profile_id: str | None = None
+    profile_name: str
+    image_id: str
+    image_digest: str
+    recipe_digest: str | None = None
+    status: str
+    size_bytes: int | None = Field(default=None, sa_type=BigInteger)
+    exit_code: int | None = None
+    log_tail: str | None = None
+    built_at: int | None = None
+    used_at: int | None = None
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+
+
+# The sandbox a Run may start, as its a2a policy and sandbox profile stood when it was created.
+class RunSandbox(SQLModel, table=True):
+    __tablename__ = "run_sandboxes"
+
+    run_id: str = Field(primary_key=True)
+    policy_id: str
+    profile_id: str
+    image_id: str
+    branch_key: str
+    document: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    created_at: int = Field(default_factory=now_ts)
+
+
 # The tools a registered MCP server listed when a runner last asked it for the policy editor.
 class McpServerTools(SQLModel, table=True):
     __tablename__ = "mcp_server_tools"
