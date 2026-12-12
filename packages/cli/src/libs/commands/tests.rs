@@ -12,6 +12,7 @@ fn image(id: &str, name: &str, version: &str, created_at: i64) -> Image {
         digest: format!("sha256:{id}"),
         name: Some(name.into()),
         created_at,
+        tags: Vec::new(),
     }
 }
 
@@ -46,6 +47,22 @@ fn the_newest_image_is_taken_unless_one_is_named() {
     );
     assert!(pick_image(images(), Some("beta")).is_err());
     assert!(pick_image(Vec::new(), None).is_err());
+}
+
+#[test]
+fn a_sandbox_image_is_never_picked_for_a_run() {
+    let mut sandbox = image("img_s", "naos-sandbox", "0.6.0", 99);
+    sandbox.tags = vec!["sandbox".into()];
+    let mut both = image("img_t", "naos-both", "0.7.0", 98);
+    both.tags = vec!["agent".into(), "sandbox".into()];
+    let mut listed = images();
+    listed.extend([sandbox, both]);
+
+    assert_eq!(
+        pick_image(listed.clone(), None).expect("newest").id,
+        "img_t"
+    );
+    assert!(pick_image(listed, Some("naos-sandbox")).is_err());
 }
 
 #[test]

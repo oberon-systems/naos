@@ -159,7 +159,7 @@ pub fn pick_image(images: Vec<Image>, wanted: Option<&str>) -> Result<Image> {
     };
     let mut fitting: Vec<Image> = images
         .into_iter()
-        .filter(|image| wanted.is_none_or(|wanted| matches(image, wanted)))
+        .filter(|image| image.boots_agents() && wanted.is_none_or(|wanted| matches(image, wanted)))
         .collect();
     fitting.sort_by_key(|image| image.created_at);
     fitting.pop().ok_or_else(|| match wanted {

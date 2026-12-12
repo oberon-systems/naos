@@ -79,6 +79,15 @@ pub struct Image {
     #[serde(default)]
     pub name: Option<String>,
     pub created_at: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+impl Image {
+    /// An image the API states no tags for boots agents, as every image did before tags.
+    pub fn boots_agents(&self) -> bool {
+        self.tags.is_empty() || self.tags.iter().any(|tag| tag == "agent")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
