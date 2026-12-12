@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
-from naos_api import consoles, gates, grants, merges, runs
+from naos_api import consoles, gates, grants, merges, runs, suspensions
 from naos_api.auth import Requires
 from naos_api.clock import NowDep
 from naos_api.features import Feature
@@ -12,9 +12,11 @@ from naos_api.lifecycle import RunStatus
 from naos_api.models import MAX_INT, Merge, Run, RunPolicy
 from naos_api.routes.deps import IdempotencyKey, SessionDep
 from naos_api.spec import PolicyId, PolicyKind, PolicyName, RunSpec, StrictModel
+from naos_api.users import Principal
 
 MergePath = Annotated[str, Field(min_length=1, max_length=4096)]
 RunState = Literal["active", "queued", "waiting_merge", "failed"]
+Operator = Annotated[Principal, Depends(Requires(Feature.RUNS_OPERATE))]
 
 
 class RunnerRef(BaseModel):
@@ -72,6 +74,8 @@ class RunRead(BaseModel):
     runner: RunnerRef | None = None
     merge: MergeSummary | None = None
     grants_pending: int = 0
+    suspended_at: int | None = None
+    suspended_by: str | None = None
     created_at: int
     updated_at: int
     started_at: int | None = None
@@ -195,13 +199,28 @@ def run_summary(session: SessionDep) -> RunSummaryRead:
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: str, session: SessionDep) -> RunRead:
-    run = runs.get_run(session, run_id)
-    return _held(session, _pending(session, [RunRead.viewed(runs.view_runs(session, [run])[0])])[0])
+    return _one(session, run_id)
 
 
 def _pending(session: Session, reads: list[RunRead]) -> list[RunRead]:
-    counts = grants.pending_counts(session, [read.id for read in reads])
-    return [read.model_copy(update={"grants_pending": counts.get(read.id, 0)}) for read in reads]
+    ids = [read.id for read in reads]
+    counts = grants.pending_counts(session, ids)
+    held = suspensions.of_runs(session, ids)
+    return [
+        read.model_copy(
+            update={
+                "grants_pending": counts.get(read.id, 0),
+                "suspended_at": held[read.id].suspended_at if read.id in held else None,
+                "suspended_by": held[read.id].suspended_by if read.id in held else None,
+            }
+        )
+        for read in reads
+    ]
+
+
+def _one(session: Session, run_id: str) -> RunRead:
+    run = runs.get_run(session, run_id)
+    return _held(session, _pending(session, [RunRead.viewed(runs.view_runs(session, [run])[0])])[0])
 
 
 def _held(session: Session, read: RunRead) -> RunRead:
@@ -227,6 +246,18 @@ def delete_run(run_id: str, session: SessionDep) -> None:
 @router.post("/runs/{run_id}/stop", dependencies=[Depends(Requires(Feature.RUNS_OPERATE))])
 def stop_run(run_id: str, session: SessionDep) -> RunRead:
     return RunRead.of(runs.stop_run(session, run_id))
+
+
+@router.post("/runs/{run_id}/suspend")
+def suspend_run(run_id: str, principal: Operator, session: SessionDep, now: NowDep) -> RunRead:
+    suspensions.suspend(session, run_id, principal.name, now)
+    return _one(session, run_id)
+
+
+@router.post("/runs/{run_id}/resume", dependencies=[Depends(Requires(Feature.RUNS_OPERATE))])
+def resume_run(run_id: str, session: SessionDep) -> RunRead:
+    suspensions.resume(session, run_id)
+    return _one(session, run_id)
 
 
 @router.get("/runs/{run_id}/merge")

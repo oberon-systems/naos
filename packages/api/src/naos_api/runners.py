@@ -5,14 +5,23 @@ from dataclasses import dataclass
 from typing import Any, Self
 from uuid import uuid4
 
-from sqlmodel import Session, col, func, or_, select, update
+from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import audit, grants, runs
+from naos_api import audit, grants, runs, suspensions
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.agents import Console
 from naos_api.images.service import check_image, consoles_of
 from naos_api.lifecycle import CHECKPOINT_OPEN, CREDENTIAL_BOUND, TERMINAL, RunStatus
-from naos_api.models import Image, Lease, Merge, Policy, Run, RunCheckpoint, Runner
+from naos_api.models import (
+    Image,
+    Lease,
+    Merge,
+    Policy,
+    Run,
+    RunCheckpoint,
+    Runner,
+    RunSuspension,
+)
 from naos_api.policies import held_document
 from naos_api.secrets import IssuedCredential, issue_credentials, mounts_of
 from naos_api.spec import PolicyKind, RunSpec
@@ -100,6 +109,7 @@ class DesiredRun:
     merge: dict[str, Any] | None
     checkpoint: dict[str, Any] | None
     grants: list[dict[str, Any]]
+    suspended: bool
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -256,6 +266,7 @@ def _fail_bound(
                 session, run_id, S(status), S.FAILED, reason, actor=actor, runner_id=runner_id
             )
             runs.cancel_checkpoints(session, run_id, now, True, actor, runner_id)
+            session.exec(delete(RunSuspension).where(col(RunSuspension.run_id) == run_id))
 
 
 def _lapse(
@@ -592,6 +603,7 @@ def desired_state(
         .order_by(col(Run.seq))
     )
     assigned = session.exec(statement).all()
+    suspended = suspensions.of_runs(session, [run.id for run in assigned])
     desired: list[DesiredRun] = []
     for run in assigned:
         grants.expire(session, run.id, now)
@@ -612,6 +624,7 @@ def desired_state(
                 merge=_decision(session, run),
                 checkpoint=_checkpoint(session, run),
                 grants=grants.wire(grants.list_held(session, run.id)),
+                suspended=run.id in suspended,
             )
         )
     session.commit()

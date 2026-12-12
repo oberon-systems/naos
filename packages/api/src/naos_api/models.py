@@ -167,6 +167,14 @@ class RunCheckpoint(SQLModel, table=True):
     updated_at: int = Field(default_factory=now_ts)
 
 
+class RunSuspension(SQLModel, table=True):
+    __tablename__ = "run_suspensions"
+
+    run_id: str = Field(primary_key=True)
+    suspended_by: str
+    suspended_at: int = Field(default_factory=now_ts)
+
+
 class RunGrant(SQLModel, table=True):
     __tablename__ = "run_grants"
     __table_args__ = (UniqueConstraint("run_id", "seq"),)

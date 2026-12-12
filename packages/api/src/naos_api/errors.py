@@ -108,6 +108,16 @@ class CheckpointRunError(RefusalError):
     status = 409
 
 
+class CheckpointSuspendedError(RefusalError):
+    code = "checkpoint_run_suspended"
+    status = 409
+
+
+class SuspendRunError(RefusalError):
+    code = "suspend_run_not_started"
+    status = 409
+
+
 class CheckpointWorkspaceError(RefusalError):
     code = "checkpoint_workspace_read_only"
     status = 409

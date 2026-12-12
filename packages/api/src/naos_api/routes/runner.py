@@ -218,6 +218,7 @@ class DesiredRunOut(BaseModel):
     checkpoint: dict[str, Any] | None = None
     # What the agent asked for and how it was answered, for its grants__list.
     grants: list[dict[str, Any]] = []
+    suspended: bool = False
 
 
 class DesiredStateOut(BaseModel):
@@ -308,6 +309,7 @@ def desired_runs(
                 merge=item.merge,
                 checkpoint=item.checkpoint,
                 grants=item.grants,
+                suspended=item.suspended,
             )
             for item in desired
         ],

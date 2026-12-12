@@ -42,6 +42,7 @@ from naos_api.models import (
     RunGrant,
     Runner,
     RunPolicy,
+    RunSuspension,
 )
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
 from naos_api.policies import (
@@ -416,6 +417,8 @@ def transition_run(
         )
         if expected is RunStatus.STARTED or target in TERMINAL:
             cancel_checkpoints(session, run_id, now, target in TERMINAL, actor, runner_id)
+        if expected is RunStatus.STARTED:
+            session.exec(delete(RunSuspension).where(col(RunSuspension.run_id) == run_id))
     session.commit()
 
     run = get_run(session, run_id)
@@ -468,6 +471,7 @@ RUN_DEPENDENTS = (
     Merge,
     RunCheckpoint,
     RunGrant,
+    RunSuspension,
     ConsoleChunk,
     ConsoleSize,
     ConsoleTicket,

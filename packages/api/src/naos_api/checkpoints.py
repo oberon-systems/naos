@@ -3,13 +3,14 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select, update
 
-from naos_api import audit, merges, runners, runs
+from naos_api import audit, merges, runners, runs, suspensions
 from naos_api.errors import (
     CheckpointImageError,
     CheckpointOpenError,
     CheckpointPolicyError,
     CheckpointRunError,
     CheckpointStateError,
+    CheckpointSuspendedError,
     CheckpointWorkspaceError,
     MergeError,
     NotFoundError,
@@ -65,6 +66,8 @@ def request(session: Session, run_id: str, now: int) -> RunCheckpoint:
         raise NotFoundError(f"run {run_id} does not exist", code="run_not_found")
     if run.status is not RunStatus.STARTED:
         raise CheckpointRunError(f"run {run_id} is {run.status}")
+    if suspensions.suspended(session, run_id):
+        raise CheckpointSuspendedError(f"run {run_id} is suspended")
     if not _writable(session, run):
         raise CheckpointWorkspaceError(f"run {run_id} has no writable workspace")
     spec = RunSpec.model_validate(run.spec)
