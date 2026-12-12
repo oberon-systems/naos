@@ -15,7 +15,7 @@ export PATH := $(CURDIR)/.packer/bin:$(PATH)
 export PACKER_PLUGIN_PATH := $(CURDIR)/.packer/plugins
 
 .DEFAULT_GOAL := shell
-.PHONY: install shell test test-api test-image test-web smoke lint run-api run-web migrate kickstart vendor docs
+.PHONY: install shell test test-api test-image test-web smoke smoke-sandbox lint run-api run-web migrate kickstart vendor docs
 
 
 # common targets
@@ -31,7 +31,7 @@ install:
 
 
 # tests
-test test-api test-image test-web smoke:
+test test-api test-image test-web smoke smoke-sandbox:
 	$(MAKE) -C make/tests $@
 
 
