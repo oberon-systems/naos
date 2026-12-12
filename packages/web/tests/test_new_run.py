@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import stub_api
 from fastapi.testclient import TestClient
 from stub_api import MODELPOL, POLICIES, PROFILES, WRITES
 
@@ -348,3 +349,15 @@ def test_the_web_names_every_agent_of_the_api() -> None:
 
     assert isinstance(harness, ast.Subscript)
     assert ast.literal_eval(harness.slice) == tuple(HARNESSES)
+
+
+def test_a_sandbox_image_is_not_offered_to_a_run(client: TestClient) -> None:
+    sandbox = stub_api.IMAGES[0] | {"id": "naos-sandbox", "created_at": 0, "tags": ["sandbox"]}
+    stub_api.IMAGES.insert(0, sandbox)
+    try:
+        body = client.post("/runs/new/review", data=draft(DOCS), headers=HX).text
+    finally:
+        stub_api.IMAGES.remove(sandbox)
+
+    assert "naos-sandbox" not in body
+    assert "naos-agents · v1.4.2" in body

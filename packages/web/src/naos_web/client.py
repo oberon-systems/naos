@@ -821,7 +821,8 @@ class ApiClient:
         policies, images, runners = await asyncio.gather(
             self.policies(), self.images(), self.runners()
         )
-        return Choices(policies=policies, images=images, runners=runners)
+        agents = [image for image in images if "agent" in (image.get("tags") or ["agent"])]
+        return Choices(policies=policies, images=agents, runners=runners)
 
     async def users(self) -> list[Row]:
         rows: list[Row] = await self._call("GET", "/users")

@@ -692,6 +692,7 @@ class ImageRow:
     in_use: bool
     tone: Tone
     runs: str
+    tags: str
 
 
 @dataclass(frozen=True)
@@ -728,6 +729,7 @@ class ImageAgentRow:
 
 
 GIB = 1 << 30
+AGENT_TAG = "agent"
 STATED = " \u00b7 stated at registration"
 UNSTATED = "not stated"
 
@@ -776,9 +778,19 @@ def image_rows(images: list[Row], now: int) -> list[ImageRow]:
                 in_use=in_use,
                 tone="green" if in_use else "faint",
                 runs=_usage(image),
+                tags=tags_text(image),
             )
         )
     return rows
+
+
+def image_tags(image: Row) -> list[str]:
+    tags: list[str] = image.get("tags") or [AGENT_TAG]
+    return tags
+
+
+def tags_text(image: Row) -> str:
+    return " \u00b7 ".join(image_tags(image))
 
 
 def pick_images(images: list[Row], state: str, query: str) -> list[Row]:
@@ -915,6 +927,7 @@ def image_detail(
             Fact("Built", UNSTATED if built is None else f"{format.ago(built, now)}{STATED}"),
             Fact("Registered", f"{registered} \u00b7 by operator"),
             Fact("Booting", f"{opened} run{'s' if opened != 1 else ''}" if opened else "none"),
+            Fact("Tags", f"{tags_text(image)}{STATED if image.get('tags') else ''}"),
             Fact("Agents", _agents_fact(image)),
         ],
         booting=booting,

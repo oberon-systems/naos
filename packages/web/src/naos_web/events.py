@@ -248,9 +248,9 @@ SERVER: dict[str, Check] = {"name": _text}
 
 API: dict[str, Schema] = {
     "image_registered": Schema(
-        {"image_id": _text, "version": _text, "digest": _text, "agents": _names},
+        {"image_id": _text, "version": _text, "digest": _text, "agents": _names, "tags": _names},
         _data(_registered),
-        optional=frozenset({"agents"}),
+        optional=frozenset({"agents", "tags"}),
     ),
     "image_deleted": Schema(
         {"image_id": _text, "version": _text, "digest": _text}, _data(_registered)

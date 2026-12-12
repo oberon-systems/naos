@@ -69,6 +69,7 @@ REFUSALS = {
     # images
     "image_not_found": "Not found: this image is not registered.",
     "image_not_registered": "Refused: the image and digest named are not a registered image.",
+    "run_image_not_agent": "Refused: the image is not tagged agent, so a Run cannot boot it.",
     "image_conflict": "Refused: this image is already registered with another version or digest.",
     "image_busy": "Refused: a Run that has not ended still boots this image.",
     "image_agent_missing": "Refused: the image has no such agent.",

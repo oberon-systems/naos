@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import stub_api
 from fastapi.testclient import TestClient
 from stub_api import WRITES
 
@@ -234,3 +235,17 @@ def test_a_conflict_is_shown_in_the_dialog(client: TestClient) -> None:
 
     assert "Refused: this image is already registered with another version or digest." in body
     assert 'value="2026.09.2"' in body
+
+
+def test_a_row_and_the_overview_show_the_tags(client: TestClient) -> None:
+    sandbox = stub_api.IMAGES[0] | {"id": "naos-sandbox", "name": None, "tags": ["sandbox"]}
+    stub_api.IMAGES.append(sandbox)
+    try:
+        body = client.get("/images").text
+        overview = client.get("/images/naos-sandbox", headers=HX).text
+    finally:
+        stub_api.IMAGES.remove(sandbox)
+
+    assert '<div class="table__secondary">sandbox</div>' in body
+    assert '<div class="table__secondary">agent</div>' in body
+    assert _facts(overview)["Tags"] == "sandbox · stated at registration"
