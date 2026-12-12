@@ -39,7 +39,20 @@ pub struct Run {
     pub runner: Option<RunnerRef>,
     #[serde(default)]
     pub merge: Option<MergeSummary>,
+    #[serde(default)]
+    pub suspended_at: Option<i64>,
     pub created_at: i64,
+}
+
+impl Run {
+    /// A suspended Run is STARTED to the api, with its VM paused.
+    pub fn shown_status(&self) -> &str {
+        if self.suspended_at.is_some() {
+            "SUSPENDED"
+        } else {
+            &self.status
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

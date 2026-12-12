@@ -242,6 +242,7 @@ pub async fn runs(
     ]];
     let clock = now();
     for run in found {
+        let status = run.shown_status().to_owned();
         let changes = run
             .merge
             .map(|merge| format!("{} ({} conflicts)", merge.changed, merge.conflicts))
@@ -249,7 +250,7 @@ pub async fn runs(
         rows.push(vec![
             run.id,
             run.seq.to_string(),
-            run.status,
+            status,
             run.runner.map(|runner| runner.name).unwrap_or_default(),
             changes,
             age(clock - run.created_at),
@@ -272,6 +273,12 @@ pub async fn stop(api: &mut Api, run_id: &str) -> Result<()> {
     let run: Run = api.post(&["runs", run_id, "stop"], &json!({}), &[]).await?;
     println!("{} is {}", run.id, run.status);
     Ok(())
+}
+
+/// Suspends or resumes a Run, `action` naming which, and says where it stands.
+pub async fn hold(api: &mut Api, run_id: &str, action: &str) -> Result<String> {
+    let run: Run = api.post(&["runs", run_id, action], &json!({}), &[]).await?;
+    Ok(format!("{} is {}", run.id, run.shown_status()))
 }
 
 #[cfg(test)]

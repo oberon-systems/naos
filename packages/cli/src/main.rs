@@ -75,6 +75,10 @@ enum Command {
     },
     /// Stop a Run; its changes wait for a merge.
     Stop { run: String },
+    /// Pause a started Run's VM; its session waits as it is.
+    Suspend { run: String },
+    /// Let a suspended Run's VM go on.
+    Resume { run: String },
     /// Review and merge a Run's changes into the host.
     Merge(MergeArgs),
     /// List what the Run's agent asked for, and what it holds.
@@ -175,6 +179,14 @@ async fn run(cli: Cli) -> Result<()> {
         } => commands::runs(&mut api, state, status, limit).await,
         Command::Attach { run, via } => console::attach(&mut api, &run, via).await.map(|_| ()),
         Command::Stop { run } => commands::stop(&mut api, &run).await,
+        Command::Suspend { run } => {
+            println!("{}", commands::hold(&mut api, &run, "suspend").await?);
+            Ok(())
+        }
+        Command::Resume { run } => {
+            println!("{}", commands::hold(&mut api, &run, "resume").await?);
+            Ok(())
+        }
         Command::Grants { run } => grants::list(&mut api, &run).await,
         Command::Grant { run, grant, mode } => {
             grants::answer(&mut api, &run, &grant, Answer::Allow(mode)).await

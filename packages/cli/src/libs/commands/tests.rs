@@ -148,3 +148,32 @@ async fn a_profile_is_found_by_its_exact_name_only() {
         "alpha-two"
     );
 }
+
+#[tokio::test]
+async fn a_suspended_run_says_so_and_a_resumed_one_is_started_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/runs/run_a/suspend"))
+        .and(SignedBy(KEY))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "run_a", "seq": 4, "status": "STARTED", "suspended_at": 2, "created_at": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/runs/run_a/resume"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "run_a", "seq": 4, "status": "STARTED", "suspended_at": null, "created_at": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (_dir, mut api) = api_at(&server.uri(), 3600);
+
+    let suspended = hold(&mut api, "run_a", "suspend").await.expect("suspend");
+    let resumed = hold(&mut api, "run_a", "resume").await.expect("resume");
+
+    assert_eq!(suspended, "run_a is SUSPENDED");
+    assert_eq!(resumed, "run_a is STARTED");
+}
