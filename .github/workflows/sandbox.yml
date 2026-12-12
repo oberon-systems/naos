@@ -1,0 +1,86 @@
+name: sandbox
+
+on:
+  pull_request:
+    paths:
+      - sandbox/**
+      - packer/base/**
+      - .github/workflows/sandbox.yml
+  push:
+    tags:
+      - sandbox-*
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Test
+        run: pytest -q sandbox/tests
+
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    container: hashicorp/packer:1.16.0@sha256:9253cde2b9fa493d87e49c06b93d53dc6bb238d423956a0fbdb967608981e7c1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate the template
+        env:
+          PKR_VAR_base_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+        working-directory: sandbox
+        run: |
+          packer init . && packer fmt -check . && packer validate -var build_password=validate-only .
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/sandbox-')
+    runs-on: ubuntu-24.04
+    container:
+      image: hashicorp/packer:1.16.0@sha256:9253cde2b9fa493d87e49c06b93d53dc6bb238d423956a0fbdb967608981e7c1
+      options: --device /dev/kvm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag against .cz.yaml
+        run: |
+          test "$GITHUB_REF_NAME" = "sandbox-$(sed -n 's/^  version: //p' sandbox/.cz.yaml)"
+      - name: Install QEMU and gh
+        run: apk add --no-cache qemu-system-x86_64 qemu-img github-cli
+      - name: Build images
+        run: |
+          export PKR_VAR_build_password="$(head -c 32 /dev/urandom | sha256sum | cut -c 1-32)"
+          (cd packer/base && packer init . && packer build -force .)
+          PKR_VAR_base_sha256="$(cut -d' ' -f1 build/base/SHA256SUMS)"
+          export PKR_VAR_base_sha256
+          (cd sandbox && packer init . && packer build -force .)
+      - name: Checksums
+        working-directory: build/sandbox
+        run: sha256sum naos-sandbox-*.qcow2 naos-sandbox-*.json > SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="$(awk -v head="## $GITHUB_REF_NAME " \
+            'index($0, head) == 1 { keep = 1; next } /^## / { keep = 0 } keep' \
+            sandbox/CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" \
+            build/sandbox/naos-sandbox-*.qcow2 build/sandbox/naos-sandbox-*.json build/sandbox/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" \
+            --latest=false \
+            --notes "${notes:-Sandbox image ${GITHUB_REF_NAME#sandbox-}.}"

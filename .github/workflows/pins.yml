@@ -129,12 +129,14 @@ jobs:
           image="$(checked sha256 "${image#sha256:}")"
           sed -i "s/^PACKER_VERSION := .*/PACKER_VERSION := $latest/" packer/Makefile
           sed -i "s/^PACKER_SHA256 := .*/PACKER_SHA256 := $zip/" packer/Makefile
-          sed -i "s|hashicorp/packer:$current@sha256:[0-9a-f]*|hashicorp/packer:$latest@sha256:$image|" .github/workflows/image.yml
+          sed -i "s|hashicorp/packer:$current@sha256:[0-9a-f]*|hashicorp/packer:$latest@sha256:$image|" \
+            .github/workflows/image.yml .github/workflows/sandbox.yml
           propose packer "$current" "$latest" "$(jq -r .timestamp_created <<< "$release")" \
-            "[build][packer]: packer $latest" packer/Makefile .github/workflows/image.yml
+            "[build][packer]: packer $latest" packer/Makefile .github/workflows/image.yml \
+            .github/workflows/sandbox.yml
 
           # the QEMU plugin, pinned exactly in both templates
-          files=(packer/base/naos-base.pkr.hcl packer/agents/naos-agents.pkr.hcl)
+          files=(packer/base/naos-base.pkr.hcl packer/agents/naos-agents.pkr.hcl sandbox/naos-sandbox.pkr.hcl)
           current="$(sed -n 's/^ *version *= *"= \(.*\)"/\1/p' "${files[0]}")"
           release="$(gh api repos/hashicorp/packer-plugin-qemu/releases/latest)"
           latest="$(checked version "$(jq -r '.tag_name | ltrimstr("v")' <<< "$release")")"
