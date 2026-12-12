@@ -84,8 +84,24 @@ REFUSALS = {
     "policy_kind_mismatch": "Refused: the policy named is of another kind.",
     "policy_name_taken": "Refused: another policy of this kind already has this name.",
     "policy_document_named": "Refused: this document is already stored under another name.",
-    "policy_busy": "Refused: a profile or a Run that has not ended still names this policy.",
+    "policy_busy": (
+        "Refused: a profile, a sandbox profile or a Run that has not ended still names this policy."
+    ),
     "policy_taken": "Refused: a Run took this policy while it was being deleted.",
+    # sandboxes
+    "sandbox_profile_not_found": "Not found: no sandbox profile has this id or name.",
+    "sandbox_profile_conflict": (
+        "Refused: a sandbox profile of this name already exists with another spec."
+    ),
+    "sandbox_profile_named": (
+        "Refused: an a2a policy names this sandbox profile. Delete that policy first."
+    ),
+    "sandbox_image_not_sandbox": "Refused: the image is not tagged sandbox.",
+    "sandbox_recipe_too_large": "Refused: a recipe holds at most 64 KiB.",
+    "sandbox_recipe_not_found": "Not found: no recipe has this digest.",
+    "sandbox_branch_not_found": "Not found: the runner keeps no such branch any more.",
+    "a2a_peer_no_skill": "Refused: an a2a peer must grant at least one skill.",
+    "a2a_skill_repeated": "Refused: an a2a peer names a skill twice.",
     "host_path_not_normalized": "Refused: a host path must be absolute and normalized.",
     "host_path_outside_roots": "Refused: a host path is outside the allowed mount roots.",
     "guest_path_outside_home": "Refused: a guest path must stay inside the agent's home.",

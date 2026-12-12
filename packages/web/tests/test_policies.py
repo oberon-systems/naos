@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from stub_api import MCPPOL, MNTPOL, MODELPOL, NETPOL, POLICIES, SHELLPOL, WRITES, policy_row
 
 from naos_web.client import detail_of, refusal_of
-from naos_web.policies import from_document
+from naos_web.policies import from_document, policy_rows
 from naos_web.refusals import REFUSALS
 
 HX = {"HX-Request": "true"}
@@ -65,6 +65,14 @@ def test_a_row_shows_document_usage_and_created(client: TestClient) -> None:
     assert body.count(">Open</a>") == 5
     assert "1 provider \u00b7 1 model \u00b7 secrets alpha-key \u2014 values never shown" in body
     assert "100 000 input \u00b7 10 000 output tokens per run" in body
+
+
+def test_a_kind_the_web_cannot_draw_yet_is_left_out() -> None:
+    a2a = policy_row(NETPOL) | {"id": "a2apol_" + "a" * 32, "kind": "a2a", "document": {}}
+
+    rows = policy_rows([policy_row(NETPOL), a2a], policy_row(NETPOL)["created_at"])
+
+    assert [row.id for row in rows] == [NETPOL]
 
 
 def test_filters_and_search_narrow_the_table_through_the_api(client: TestClient) -> None:
@@ -674,7 +682,7 @@ def test_a_refusal_from_the_api_reopens_the_policy_dialog(client: TestClient) ->
     body = client.post(f"/policies/{NETPOL}/delete", headers=HX).text
 
     assert "cannot be deleted" in body
-    assert "Refused: a profile or a Run that has not ended still names this policy." in body
+    assert html.escape(REFUSALS["policy_busy"], quote=False) in body
 
 
 def test_a_confirmed_policy_delete_goes_back_to_the_list(

@@ -28,6 +28,10 @@ def _maybe_count(value: Any) -> bool:
     return value is None or _count(value)
 
 
+def _maybe_code(value: Any) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool))
+
+
 def _flag(value: Any) -> bool:
     return isinstance(value, bool)
 
@@ -213,6 +217,14 @@ def _policy_changed(data: Row) -> str:
 
 
 PROFILE: dict[str, Check] = {"profile_id": _text, "name": _text}
+
+
+def _branch(data: Row) -> str:
+    code = data["exit_code"]
+    exited = None if code is None else f"exit {code}"
+    return _joined(data["profile"], f"{str(data['key'])[:12]}\u2026", data["status"], exited)
+
+
 SECRET: dict[str, Check] = {"name": _text}
 USER: dict[str, Check] = {"user_id": _text, "name": _text}
 GROUP: dict[str, Check] = {"group_id": _text, "name": _text}
@@ -303,6 +315,18 @@ API: dict[str, Schema] = {
     "profile_created": Schema(PROFILE, _data(lambda d: str(d["name"]))),
     "profile_updated": Schema(PROFILE, _data(lambda d: f"{d['name']} \u00b7 spec changed")),
     "profile_deleted": Schema(PROFILE, _data(lambda d: str(d["name"]))),
+    "sandbox_profile_created": Schema(PROFILE, _data(lambda d: str(d["name"]))),
+    "sandbox_profile_updated": Schema(PROFILE, _data(lambda d: f"{d['name']} \u00b7 spec changed")),
+    "sandbox_profile_deleted": Schema(PROFILE, _data(lambda d: str(d["name"]))),
+    "sandbox_branch_reported": Schema(
+        {"key": _text, "status": _text, "profile": _text, "exit_code": _maybe_code},
+        _data(_branch),
+        lambda d: d["status"] == "failed",
+    ),
+    "sandbox_branch_deleted": Schema(
+        {"key": _text, "profile": _text},
+        _data(lambda d: _joined(d["profile"], f"{str(d['key'])[:12]}\u2026")),
+    ),
     "secret_created": Schema(SECRET, _data(lambda d: str(d["name"]))),
     "secret_rotated": Schema(SECRET, _data(lambda d: f"{d['name']} \u00b7 value replaced")),
     "secret_expiry_changed": Schema(

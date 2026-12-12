@@ -217,7 +217,8 @@ class PolicyRow:
 
 def policy_rows(policies: list[Row], now: int) -> list[PolicyRow]:
     rows = []
-    for policy in policies:
+    # A kind this web cannot draw yet is left out rather than failing the page.
+    for policy in (policy for policy in policies if policy["kind"] in KIND_OF):
         used, used_note = _usage(policy)
         rows.append(
             PolicyRow(
