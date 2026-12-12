@@ -9,7 +9,7 @@ from naos_api.auth import Requires
 from naos_api.errors import PolicyError
 from naos_api.features import Feature
 from naos_api.images import service as images
-from naos_api.images.agents import Agent, Console, Manifest
+from naos_api.images.agents import Agent, Console, Manifest, Tag
 from naos_api.models import MAX_INT, Image
 from naos_api.network import resolve_host
 from naos_api.routes.deps import SessionDep
@@ -57,6 +57,7 @@ class ImageRead(BaseModel):
     agents: list[Agent] | None
     console: Console
     checkpoint: bool
+    tags: list[str]
 
     @classmethod
     def of(
@@ -66,6 +67,7 @@ class ImageRead(BaseModel):
         agents: list[Agent] | None,
         console: Console,
         checkpoint: bool,
+        tags: list[str],
     ) -> Self:
         return cls(
             id=image.id,
@@ -81,6 +83,7 @@ class ImageRead(BaseModel):
             agents=agents,
             console=console,
             checkpoint=checkpoint,
+            tags=tags,
         )
 
 
@@ -94,10 +97,11 @@ def register(session: Session, body: ImageCreate, actor: Actor = "operator") -> 
             code="manifest_digest_mismatch",
         )
     entry = Image(**body.model_dump(exclude={"url", "manifest"}), url=str(body.url))
-    agents = body.manifest.sorted_agents() if body.manifest else None
+    agents = (body.manifest.sorted_agents() or None) if body.manifest else None
     console = body.manifest.console if body.manifest else None
     checkpoint = body.manifest.checkpoint if body.manifest else False
-    return images.register_image(session, entry, agents, console, actor, checkpoint)
+    tags = body.manifest.sorted_tags() if body.manifest else None
+    return images.register_image(session, entry, agents, console, actor, checkpoint, tags)
 
 
 @router.post("/images", status_code=201, dependencies=[Depends(Requires(Feature.IMAGES_WRITE))])
@@ -116,17 +120,19 @@ def _read(session: Session, image: Image) -> ImageRead:
         images.agents_of(session, [image.id]).get(image.id),
         images.consoles_of(session, [image.id])[image.id],
         image.id in images.checkpoints_of(session, [image.id]),
+        images.tags_of(session, [image.id])[image.id],
     )
 
 
 @router.get("/images")
-def list_images(session: SessionDep) -> list[ImageRead]:
+def list_images(session: SessionDep, tag: Tag | None = None) -> list[ImageRead]:
     usage = images.usage(session)
     catalog = images.list_images(session)
     ids = [image.id for image in catalog]
     agents = images.agents_of(session, ids)
     consoles = images.consoles_of(session, ids)
     checkpoints = images.checkpoints_of(session, ids)
+    tags = images.tags_of(session, ids)
     return [
         ImageRead.of(
             image,
@@ -134,8 +140,10 @@ def list_images(session: SessionDep) -> list[ImageRead]:
             agents.get(image.id),
             consoles[image.id],
             image.id in checkpoints,
+            tags[image.id],
         )
         for image in catalog
+        if tag is None or tag in tags[image.id]
     ]
 
 

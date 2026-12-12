@@ -342,6 +342,15 @@ class ImageCheckpoint(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# What an image is for, as its build manifest states it; one without a manifest is an agent image.
+class ImageTag(SQLModel, table=True):
+    __tablename__ = "image_tags"
+
+    image_id: str = Field(primary_key=True)
+    tag: str = Field(primary_key=True)
+    created_at: int = Field(default_factory=now_ts)
+
+
 # The tools a registered MCP server listed when a runner last asked it for the policy editor.
 class McpServerTools(SQLModel, table=True):
     __tablename__ = "mcp_server_tools"

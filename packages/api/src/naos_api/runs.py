@@ -18,7 +18,8 @@ from naos_api.errors import (
     SubscriptionHarnessError,
     SubscriptionMountError,
 )
-from naos_api.images.service import booted_image, check_agent, check_image
+from naos_api.images.agents import AGENT
+from naos_api.images.service import booted_image, check_agent, check_image, check_tagged
 from naos_api.lifecycle import (
     ACTIVE,
     CHECKPOINT_OPEN,
@@ -187,6 +188,7 @@ def create_run(
         raise PolicyError("a run needs a model policy", code="model_policy_missing")
     check_refs(session, spec)
     check_image(session, spec.image)
+    check_tagged(session, spec.image.id, AGENT, "run_image_not_agent")
     _check_runner(session, spec.runner)
     refs = spec.policy_refs()
     mcp = session.get(Policy, refs[PolicyKind.MCP]) if refs[PolicyKind.MCP] else None

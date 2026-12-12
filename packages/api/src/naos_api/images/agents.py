@@ -12,6 +12,10 @@ Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 # The guest tty the runner wires to the interactive console; older images state none.
 Console = Literal["ttyS0", "hvc0"]
 DEFAULT_CONSOLE: Console = "ttyS0"
+Tag = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
+AGENT = "agent"
+SANDBOX = "sandbox"
+DEFAULT_TAGS = (AGENT,)
 
 
 class HarnessSpec(StrictModel):
@@ -39,14 +43,22 @@ class Manifest(StrictModel):
     console: Console = DEFAULT_CONSOLE
     # The guest freezes its workspace disk on the control port, so a Run on it can checkpoint.
     checkpoint: StrictBool = False
-    agents: Annotated[list[Agent], Field(min_length=1, max_length=16)]
+    tags: Annotated[list[Tag], Field(min_length=1, max_length=8)] = list(DEFAULT_TAGS)
+    agents: Annotated[list[Agent], Field(max_length=16)] = []
 
     @model_validator(mode="after")
     def _named_once(self) -> Self:
         names = [agent.name for agent in self.agents]
         if len(set(names)) != len(names):
             raise ValueError("the manifest names an agent twice")
+        if len(set(self.tags)) != len(self.tags):
+            raise ValueError("the manifest names a tag twice")
+        if AGENT in self.tags and not self.agents:
+            raise ValueError("an agent image states at least one agent")
         return self
+
+    def sorted_tags(self) -> list[str]:
+        return sorted(self.tags)
 
     def sorted_agents(self) -> list[Agent]:
         return sorted(self.agents, key=lambda agent: agent.name)

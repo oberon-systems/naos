@@ -6,10 +6,10 @@ from sqlmodel import Session, case, col, delete, func, select
 
 from naos_api import audit
 from naos_api.errors import ImageBusyError, ImageConflictError, NotFoundError, PolicyError
-from naos_api.images.agents import DEFAULT_CONSOLE, Agent, Console
+from naos_api.images.agents import DEFAULT_CONSOLE, DEFAULT_TAGS, Agent, Console
 from naos_api.lifecycle import TERMINAL, RunStatus
 from naos_api.model import start_provider
-from naos_api.models import Image, ImageCheckpoint, ImageConsole, ImageHarness, Run
+from naos_api.models import Image, ImageCheckpoint, ImageConsole, ImageHarness, ImageTag, Run
 from naos_api.spec import ImageRef
 
 FIELDS = ("id", "version", "digest", "url", "name", "size_bytes", "built_at")
@@ -18,6 +18,7 @@ DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     (ImageHarness, "image_id"),
     (ImageConsole, "image_id"),
     (ImageCheckpoint, "image_id"),
+    (ImageTag, "image_id"),
 )
 
 
@@ -39,12 +40,14 @@ def _replay(
     agents: list[Agent] | None,
     console: Console | None,
     checkpoint: bool,
+    tags: list[str] | None,
 ) -> Image:
     if (
         any(getattr(image, name) != getattr(entry, name) for name in FIELDS)
         or agents_of(session, [image.id]).get(image.id) != agents
         or consoles_of(session, [image.id])[image.id] != (console or DEFAULT_CONSOLE)
         or (image.id in checkpoints_of(session, [image.id])) != checkpoint
+        or tags_of(session, [image.id])[image.id] != (tags or list(DEFAULT_TAGS))
     ):
         raise ImageConflictError(
             f"image {image.id} is already registered with another version, digest, url or facts"
@@ -59,10 +62,11 @@ def register_image(
     console: Console | None = None,
     actor: audit.Actor = "operator",
     checkpoint: bool = False,
+    tags: list[str] | None = None,
 ) -> tuple[Image, bool]:
     existing = _find(session, entry.id, entry.digest)
     if existing is not None:
-        return _replay(session, existing, entry, agents, console, checkpoint), False
+        return _replay(session, existing, entry, agents, console, checkpoint, tags), False
 
     session.add(entry)
     for agent in agents or []:
@@ -72,9 +76,13 @@ def register_image(
         session.add(ImageConsole(image_id=entry.id, console=console))
     if checkpoint:
         session.add(ImageCheckpoint(image_id=entry.id))
+    for tag in tags or []:
+        session.add(ImageTag(image_id=entry.id, tag=tag))
     data: dict[str, Any] = {"image_id": entry.id, "version": entry.version, "digest": entry.digest}
     if agents:
         data["agents"] = [agent.name for agent in agents]
+    if tags:
+        data["tags"] = tags
     audit.record(session, "image_registered", actor=actor, **data)
     try:
         session.commit()
@@ -83,7 +91,7 @@ def register_image(
         existing = _find(session, entry.id, entry.digest)
         if existing is None:
             raise
-        return _replay(session, existing, entry, agents, console, checkpoint), False
+        return _replay(session, existing, entry, agents, console, checkpoint, tags), False
     return entry, True
 
 
@@ -107,6 +115,20 @@ def checkpoints_of(session: Session, image_ids: Sequence[str]) -> set[str]:
     """The images whose guest can freeze its workspace for a checkpoint."""
     statement = select(ImageCheckpoint.image_id).where(col(ImageCheckpoint.image_id).in_(image_ids))
     return set(session.exec(statement).all())
+
+
+def tags_of(session: Session, image_ids: Sequence[str]) -> dict[str, list[str]]:
+    """What each image is for, sorted; one registered without tags is an agent image."""
+    statement = select(ImageTag).where(col(ImageTag.image_id).in_(image_ids))
+    stated: dict[str, list[str]] = {}
+    for row in session.exec(statement.order_by(col(ImageTag.tag))).all():
+        stated.setdefault(row.image_id, []).append(row.tag)
+    return {image_id: stated.get(image_id, list(DEFAULT_TAGS)) for image_id in image_ids}
+
+
+def check_tagged(session: Session, image_id: str, tag: str, code: str) -> None:
+    if tag not in tags_of(session, [image_id])[image_id]:
+        raise PolicyError(f"image {image_id} is not tagged {tag}", code=code)
 
 
 def list_images(session: Session) -> Sequence[Image]:

@@ -145,6 +145,7 @@ def test_the_runner_boots_the_console_the_image_states(
     [
         MANIFEST | {"sha256": "e" * 64},
         MANIFEST | {"agents": []},
+        {"sha256": HEX},
         MANIFEST | {"agents": [*AGENTS, AGENTS[0]]},
         MANIFEST | {"agents": [{"name": "kiro", "title": "Kiro", "apis": ["openai"]}]},
         MANIFEST | {"agents": [{"name": "pi", "title": "Pi", "apis": []}]},
