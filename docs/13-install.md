@@ -2,9 +2,9 @@
 
 A naos release, tagged `X.Y.Z` or `X.Y.Z-rcN`, is the stack as one version: the compose file
 with the api and web images pinned by digest, and three installers that know the
-runner, the VM image and naos-cli of that release. It is made of the newest component
-releases (`naos-api-*`, `naos-web-*`, `runner-*`, `cli-*`, `image-*`) at the time it is
-tagged. This document installs, upgrades and checks a stack, its runners and naos-cli;
+runner, the VM images and naos-cli of that release. It is made of the newest component
+releases (`naos-api-*`, `naos-web-*`, `runner-*`, `cli-*`, `image-*`, `sandbox-*`) at the
+time it is tagged. This document installs, upgrades and checks a stack, its runners and naos-cli;
 [Run Claude Code](agents/claude-code.md) then starts a first agent.
 
 - [Install the stack](#install-the-stack)
@@ -176,9 +176,11 @@ release/install-cli.sh --from-source --layout xdg
 The stack builds the api and web images from `docker/` and tags them
 `local-<commit>`, with `-dirty` when the tree holds uncommitted changes. It
 takes `compose.yaml` and `.env.example` from the checkout and pulls only the
-database and the cache. The VM image is not built: the installer registers the
-newest `image-*` release, or the one `--image X.Y.Z` names, checked against the
-`SHA256SUMS` of that release. The runner is built with
+database and the cache. The VM images are not built: the installer registers the
+newest `image-*` release, or the one `--image X.Y.Z` names, and the newest
+`sandbox-*` release, or the one `--sandbox X.Y.Z` names, each checked against the
+`SHA256SUMS` of its release. Without a sandbox release it registers no sandbox
+image. The runner is built with
 `cargo build --release --locked` and installed as `runner-local-<commit>`, so
 the doctor also asks for `cargo`. naos-cli is built the same way, without the
 musl target, and installed over the one in the layout.

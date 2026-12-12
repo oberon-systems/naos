@@ -8,6 +8,9 @@ stamped_release=
 stamped_image=
 stamped_image_sha256=
 stamped_manifest_sha256=
+stamped_sandbox=
+stamped_sandbox_sha256=
+stamped_sandbox_manifest_sha256=
 
 repo="${NAOS_REPO:-oberon-systems/naos}"
 unit_name=naos-stack.service
@@ -23,6 +26,7 @@ all of it. Every value it lacks is asked on the terminal; --yes, or no terminal,
   --from-source [DIR]         install the checkout in DIR instead of a release: api and web are built
                               here (default: the checkout holding this script)
   --image X.Y.Z               with --from-source: the image release to register (default: the newest)
+  --sandbox X.Y.Z             with --from-source: the sandbox image release to register (default: the newest)
   --layout xdg|system         xdg: your home, no sudo; system: /opt/naos
   --bind ADDRESS              address both ports are published on (default 127.0.0.1)
   --expose                    accept a non-loopback --bind: logins then cross the network
@@ -74,7 +78,7 @@ delegate() {
     for arg; do
         shift
         case "$previous" in
-        --release | --image | --layout | --bind | --api-port | --web-port | --mount-roots) set -- "$@" "$arg" ;;
+        --release | --image | --sandbox | --layout | --bind | --api-port | --web-port | --mount-roots) set -- "$@" "$arg" ;;
         *) case "$arg" in install | update) ;; *) set -- "$@" "$arg" ;; esac ;;
         esac
         previous="$arg"
@@ -106,6 +110,7 @@ fi
 command=install
 source_dir=''
 image=''
+sandbox=''
 layout=''
 bind=''
 expose=''
@@ -129,6 +134,7 @@ while [ $# -gt 0 ]; do
         esac
         ;;
     --image) need_value "$1" $# && image="$2" && shift ;;
+    --sandbox) need_value "$1" $# && sandbox="$2" && shift ;;
     --layout) need_value "$1" $# && layout="$2" && shift ;;
     --bind) need_value "$1" $# && bind="$2" && shift ;;
     --expose) expose=yes ;;
@@ -148,6 +154,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -z "$image" ] || [ -n "$source_mode" ] || fail "--image goes with --from-source; a release names its own image"
+[ -z "$sandbox" ] || [ -n "$source_mode" ] || fail "--sandbox goes with --from-source; a release names its own"
 
 interactive() {
     [ -z "$yes" ] && (: </dev/tty) 2>/dev/null
@@ -383,20 +390,35 @@ local_source() {
     stamped_release="$label"
 }
 
-newest_image() {
+newest_release() {
     curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=100" |
-        sed -n 's/.*"tag_name": *"image-\([0-9][0-9.]*\)".*/\1/p' | sort -V | tail -n 1
+        sed -n "s/.*\"tag_name\": *\"$1-\\([0-9][0-9.]*\\)\".*/\\1/p" | sort -V | tail -n 1
 }
 
 # A release stamps the sums of its image; a checkout reads them from the image release.
 image_sums() {
-    stamped_image="${image:-$(newest_image)}" || fail "cannot list the releases of github.com/$repo"
+    stamped_image="${image:-$(newest_release image)}" || fail "cannot list the releases of github.com/$repo"
     [ -n "$stamped_image" ] || fail "github.com/$repo has no image release yet"
     sums="$(curl -fsSL "https://github.com/$repo/releases/download/image-$stamped_image/SHA256SUMS")" ||
         fail "image release $stamped_image has no SHA256SUMS"
     stamped_image_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-agents-$stamped_image.qcow2" '$2 == f { print $1 }')"
     stamped_manifest_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-agents-$stamped_image.json" '$2 == f { print $1 }')"
     [ -n "$stamped_image_sha256" ] || fail "image release $stamped_image lists no naos-agents-$stamped_image.qcow2"
+}
+
+# A checkout before the first sandbox release registers none; a Run can still use agents.
+sandbox_sums() {
+    stamped_sandbox="${sandbox:-$(newest_release sandbox)}" || fail "cannot list the releases of github.com/$repo"
+    if [ -z "$stamped_sandbox" ]; then
+        say "github.com/$repo has no sandbox release yet, so no sandbox image is registered"
+        return 0
+    fi
+    sums="$(curl -fsSL "https://github.com/$repo/releases/download/sandbox-$stamped_sandbox/SHA256SUMS")" ||
+        fail "sandbox release $stamped_sandbox has no SHA256SUMS"
+    stamped_sandbox_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-sandbox-$stamped_sandbox.qcow2" '$2 == f { print $1 }')"
+    stamped_sandbox_manifest_sha256="$(printf '%s\n' "$sums" | awk -v f="naos-sandbox-$stamped_sandbox.json" '$2 == f { print $1 }')"
+    { [ -n "$stamped_sandbox_sha256" ] && [ -n "$stamped_sandbox_manifest_sha256" ]; } ||
+        fail "sandbox release $stamped_sandbox lists no naos-sandbox-$stamped_sandbox.qcow2 and .json"
 }
 
 build_local() {
@@ -589,6 +611,21 @@ register_image() {
         fail "could not register image $stamped_image"
 }
 
+# The manifest tags it a sandbox image; without it the api would take it for an agent image.
+register_sandbox() {
+    [ -n "$stamped_sandbox" ] || return 0
+    base="https://github.com/$repo/releases/download/sandbox-$stamped_sandbox"
+    tmp="$(mktemp -d)"
+    file="naos-sandbox-$stamped_sandbox.json"
+    curl -fsSL -o "$tmp/$file" "$base/$file" || fail "cannot download $file"
+    (cd "$tmp" && printf '%s  %s\n' "$stamped_sandbox_manifest_sha256" "$file" | sha256sum -c - >/dev/null) ||
+        fail "$file does not match the checksum of sandbox release $stamped_sandbox"
+    body="{\"id\": \"naos-sandbox-$stamped_sandbox\", \"version\": \"$stamped_sandbox\", \"digest\": \"sha256:$stamped_sandbox_sha256\", \"url\": \"$base/naos-sandbox-$stamped_sandbox.qcow2\", \"manifest\": $(cat "$tmp/$file")}"
+    rm -rf "$tmp"
+    printf '%s' "$body" | compose exec -T api naos-api register-image --body - ||
+        fail "could not register sandbox image $stamped_sandbox"
+}
+
 wait_healthy() {
     seconds=60
     until curl -fs -o /dev/null "$api/healthz"; do
@@ -660,6 +697,7 @@ say "every question has a flag, --help lists them"
 if [ -n "$source_mode" ]; then
     local_source
     image_sums
+    sandbox_sums
 fi
 choose_layout
 paths
@@ -737,6 +775,7 @@ fi
 start
 wait_healthy
 register_image
+register_sandbox
 
 if [ "$systemd" = yes ] && [ "$layout" = xdg ] && ! linger_on; then
     ask_yes linger "keep the stack running after you log out (loginctl enable-linger)?"
