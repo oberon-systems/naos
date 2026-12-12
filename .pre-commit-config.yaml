@@ -120,9 +120,9 @@ repos:
         pass_filenames: false
       - id: packer-fmt
         name: packer fmt
-        entry: packer fmt -recursive packer
+        entry: bash -c 'packer fmt -recursive packer && packer fmt sandbox'
         language: system
-        files: ^packer/.*\.pkr\.hcl$
+        files: ^(packer|sandbox)/.*\.pkr\.hcl$
         pass_filenames: false
 
   - repo: https://github.com/jackdewinter/pymarkdown
