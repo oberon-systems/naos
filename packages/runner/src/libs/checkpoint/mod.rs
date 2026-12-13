@@ -37,8 +37,15 @@ struct Job {
     node: String,
 }
 
+// QEMU refuses a block node name longer than this.
+const MAX_NODE_NAME: usize = 31;
+
 impl Job {
     fn named(name: &str) -> Self {
+        debug_assert!(
+            name.len() + "-file".len() <= MAX_NODE_NAME,
+            "{name} is too long"
+        );
         Self {
             id: name.to_owned(),
             file: format!("{name}-file"),

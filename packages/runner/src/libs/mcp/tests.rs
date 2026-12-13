@@ -9,6 +9,7 @@ use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::*;
+use crate::libs::a2a::A2aGate;
 use crate::libs::api::RunCredential;
 use crate::libs::model::ModelGate;
 use crate::libs::network::NetworkGate;
@@ -37,6 +38,10 @@ fn open_mcp() -> McpGate {
     ]))
 }
 
+fn no_a2a() -> A2aGate {
+    A2aGate::from_snapshot("run_a", None, None).expect("policy")
+}
+
 fn no_model() -> ModelGate {
     ModelGate::from_snapshot("run_a", None).expect("policy")
 }
@@ -47,6 +52,7 @@ fn no_gates() -> RunGates {
         shell: no_shell(),
         mcp: no_mcp(),
         model: no_model(),
+        a2a: no_a2a(),
     }
 }
 
@@ -70,6 +76,7 @@ fn shell_gates(dir: &TempDir, allow: &[&str]) -> RunGates {
         .expect("policy"),
         mcp: open_mcp(),
         model: no_model(),
+        a2a: no_a2a(),
     }
 }
 
@@ -83,6 +90,7 @@ fn http_gates(address: SocketAddr) -> RunGates {
         shell: no_shell(),
         mcp: open_mcp(),
         model: no_model(),
+        a2a: no_a2a(),
     }
 }
 
@@ -616,6 +624,7 @@ fn ruled_gates(address: SocketAddr, server: Value, rules: Value) -> RunGates {
         )
         .expect("policy"),
         model: no_model(),
+        a2a: no_a2a(),
     };
     grant(&gates, u64::MAX);
     gates
@@ -1855,6 +1864,7 @@ fn local_server_gates(url: &str, unsecured: &str, naos: &[&str]) -> Result<RunGa
         shell: no_shell(),
         mcp: McpGate::reaching("run_a", Some(&document), Arc::new(reach))?,
         model: no_model(),
+        a2a: no_a2a(),
     })
 }
 
@@ -2059,4 +2069,45 @@ async fn a_capability_granted_once_answers_once_though_the_policy_allows_the_too
         failed && reason.contains("capability not granted"),
         "{reason}"
     );
+}
+
+#[tokio::test]
+async fn the_a2a_tools_are_listed_and_called_as_the_rules_say() {
+    let peers = json!({"peers": [{"name": "sandbox", "sandbox": "alpha", "skills": ["exec"]}]});
+    let gates = RunGates {
+        mcp: ruled_mcp(json!([
+            {"server": "a2a", "tool": "send", "effect": "allow"},
+            {"server": "a2a", "tool": "peers", "effect": "allow"},
+        ])),
+        a2a: A2aGate::building("run_a", &peers),
+        ..no_gates()
+    };
+    let input = [
+        request(1, "tools/list", json!({})),
+        call(
+            2,
+            "a2a__send",
+            json!({"peer": "sandbox", "skill": "exec", "input": {"argv": ["true"]}}),
+        ),
+        call(3, "a2a__get", json!({"task_id": "a2a_00"})),
+        call(4, "a2a__peers", json!({})),
+    ]
+    .concat();
+
+    let (_, replies) = exchange(&gates, input.as_bytes()).await;
+
+    assert_eq!(listed(&replies[0]), ["a2a__peers", "a2a__send"]);
+    let (failed, text) = tool_text(&replies[1]);
+    assert!(!failed && text.contains("TASK_STATE_SUBMITTED"), "{text}");
+    assert_eq!(
+        tool_text(&replies[2]),
+        (true, "no rule allows this call".to_owned())
+    );
+    let (failed, text) = tool_text(&replies[3]);
+    assert!(!failed && text.contains("building its branch"), "{text}");
+
+    let (_, none) = exchange(&no_gates(), request(1, "tools/list", json!({})).as_bytes()).await;
+    assert!(listed(&none[0])
+        .iter()
+        .all(|name| !name.starts_with("a2a__")));
 }

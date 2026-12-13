@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
+use crate::libs::a2a;
 use crate::libs::audit;
 use crate::libs::error::AgentError;
 use crate::libs::ids::random_hex;
@@ -99,6 +100,7 @@ enum Call {
     Secret(String),
     GrantRequest(GrantArgs),
     Grants,
+    A2a(String, Value),
 }
 
 /// Serves newline-delimited JSON-RPC until the guest side closes or breaks the framing.
@@ -300,6 +302,7 @@ impl<'a> Session<'a> {
         let (server, tool) = match name.split_once("__") {
             Some((SECRETS, tool)) if matches!(tool, "list" | "get") => (SECRETS, tool),
             Some((GRANTS, tool)) if matches!(tool, "request" | "list") => (GRANTS, tool),
+            Some((a2a::SERVER, tool)) if a2a::TOOLS.contains(&tool) => (a2a::SERVER, tool),
             Some((server, tool)) => {
                 return self
                     .call_upstream(policy, server, tool, arguments, started)
@@ -534,6 +537,7 @@ impl<'a> Session<'a> {
             }
             Call::GrantRequest(args) => self.ask(args),
             Call::Grants => Ok(self.gates.mcp.grants().to_string()),
+            Call::A2a(tool, arguments) => self.gates.a2a.call(&tool, arguments).await,
         }
     }
 
@@ -666,6 +670,17 @@ fn builtin_tools(gates: &RunGates, rules: &Rules) -> Vec<Value> {
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }));
     }
+    if gates.a2a.has_peers() {
+        let mut listed = a2a::tools();
+        for tool in a2a::TOOLS {
+            if let Some(schema) = listed
+                .remove(tool)
+                .filter(|_| rules.could_allow(a2a::SERVER, tool))
+            {
+                tools.push(schema);
+            }
+        }
+    }
     if gates.network.allows_any() && rules.could_allow("network", "http_request") {
         tools.push(json!({
             "name": "http_request",
@@ -736,7 +751,12 @@ fn parse_call(name: &str, arguments: Value) -> Result<Call, String> {
         "secrets__get" => return Ok(Call::Secret(args::<SecretArgs>(arguments)?.name)),
         "grants__request" => return Ok(Call::GrantRequest(args(arguments)?)),
         "grants__list" => return args::<NoArgs>(arguments).map(|_| Call::Grants),
-        _ => return Err("unknown tool".into()),
+        _ => {
+            return match name.strip_prefix("a2a__") {
+                Some(tool) if a2a::TOOLS.contains(&tool) => Ok(Call::A2a(tool.into(), arguments)),
+                _ => Err("unknown tool".into()),
+            }
+        }
     };
     Ok(Call::Shell(request))
 }

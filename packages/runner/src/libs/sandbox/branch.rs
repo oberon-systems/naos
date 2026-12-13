@@ -207,10 +207,14 @@ impl Branches {
             if let Some(job) = self.jobs.lock().expect("jobs").remove(&key) {
                 job.abort();
             }
-            let build = entry.path().join("build");
+            let build = work_dir(&entry.path());
             if let Ok(id) = fs::read_to_string(build.join("id")) {
                 terminate(id.trim()).await?;
-                crate::libs::runtime::release_share(&VmPaths::new(build)).await?;
+                crate::libs::runtime::release_share(&VmPaths::new(build.clone())).await?;
+            }
+            match fs::remove_dir_all(&build) {
+                Err(err) if err.kind() != ErrorKind::NotFound => return Err(err.into()),
+                _ => {}
             }
             fs::remove_dir_all(entry.path())?;
             self.outbox.lock().expect("outbox").remove(&key);
@@ -269,6 +273,16 @@ fn report_of(snapshot: &Snapshot, status: &str) -> BranchReport {
     }
 }
 
+/// Where the VM that builds a branch lives: beside it under a short name, so its sockets fit
+/// the 108 bytes a unix socket path may take.
+pub(crate) fn work_dir(dir: &Path) -> PathBuf {
+    let key = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    dir.with_file_name(format!("build-{}", &key[..key.len().min(16)]))
+}
+
 /// Boots the sandbox image on a fresh overlay, runs the recipe through sandboxd with the build
 /// network, powers it down and flattens the overlay with its base into `branch.qcow2`.
 async fn build(
@@ -278,7 +292,7 @@ async fn build(
     snapshot: &Snapshot,
     base: File,
 ) -> Result<BranchReport, AgentError> {
-    let work = dir.join("build");
+    let work = work_dir(dir);
     // A build a stopped runner left halfway starts again from the image.
     if let Ok(left) = fs::read_to_string(work.join("id")) {
         terminate(left.trim()).await?;

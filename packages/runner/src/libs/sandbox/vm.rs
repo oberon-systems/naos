@@ -53,6 +53,7 @@ pub struct SandboxMeta {
 
 pub struct SandboxVm {
     pub id: String,
+    pub name: String,
     pub cid: u32,
     paths: VmPaths,
     proxy: AbortHandle,
@@ -93,6 +94,7 @@ pub async fn start(
     match started {
         Ok(proxy) => Ok(SandboxVm {
             id,
+            name: snapshot.name.clone(),
             cid,
             paths,
             proxy,
@@ -150,7 +152,7 @@ async fn launch(
     if let Some(workspace) = workspace {
         mode = Some(match workspace.changes {
             Some(Changes::Agent(agent)) => {
-                checkpoint::copy_upper(&agent, &format!("sandbox-{id}"), paths.upper()).await?;
+                checkpoint::copy_upper(&agent, id, paths.upper()).await?;
                 WorkspaceMode::ReadWrite
             }
             #[cfg(test)]
@@ -198,6 +200,26 @@ async fn remove(id: &str, paths: &VmPaths) -> Result<(), AgentError> {
         Err(err) if err.kind() != ErrorKind::NotFound => Err(err.into()),
         _ => Ok(()),
     }
+}
+
+/// Removes every sandbox of one Run under `root`.
+pub async fn remove_run(root: &Path, run_id: &str) -> Result<(), AgentError> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let paths = VmPaths::new(entry.path());
+        let meta: Option<SandboxMeta> = fs::read(paths.meta())
+            .ok()
+            .and_then(|raw| serde_json::from_slice(&raw).ok());
+        if let Some(meta) = meta.filter(|meta| meta.run_id == run_id && is_sandbox_id(&meta.id)) {
+            remove(&meta.id, &paths).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Removes every sandbox under `root` a stopped runner left behind: none of them has a proxy.

@@ -1,10 +1,9 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -12,12 +11,13 @@ use tempfile::TempDir;
 use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpListener;
 
-use super::branch::{BranchState, Branches};
-use super::client::{self, Client, Dial};
+use super::branch::{self, BranchState, Branches};
+use super::client::{self, Client};
 use super::egress::{serve, Bounds};
 use super::vm::{self, Changes, Workspace};
 use super::*;
 use crate::libs::network::NetworkGate;
+use crate::libs::testing::ScriptedAgent;
 
 const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -74,6 +74,17 @@ fn write_branch(dir: &TempDir, key: &str, status: &str, disk_gib: u32) -> PathBu
 }
 
 #[test]
+fn a_branch_builds_under_a_short_name_beside_it() {
+    let dir = Path::new("/var/lib/naos/vms/branches").join(KEY);
+    let work = branch::work_dir(&dir);
+    assert_eq!(
+        work,
+        Path::new("/var/lib/naos/vms/branches/build-aaaaaaaaaaaaaaaa")
+    );
+    assert!(work.join("console.sock").as_os_str().len() < 108);
+}
+
+#[test]
 fn a_snapshot_parses_and_names_what_sandboxd_reads() {
     let snapshot = snapshot(Some("true"));
     assert_eq!(snapshot.image.console, crate::libs::api::Console::Hvc0);
@@ -97,7 +108,12 @@ fn a_snapshot_with_an_unsafe_branch_key_is_refused() {
 
 #[test]
 fn sandbox_ids_and_keys_are_checked() {
-    assert!(is_sandbox_id(&new_id().expect("id")));
+    let id = new_id().expect("id");
+    assert!(is_sandbox_id(&id));
+    assert!(
+        format!("{id}-file").len() <= 31,
+        "a QEMU node name holds 31 bytes"
+    );
     assert!(!is_sandbox_id("vm_00000000000000000000000000000000"));
     assert!(!is_sandbox_id("sbx_../.."));
     assert!(is_key(KEY));
@@ -213,74 +229,6 @@ async fn a_build_that_cannot_start_fails_with_the_reason() {
     );
 }
 
-/// A sandbox agent answering each connection with the next scripted reply.
-#[derive(Default, Clone)]
-struct Scripted {
-    answers: Arc<Mutex<VecDeque<(u16, Value)>>>,
-    requests: Arc<Mutex<Vec<String>>>,
-}
-
-impl Scripted {
-    fn answer(&self, status: u16, body: Value) {
-        self.answers
-            .lock()
-            .expect("answers")
-            .push_back((status, body));
-    }
-
-    fn requests(&self) -> Vec<String> {
-        self.requests.lock().expect("requests").clone()
-    }
-}
-
-impl Dial for Scripted {
-    type Stream = DuplexStream;
-
-    async fn dial(&self) -> io::Result<DuplexStream> {
-        let (near, mut far) = duplex(1 << 20);
-        let answer = self.answers.lock().expect("answers").pop_front();
-        let requests = Arc::clone(&self.requests);
-        tokio::spawn(async move {
-            let request = read_request(&mut far).await;
-            requests.lock().expect("requests").push(request);
-            let Some((status, body)) = answer else {
-                return;
-            };
-            let body = body.to_string();
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
-                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = far.write_all(reply.as_bytes()).await;
-            let _ = far.shutdown().await;
-        });
-        Ok(near)
-    }
-}
-
-async fn read_request(stream: &mut DuplexStream) -> String {
-    let mut raw = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let text = String::from_utf8_lossy(&raw).into_owned();
-        if let Some((head, body)) = text.split_once("\r\n\r\n") {
-            let length = head
-                .lines()
-                .find_map(|line| line.strip_prefix("Content-Length: "))
-                .map_or(0, |length| length.parse::<usize>().expect("length"));
-            if body.len() >= length {
-                return text;
-            }
-        }
-        let read = stream.read(&mut chunk).await.expect("read");
-        if read == 0 {
-            return text;
-        }
-        raw.extend_from_slice(&chunk[..read]);
-    }
-}
-
 fn task(state: &str) -> Value {
     json!({
         "id": "task_alpha",
@@ -296,7 +244,7 @@ fn rpc(result: Value) -> Value {
 
 #[tokio::test]
 async fn the_client_hands_a_task_over_and_waits_for_its_end() {
-    let agent = Scripted::default();
+    let agent = ScriptedAgent::default();
     agent.answer(200, rpc(json!({"task": task("TASK_STATE_WORKING")})));
     agent.answer(200, rpc(task("TASK_STATE_COMPLETED")));
     let client = Client::new(agent.clone());
@@ -323,7 +271,7 @@ async fn the_client_hands_a_task_over_and_waits_for_its_end() {
 
 #[tokio::test]
 async fn the_client_cancels_a_task_past_its_deadline() {
-    let agent = Scripted::default();
+    let agent = ScriptedAgent::default();
     agent.answer(200, rpc(task("TASK_STATE_CANCELED")));
     let client = Client::new(agent.clone());
 
@@ -338,7 +286,7 @@ async fn the_client_cancels_a_task_past_its_deadline() {
 
 #[tokio::test]
 async fn the_client_reads_the_card_and_reports_refusals() {
-    let agent = Scripted::default();
+    let agent = ScriptedAgent::default();
     agent.answer(200, json!({"name": "naos-sandbox"}));
     let refusal = json!({"code": -32001, "message": "no task"});
     agent.answer(200, json!({"jsonrpc": "2.0", "id": 1, "error": refusal}));
@@ -361,7 +309,7 @@ async fn the_client_reads_the_card_and_reports_refusals() {
 
 #[tokio::test]
 async fn the_client_gives_up_on_an_agent_that_is_gone() {
-    let client = Client::new(Scripted::default());
+    let client = Client::new(ScriptedAgent::default());
     let started = Instant::now();
     assert!(client
         .ready(Duration::from_secs(30), || false)
@@ -608,7 +556,7 @@ async fn real_sandbox_builds_its_branch_and_runs_over_the_workspace() {
     let built = branches.reports().remove(0).1;
     assert_eq!(built.status, "ready");
     assert!(built.size_bytes.is_some_and(|size| size > 0));
-    assert!(!dir.path().join(BRANCH_DIR).join(KEY).join("build").exists());
+    assert!(!branch::work_dir(&dir.path().join(BRANCH_DIR).join(KEY)).exists());
 
     let workspace = dir.path().join("alpha");
     fs::create_dir(&workspace).expect("mkdir");
@@ -672,4 +620,65 @@ async fn real_sandbox_builds_its_branch_and_runs_over_the_workspace() {
     assert!(!dir.path().join(SANDBOX_DIR).join(&id).exists());
     branches.keep_only(&HashSet::new()).await.expect("keep");
     assert!(!dir.path().join(BRANCH_DIR).join(KEY).exists());
+}
+
+#[tokio::test]
+#[ignore = "boots the sandbox image NAOS_TEST_SANDBOX names, on /dev/kvm and /dev/vhost-vsock"]
+async fn real_sandbox_host_fetches_its_image_and_runs_a_task() {
+    use super::host::{SandboxHost, SandboxState, Wanted};
+    use crate::libs::image::ImageCache;
+    use crate::libs::testing::FakeSource;
+    use sha2::{Digest, Sha256};
+
+    let image = std::env::var("NAOS_TEST_SANDBOX").expect("NAOS_TEST_SANDBOX names the image");
+    let bytes = fs::read(&image).expect("image");
+    let digest = format!("sha256:{}", crate::libs::ids::hex(&Sha256::digest(&bytes)));
+    let temp = tempfile::tempdir().expect("tempdir");
+    // A runner directory deeper than a smoke run's, where a long socket path would overflow.
+    let root = temp.path().join("runs-of-a-runner-under-a-long-path");
+    fs::create_dir_all(root.join("images")).expect("mkdir");
+    let host = Host {
+        qemu: crate::libs::config::DEFAULT_QEMU_BINARY.into(),
+        qemu_img: crate::libs::config::DEFAULT_QEMU_IMG.into(),
+        virtiofsd: crate::libs::config::DEFAULT_VIRTIOFSD_BINARY.into(),
+    };
+    let cache = ImageCache::new(root.join("images"), 1 << 34);
+    let sandboxes = SandboxHost::new(host, root.clone(), cache, Arc::new(FakeSource::new(bytes)))
+        .expect("host");
+    let mut document = snapshot_json(Some("set -e\necho branch-built > /etc/naos-branch\n"));
+    document["image"]["digest"] = json!(digest);
+    let wanted = Wanted {
+        run_id: "run_alpha".into(),
+        snapshot: Snapshot::parse(&document).expect("snapshot"),
+        share: None,
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(900);
+    let agent = loop {
+        match sandboxes.state(&wanted).await.expect("state") {
+            SandboxState::Ready(agent) => break agent,
+            SandboxState::Failed(log) => panic!("the sandbox failed:\n{log}"),
+            _ => assert!(Instant::now() < deadline, "the sandbox never started"),
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    agent
+        .ready(Duration::from_secs(300), || true)
+        .await
+        .expect("card");
+    let task = agent
+        .send(json!({"skill": "exec", "argv": ["cat", "/etc/naos-branch"]}))
+        .await
+        .expect("send");
+    let done = agent
+        .finish(task, Duration::from_secs(60))
+        .await
+        .expect("finish");
+    assert_eq!(client::output(&done), "branch-built\n");
+
+    sandboxes.stop("run_alpha").await.expect("stop");
+    assert!(fs::read_dir(root.join(SANDBOX_DIR))
+        .expect("sandboxes")
+        .next()
+        .is_none());
 }

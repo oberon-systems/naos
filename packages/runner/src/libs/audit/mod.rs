@@ -388,6 +388,51 @@ pub fn mcp_call(
     );
 }
 
+pub fn a2a_policy_configured(run_id: &str) {
+    audit!(info, "a2a_policy_configured", run_id = run_id);
+}
+
+pub fn a2a_task_sent(run_id: &str, peer: &str, skill: &str, task: &str) {
+    audit!(
+        info,
+        "a2a_task_sent",
+        run_id = run_id,
+        peer = peer,
+        skill = skill,
+        task = task
+    );
+}
+
+pub fn a2a_task_ended(run_id: &str, peer: &str, skill: &str, task: &str, state: &str) {
+    audit!(
+        info,
+        "a2a_task_ended",
+        run_id = run_id,
+        peer = peer,
+        skill = skill,
+        task = task,
+        state = state
+    );
+}
+
+pub fn sandbox_started(run_id: &str, sandbox: &str) {
+    audit!(info, "sandbox_started", run_id = run_id, sandbox = sandbox);
+}
+
+pub fn sandbox_stopped(run_id: &str, sandbox: &str) {
+    audit!(info, "sandbox_stopped", run_id = run_id, sandbox = sandbox);
+}
+
+pub fn sandbox_failed(run_id: &str, sandbox: &str, reason: &str) {
+    audit!(
+        warn,
+        "sandbox_failed",
+        run_id = run_id,
+        sandbox = sandbox,
+        reason = reason
+    );
+}
+
 pub fn model_policy_configured(run_id: &str) {
     audit!(info, "model_policy_configured", run_id = run_id);
 }

@@ -6,6 +6,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
 
 use super::*;
 use crate::libs::api::{RunCredential, RunStatus};
+use crate::libs::sandbox::BRANCH_DIR;
 use crate::libs::shell::{ShellRequest, ShellResponse};
 use crate::libs::testing::{desired_run, digest_of, ext4_image, FakeSource};
 

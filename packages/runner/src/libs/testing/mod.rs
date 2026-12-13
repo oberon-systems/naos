@@ -1,12 +1,14 @@
-use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 use crate::libs::api::{
     Api, Beat, BranchReport, CheckpointFailure, Console, ConsoleReply, DesiredRun, DesiredState,
@@ -22,6 +24,7 @@ use crate::libs::overlay::merge::{Decision, Outcome, Report};
 use crate::libs::overlay::Diff;
 use crate::libs::placement::Placement;
 use crate::libs::runtime::{LocalVm, Runtime};
+use crate::libs::sandbox::client::Dial;
 
 pub const LEASE_ID: &str = "lease_alpha";
 
@@ -746,4 +749,72 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A sandbox agent answering each connection with the next scripted reply.
+#[derive(Default, Clone)]
+pub struct ScriptedAgent {
+    answers: Arc<Mutex<VecDeque<(u16, Value)>>>,
+    requests: Arc<Mutex<Vec<String>>>,
+}
+
+impl ScriptedAgent {
+    pub fn answer(&self, status: u16, body: Value) {
+        self.answers
+            .lock()
+            .expect("answers")
+            .push_back((status, body));
+    }
+
+    pub fn requests(&self) -> Vec<String> {
+        self.requests.lock().expect("requests").clone()
+    }
+}
+
+impl Dial for ScriptedAgent {
+    type Stream = DuplexStream;
+
+    async fn dial(&self) -> io::Result<DuplexStream> {
+        let (near, mut far) = duplex(1 << 20);
+        let answer = self.answers.lock().expect("answers").pop_front();
+        let requests = Arc::clone(&self.requests);
+        tokio::spawn(async move {
+            let request = read_request(&mut far).await;
+            requests.lock().expect("requests").push(request);
+            let Some((status, body)) = answer else {
+                return;
+            };
+            let body = body.to_string();
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = far.write_all(reply.as_bytes()).await;
+            let _ = far.shutdown().await;
+        });
+        Ok(near)
+    }
+}
+
+async fn read_request(stream: &mut DuplexStream) -> String {
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .map_or(0, |length| length.parse::<usize>().expect("length"));
+            if body.len() >= length {
+                return text;
+            }
+        }
+        let read = stream.read(&mut chunk).await.expect("read");
+        if read == 0 {
+            return text;
+        }
+        raw.extend_from_slice(&chunk[..read]);
+    }
 }

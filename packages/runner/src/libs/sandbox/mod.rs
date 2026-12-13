@@ -3,6 +3,7 @@
 pub mod branch;
 pub mod client;
 pub mod egress;
+pub mod host;
 pub mod vm;
 
 use std::path::PathBuf;
@@ -104,12 +105,13 @@ pub fn is_key(value: &str) -> bool {
 
 pub fn is_sandbox_id(value: &str) -> bool {
     value.strip_prefix(ID_PREFIX).is_some_and(|hex| {
-        hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
 }
 
+// Shorter than a Run's VM id: a sandbox sits one directory deeper, under the same socket limit.
 fn new_id() -> Result<String, AgentError> {
-    Ok(format!("{ID_PREFIX}{}", crate::libs::ids::random_hex(16)?))
+    Ok(format!("{ID_PREFIX}{}", crate::libs::ids::random_hex(8)?))
 }
 
 /// The QEMU of one sandbox, found by its `-name` like the VMs of Runs.

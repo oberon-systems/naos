@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 
+use crate::libs::a2a::A2aGate;
 use crate::libs::api::{BranchReport, DesiredRun};
 use crate::libs::audit;
 use crate::libs::checkpoint::{self, COLLECTION_FAILED, MERGE_FAILED, SNAPSHOT_FAILED};
@@ -30,6 +31,7 @@ use crate::libs::config::{prepare_private_dir, RuntimeConfig};
 use crate::libs::console::control;
 use crate::libs::error::{unparsed, AgentError};
 use crate::libs::ids::random_hex;
+use crate::libs::image::HttpImages;
 use crate::libs::image::{ImageCache, ImageSource};
 use crate::libs::mcp::{self, McpGate};
 use crate::libs::model::{self, ModelGate};
@@ -37,10 +39,8 @@ use crate::libs::network::{NetworkGate, Unsecured};
 use crate::libs::overlay::merge::{Decision, Outcome};
 use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
-use crate::libs::sandbox::branch::{BranchState, Branches};
-use crate::libs::sandbox::client::{Client, Vsock};
-use crate::libs::sandbox::vm::{self as sandbox_vm, Changes, SandboxVm};
-use crate::libs::sandbox::{self as sandbox, Host, Snapshot, BRANCH_DIR, SANDBOX_DIR};
+use crate::libs::sandbox::host::{SandboxHost, Share, Wanted};
+use crate::libs::sandbox::{Host, Snapshot};
 use crate::libs::secrets::{self, link};
 use crate::libs::shell::ShellGate;
 
@@ -215,6 +215,7 @@ pub struct RunGates {
     pub shell: ShellGate,
     pub mcp: McpGate,
     pub model: ModelGate,
+    pub a2a: A2aGate,
 }
 
 pub struct QemuRuntime {
@@ -232,18 +233,8 @@ pub struct QemuRuntime {
     sessions: Mutex<HashMap<String, AbortHandle>>,
     model_sessions: Mutex<HashMap<String, AbortHandle>>,
     checkpoints: Mutex<HashMap<String, CheckpointJob>>,
-    host: Host,
-    branches: Branches,
-    sandboxes: tokio::sync::Mutex<HashMap<String, SandboxVm>>,
+    sandboxes: Arc<SandboxHost>,
     swept: tokio::sync::OnceCell<()>,
-}
-
-/// Where the sandbox of a Run stands when its agent reaches for it.
-#[allow(dead_code)]
-pub enum SandboxState {
-    Ready(Client<Vsock>),
-    Building,
-    Failed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,6 +257,14 @@ struct CheckpointJob {
 
 impl QemuRuntime {
     pub fn new(config: &RuntimeConfig) -> Result<Self, AgentError> {
+        Self::with_source(config, Arc::new(HttpImages::new()?))
+    }
+
+    /// `source` is where the sandbox images come from; the Runs' own come through the reconciler.
+    pub fn with_source(
+        config: &RuntimeConfig,
+        source: Arc<dyn ImageSource>,
+    ) -> Result<Self, AgentError> {
         prepare_private_dir(&config.vm_dir)?;
         // Not a VM id, so `scan` passes it by; nothing but this process puts an image there.
         let image_dir = config.vm_dir.join(IMAGE_DIR);
@@ -277,7 +276,7 @@ impl QemuRuntime {
             qemu_img: config.qemu_img.clone(),
             virtiofsd: config.virtiofsd_binary.clone(),
         };
-        let branches = Branches::new(config.vm_dir.join(BRANCH_DIR), host.clone())?;
+        let sandboxes = SandboxHost::new(host, config.vm_dir.clone(), images.clone(), source)?;
         Ok(Self {
             vm_dir: config.vm_dir.clone(),
             images,
@@ -292,9 +291,7 @@ impl QemuRuntime {
             sessions: Mutex::new(HashMap::new()),
             model_sessions: Mutex::new(HashMap::new()),
             checkpoints: Mutex::new(HashMap::new()),
-            host,
-            branches,
-            sandboxes: tokio::sync::Mutex::new(HashMap::new()),
+            sandboxes,
             swept: tokio::sync::OnceCell::new(),
         })
     }
@@ -313,11 +310,17 @@ impl QemuRuntime {
             )?,
             mcp: McpGate::reaching(&run.id, policy("mcp"), Arc::clone(&self.unsecured))?,
             model: ModelGate::from_snapshot(&run.id, policy("model"))?,
+            a2a: A2aGate::from_snapshot(&run.id, policy("a2a"), self.wanted(run)?)?,
         };
         let granted: Vec<&str> = run
             .granted_policies()
             .into_iter()
-            .filter(|kind| !matches!(*kind, "network" | "shell" | "mount" | "mcp" | "model"))
+            .filter(|kind| {
+                !matches!(
+                    *kind,
+                    "network" | "shell" | "mount" | "mcp" | "model" | "a2a"
+                )
+            })
             .collect();
         if !granted.is_empty() {
             return Err(AgentError::Runtime(format!(
@@ -329,6 +332,24 @@ impl QemuRuntime {
         Ok(gates)
     }
 
+    /// The sandbox the Run took when it was claimed, with the workspace it shares.
+    fn wanted(&self, run: &DesiredRun) -> Result<Option<(Arc<SandboxHost>, Wanted)>, AgentError> {
+        let Some(document) = &run.sandbox else {
+            return Ok(None);
+        };
+        let share = workspace_of(run)?.map(|workspace| Share {
+            host: workspace.host,
+            guest: workspace.guest,
+            writable: workspace.mode == WorkspaceMode::ReadWrite,
+        });
+        let wanted = Wanted {
+            run_id: run.id.clone(),
+            snapshot: Snapshot::parse(document)?,
+            share,
+        };
+        Ok(Some((Arc::clone(&self.sandboxes), wanted)))
+    }
+
     fn register(&self, run: &DesiredRun) -> Result<(), AgentError> {
         let policy = |kind: &str| run.policies.get(kind).and_then(Option::as_ref);
         // Before the admission below, so a document it refuses is not left granting.
@@ -338,6 +359,7 @@ impl QemuRuntime {
             kept.shell.replace(policy("shell"));
             kept.model.replace(policy("model"));
             kept.mcp.replace(policy("mcp"));
+            kept.a2a.replace(policy("a2a"));
         }
         let gates = match self.admit(run) {
             Ok(gates) => gates,
@@ -765,22 +787,21 @@ impl Runtime for QemuRuntime {
     }
 
     async fn keep_branches(&self, listed: &HashSet<String>) -> Result<(), AgentError> {
-        self.branches.keep_only(listed).await
+        self.sandboxes.keep_branches(listed).await
     }
 
     fn branch_reports(&self) -> Vec<(String, BranchReport)> {
-        self.branches.reports()
+        self.sandboxes.branch_reports()
     }
 
     fn branch_unreported(&self, key: String, report: BranchReport) {
-        self.branches.unreported(key, report);
+        self.sandboxes.branch_unreported(key, report);
     }
 
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {
         // A restarted runner lost the proxies of the sandboxes it ran, so they go first.
-        let root = self.vm_dir.join(SANDBOX_DIR);
         self.swept
-            .get_or_try_init(|| sandbox_vm::sweep(&root))
+            .get_or_try_init(|| self.sandboxes.sweep())
             .await?;
         scan(&self.vm_dir)
     }
@@ -1037,6 +1058,9 @@ impl QemuRuntime {
                 if granted("model") {
                     audit::model_policy_configured(&vm.run_id);
                 }
+                if granted("a2a") {
+                    audit::a2a_policy_configured(&vm.run_id);
+                }
                 if let Some(workspace) = &workspace {
                     audit::workspace_shared(&vm.run_id, mode_name(workspace.mode));
                 }
@@ -1069,99 +1093,8 @@ impl QemuRuntime {
         Ok(mounts)
     }
 
-    /// The sandbox of a Run with an a2a policy, booted on first use from its branch; a branch
-    /// that does not exist yet is built first, and the agent asks again once it is ready.
-    #[allow(dead_code)]
-    pub async fn sandbox(
-        &self,
-        run: &DesiredRun,
-        images: &dyn ImageSource,
-    ) -> Result<SandboxState, AgentError> {
-        let document = run
-            .sandbox
-            .as_ref()
-            .ok_or_else(|| AgentError::Runtime(format!("run {} has no sandbox", run.id)))?;
-        let snapshot = Snapshot::parse(document)?;
-        let lost = {
-            let mut running = self.sandboxes.lock().await;
-            match running.get(&run.id) {
-                Some(vm) if sandbox::find_pid(&vm.id).is_some() => {
-                    return Ok(SandboxState::Ready(vm.client()));
-                }
-                _ => running.remove(&run.id),
-            }
-        };
-        if let Some(lost) = lost {
-            lost.stop().await?;
-        }
-        let state = match self.branches.state(&snapshot)? {
-            Some(state) => state,
-            None => {
-                let image = &snapshot.image;
-                self.images.fetch(images, &image.url, &image.digest).await?;
-                let cache = self.images.clone();
-                let digest = image.digest.clone();
-                let base = tokio::task::spawn_blocking(move || cache.open_cached(&digest))
-                    .await
-                    .map_err(runtime_error)??;
-                self.branches.prepare(&run.id, &snapshot, base)?
-            }
-        };
-        let path = match state {
-            BranchState::Ready(path) => path,
-            BranchState::Building => return Ok(SandboxState::Building),
-            BranchState::Failed(log) => return Ok(SandboxState::Failed(log)),
-        };
-        let held = self.branches.hold(&snapshot.branch_key)?;
-        let workspace = match workspace_of(run)? {
-            Some(workspace) => {
-                let changes = match workspace.mode {
-                    WorkspaceMode::ReadWrite => {
-                        let agent = scan(&self.vm_dir)?
-                            .into_iter()
-                            .find(|vm| vm.run_id == run.id && vm.running)
-                            .ok_or_else(|| {
-                                AgentError::Runtime(format!("run {} has no running VM", run.id))
-                            })?;
-                        Some(Changes::Agent(self.paths(&agent.vm_id)?))
-                    }
-                    WorkspaceMode::ReadOnly => None,
-                };
-                Some(sandbox_vm::Workspace {
-                    host: workspace.host,
-                    guest: workspace.guest,
-                    changes,
-                })
-            }
-            None => None,
-        };
-        let vm = sandbox_vm::start(
-            &self.host,
-            &self.vm_dir.join(SANDBOX_DIR),
-            &run.id,
-            &snapshot,
-            (held, path),
-            workspace,
-        )
-        .await?;
-        let mut running = self.sandboxes.lock().await;
-        if let Some(first) = running.get(&run.id) {
-            let client = first.client();
-            drop(running);
-            vm.stop().await?;
-            return Ok(SandboxState::Ready(client));
-        }
-        let client = vm.client();
-        running.insert(run.id.clone(), vm);
-        Ok(SandboxState::Ready(client))
-    }
-
     async fn stop_sandbox(&self, run_id: &str) -> Result<(), AgentError> {
-        let vm = self.sandboxes.lock().await.remove(run_id);
-        match vm {
-            Some(vm) => vm.stop().await,
-            None => Ok(()),
-        }
+        self.sandboxes.stop(run_id).await
     }
 
     /// Stops everything the VM holds; `keep_changes` archives an upper disk instead of deleting it.
@@ -1867,9 +1800,15 @@ pub(crate) async fn boot(
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(status) = child.try_wait()? {
+            // The log goes with a build directory, so its end travels in the error.
+            let log = std::fs::read_to_string(paths.qemu_log()).unwrap_or_default();
+            let start = log.trim_end().rfind('\n').map_or(0, |at| at + 1);
             return Err(AgentError::Runtime(format!(
-                "qemu exited with {status}, see {}",
-                paths.qemu_log().display()
+                "qemu exited with {status}: {}",
+                log.trim_end()[start..]
+                    .chars()
+                    .take(400)
+                    .collect::<String>()
             )));
         }
         if qemu::qmp(&paths.qmp(), "query-status").await.is_ok() {
