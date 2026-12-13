@@ -300,3 +300,58 @@ async fn a_failed_post_keeps_the_spool() {
     agent.cycle().await.expect("cycle");
     assert_eq!(agent.api.events(), vec![event]);
 }
+
+fn branch_report(status: &str) -> crate::libs::api::BranchReport {
+    crate::libs::api::BranchReport {
+        profile_id: None,
+        profile_name: "alpha".into(),
+        image_id: "img_alpha".into(),
+        image_digest: "0".repeat(64),
+        recipe_digest: None,
+        status: status.into(),
+        size_bytes: None,
+        exit_code: None,
+        log_tail: None,
+        built_at: None,
+        used_at: None,
+    }
+}
+
+#[tokio::test]
+async fn listed_branches_are_kept_and_an_older_api_drops_none() {
+    let (_dir, mut agent) = setup(FakeRuntime::default());
+    agent.api.serve(desired(vec![]));
+    agent.cycle().await.expect("cycle");
+    assert!(agent.runtime.kept_branches().is_empty());
+
+    let mut state = desired(vec![]);
+    state.branches = Some(vec!["a".repeat(64)]);
+    agent.api.serve(state);
+    agent.cycle().await.expect("cycle");
+
+    let kept = agent.runtime.kept_branches();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].contains(&"a".repeat(64)));
+}
+
+#[tokio::test]
+async fn branch_reports_reach_the_api_once_and_wait_while_it_is_down() {
+    let (_dir, mut agent) = setup(FakeRuntime::default());
+    agent.api.serve(desired(vec![]));
+    let key = "b".repeat(64);
+    agent.runtime.queue_branch(&key, branch_report("building"));
+    agent.api.branches_down(true);
+
+    agent.cycle().await.expect("cycle");
+    assert!(agent.api.branch_reports().is_empty());
+    assert_eq!(agent.runtime.pending_branches().len(), 1);
+
+    agent.api.branches_down(false);
+    agent.cycle().await.expect("cycle");
+    agent.cycle().await.expect("cycle");
+    assert_eq!(
+        agent.api.branch_reports(),
+        vec![(key, branch_report("building"))]
+    );
+    assert!(agent.runtime.pending_branches().is_empty());
+}

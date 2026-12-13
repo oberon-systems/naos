@@ -186,6 +186,9 @@ pub struct DesiredRun {
     /// The operator paused the VM; an older API sends none.
     #[serde(default)]
     pub suspended: bool,
+    /// The sandbox profile the Run's a2a policy names, as the API resolved it.
+    #[serde(default)]
+    pub sandbox: Option<serde_json::Value>,
 }
 
 impl DesiredRun {
@@ -205,6 +208,25 @@ pub struct DesiredState {
     /// Every image digest the API lists; an older API sends none and nothing is dropped.
     #[serde(default)]
     pub images: Option<Vec<String>>,
+    /// Every sandbox branch the runner keeps; an older API sends none and nothing is dropped.
+    #[serde(default)]
+    pub branches: Option<Vec<String>>,
+}
+
+/// What the runner says about one branch it keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchReport {
+    pub profile_id: Option<String>,
+    pub profile_name: String,
+    pub image_id: String,
+    pub image_digest: String,
+    pub recipe_digest: Option<String>,
+    pub status: String,
+    pub size_bytes: Option<u64>,
+    pub exit_code: Option<i64>,
+    pub log_tail: Option<String>,
+    pub built_at: Option<u64>,
+    pub used_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -357,6 +379,13 @@ pub trait Api {
         offset: u64,
         data: &[u8],
     ) -> impl Future<Output = Result<ConsoleReply, AgentError>> + Send;
+
+    fn report_branch(
+        &self,
+        credentials: &Credentials,
+        key: &str,
+        report: &BranchReport,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
 }
 
 pub struct HttpApi {
@@ -599,6 +628,27 @@ impl Api for HttpApi {
     ) -> Result<(), AgentError> {
         self.checkpoint(credentials, run_id, seq, "fail", report, REQUEST_TIMEOUT)
             .await
+    }
+
+    async fn report_branch(
+        &self,
+        credentials: &Credentials,
+        key: &str,
+        report: &BranchReport,
+    ) -> Result<(), AgentError> {
+        let response = self
+            .client
+            .put(self.url(&[&credentials.runner_id, "branches", key])?)
+            .bearer_auth(&credentials.token)
+            .timeout(REPORT_TIMEOUT)
+            .json(report)
+            .send()
+            .await
+            .map_err(transport)?;
+        if !response.status().is_success() {
+            return Err(Self::failure(response).await);
+        }
+        Ok(())
     }
 
     async fn report_console(

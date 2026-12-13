@@ -86,7 +86,7 @@ fn vm_dirs(dir: &TempDir) -> Vec<String> {
                 .to_string_lossy()
                 .into_owned()
         })
-        .filter(|name| name != IMAGE_DIR)
+        .filter(|name| name != IMAGE_DIR && name != BRANCH_DIR)
         .collect()
 }
 

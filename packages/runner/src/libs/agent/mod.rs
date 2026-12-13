@@ -129,6 +129,12 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
                 tracing::warn!(error = %err, "dropping unlisted images failed");
             }
         }
+        if let Some(listed) = &desired.branches {
+            let listed = listed.iter().cloned().collect();
+            if let Err(err) = self.runtime.keep_branches(&listed).await {
+                tracing::warn!(error = %err, "dropping unlisted branches failed");
+            }
+        }
         let interval = self.interval();
         // Image downloads and VM boots outlast the lease, so it is renewed while they run; a
         // lease lost meanwhile drops the pass and fences at once.
@@ -189,7 +195,24 @@ impl<A: Api + Sync, R: Runtime> Agent<A, R> {
             return Err(err);
         }
         self.report_events(&current).await;
+        self.report_branches(&current).await;
         Ok(failures)
+    }
+
+    /// A report the API refused as such is dropped; any other failure is sent again next pass.
+    async fn report_branches(&self, credentials: &Credentials) {
+        for (key, report) in self.runtime.branch_reports() {
+            match self.api.report_branch(credentials, &key, &report).await {
+                Ok(()) => {}
+                Err(AgentError::Api { status, detail }) if (400..500).contains(&status) => {
+                    tracing::warn!(key, status, detail, "the API refused a branch report");
+                }
+                Err(err) => {
+                    tracing::warn!(key, error = %err, "a branch report waits for the next pass");
+                    self.runtime.branch_unreported(key, report);
+                }
+            }
+        }
     }
 
     async fn report_events(&self, credentials: &Credentials) {

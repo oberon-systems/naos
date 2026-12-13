@@ -9,9 +9,9 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::libs::api::{
-    Api, Beat, CheckpointFailure, Console, ConsoleReply, DesiredRun, DesiredState, DiffReport,
-    EventsReply, HeartbeatReply, ImageRef, IssuedToken, LeaseGrant, LeaseReport, MergeReport,
-    Registration, RunSpec, RunStatus, RuntimeSpec, Transition,
+    Api, Beat, BranchReport, CheckpointFailure, Console, ConsoleReply, DesiredRun, DesiredState,
+    DiffReport, EventsReply, HeartbeatReply, ImageRef, IssuedToken, LeaseGrant, LeaseReport,
+    MergeReport, Registration, RunSpec, RunStatus, RuntimeSpec, Transition,
 };
 use crate::libs::audit::Event;
 use crate::libs::credentials::Credentials;
@@ -107,6 +107,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         checkpoint: None,
         grants: Vec::new(),
         suspended: false,
+        sandbox: None,
     }
 }
 
@@ -115,6 +116,7 @@ pub fn desired(runs: Vec<DesiredRun>) -> DesiredState {
         lease_id: LEASE_ID.into(),
         runs,
         images: None,
+        branches: None,
     }
 }
 
@@ -153,10 +155,20 @@ pub struct FakeApi {
     console_limit: Mutex<Option<usize>>,
     console_size: Mutex<Option<(u16, u16)>>,
     checkpoints: Mutex<Vec<(String, u64, String)>>,
+    branches: Mutex<Vec<(String, BranchReport)>>,
+    branches_down: AtomicBool,
     pub registrations: AtomicUsize,
 }
 
 impl FakeApi {
+    pub fn branch_reports(&self) -> Vec<(String, BranchReport)> {
+        lock(&self.branches).clone()
+    }
+
+    pub fn branches_down(&self, down: bool) {
+        self.branches_down.store(down, Ordering::SeqCst);
+    }
+
     pub fn credentials(&self) -> Credentials {
         Credentials {
             runner_id: "rnr_alpha".into(),
@@ -409,6 +421,19 @@ impl Api for FakeApi {
         Ok(())
     }
 
+    async fn report_branch(
+        &self,
+        _: &Credentials,
+        key: &str,
+        report: &BranchReport,
+    ) -> Result<(), AgentError> {
+        if self.branches_down.load(Ordering::SeqCst) {
+            return Err(AgentError::Transport("branches are down".into()));
+        }
+        lock(&self.branches).push((key.into(), report.clone()));
+        Ok(())
+    }
+
     async fn report_console(
         &self,
         _: &Credentials,
@@ -496,9 +521,23 @@ pub struct FakeRuntime {
     checkpointed: Mutex<Vec<(LocalVm, u64)>>,
     checkpoint_merged: Mutex<Vec<(LocalVm, u64, Decision)>>,
     checkpoint_busy: AtomicBool,
+    kept_branches: Mutex<Vec<HashSet<String>>>,
+    pending_branches: Mutex<Vec<(String, BranchReport)>>,
 }
 
 impl FakeRuntime {
+    pub fn kept_branches(&self) -> Vec<HashSet<String>> {
+        lock(&self.kept_branches).clone()
+    }
+
+    pub fn queue_branch(&self, key: &str, report: BranchReport) {
+        lock(&self.pending_branches).push((key.into(), report));
+    }
+
+    pub fn pending_branches(&self) -> Vec<(String, BranchReport)> {
+        lock(&self.pending_branches).clone()
+    }
+
     pub fn with_vms(vms: Vec<LocalVm>) -> Self {
         let runtime = Self::default();
         *lock(&runtime.vms) = vms;
@@ -589,6 +628,19 @@ impl FakeRuntime {
 impl Runtime for FakeRuntime {
     fn keep_images(&self, _listed: &HashSet<String>) -> Result<(), AgentError> {
         Ok(())
+    }
+
+    async fn keep_branches(&self, listed: &HashSet<String>) -> Result<(), AgentError> {
+        lock(&self.kept_branches).push(listed.clone());
+        Ok(())
+    }
+
+    fn branch_reports(&self) -> Vec<(String, BranchReport)> {
+        std::mem::take(&mut *lock(&self.pending_branches))
+    }
+
+    fn branch_unreported(&self, key: String, report: BranchReport) {
+        lock(&self.pending_branches).push((key, report));
     }
 
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {

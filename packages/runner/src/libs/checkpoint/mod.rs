@@ -1,7 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use nix::fcntl::{fallocate, FallocateFlags};
@@ -38,11 +38,11 @@ struct Job {
 }
 
 impl Job {
-    fn of(seq: u64) -> Self {
+    fn named(name: &str) -> Self {
         Self {
-            id: format!("checkpoint-{seq}"),
-            file: format!("checkpoint-{seq}-file"),
-            node: format!("checkpoint-{seq}"),
+            id: name.to_owned(),
+            file: format!("{name}-file"),
+            node: name.to_owned(),
         }
     }
 
@@ -62,7 +62,24 @@ impl Job {
 /// The guest freezes the disk only until the copy job is started: QEMU copies a block before the
 /// guest overwrites it, so the copy keeps that instant while the guest goes on writing.
 pub async fn snapshot(paths: &VmPaths, run_id: &str, seq: u64) -> Result<(), AgentError> {
-    let target = paths.checkpoint_upper(seq);
+    let job = Job::named(&format!("checkpoint-{seq}"));
+    copy(paths, job, paths.checkpoint_upper(seq), |held| {
+        audit::checkpoint_frozen(run_id, seq, held);
+    })
+    .await
+}
+
+/// The same copy as a checkpoint takes, into `target`: what a sandbox sees of the agent's changes.
+pub async fn copy_upper(paths: &VmPaths, name: &str, target: PathBuf) -> Result<(), AgentError> {
+    copy(paths, Job::named(name), target, |_| {}).await
+}
+
+async fn copy(
+    paths: &VmPaths,
+    job: Job,
+    target: PathBuf,
+    frozen_for: impl FnOnce(u128),
+) -> Result<(), AgentError> {
     let size = fs::metadata(paths.upper())?.len();
     OpenOptions::new()
         .write(true)
@@ -71,7 +88,6 @@ pub async fn snapshot(paths: &VmPaths, run_id: &str, seq: u64) -> Result<(), Age
         .open(&target)?
         .set_len(size)?;
     let qmp = paths.qmp();
-    let job = Job::of(seq);
     job.clear(&qmp).await;
     let frozen = control::freeze(&paths.control(), &job.id)
         .await
@@ -79,7 +95,7 @@ pub async fn snapshot(paths: &VmPaths, run_id: &str, seq: u64) -> Result<(), Age
     let held = Instant::now();
     let started = start_job(&qmp, &job, &target).await;
     let thawed = frozen.thaw().await;
-    audit::checkpoint_frozen(run_id, seq, held.elapsed().as_millis());
+    frozen_for(held.elapsed().as_millis());
     let copied = match (started, thawed) {
         (Ok(()), Ok(())) => wait_job(&qmp, &job.id).await,
         (Err(err), _) | (_, Err(err)) => Err(err),

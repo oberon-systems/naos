@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 
-use crate::libs::api::DesiredRun;
+use crate::libs::api::{BranchReport, DesiredRun};
 use crate::libs::audit;
 use crate::libs::checkpoint::{self, COLLECTION_FAILED, MERGE_FAILED, SNAPSHOT_FAILED};
 use crate::libs::config::{prepare_private_dir, RuntimeConfig};
@@ -37,19 +37,23 @@ use crate::libs::network::{NetworkGate, Unsecured};
 use crate::libs::overlay::merge::{Decision, Outcome};
 use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
+use crate::libs::sandbox::branch::{BranchState, Branches};
+use crate::libs::sandbox::client::{Client, Vsock};
+use crate::libs::sandbox::vm::{self as sandbox_vm, Changes, SandboxVm};
+use crate::libs::sandbox::{self as sandbox, Host, Snapshot, BRANCH_DIR, SANDBOX_DIR};
 use crate::libs::secrets::{self, link};
 use crate::libs::shell::ShellGate;
 
-const MAX_CPU: u32 = 64;
-const MAX_MEMORY_MIB: u32 = 262_144;
-const MAX_DISK_GIB: u32 = 2048;
-const READY_TIMEOUT: Duration = Duration::from_secs(30);
-const POWERDOWN_TIMEOUT: Duration = Duration::from_secs(30);
-const KILL_TIMEOUT: Duration = Duration::from_secs(5);
-const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const GIB: u64 = 1024 * 1024 * 1024;
+pub(crate) const MAX_CPU: u32 = 64;
+pub(crate) const MAX_MEMORY_MIB: u32 = 262_144;
+pub(crate) const MAX_DISK_GIB: u32 = 2048;
+pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const POWERDOWN_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const KILL_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(100);
+pub(crate) const GIB: u64 = 1024 * 1024 * 1024;
 const ARCHIVE_DIR: &str = "archive";
-const PRIVATE_MODE: u32 = 0o600;
+pub(crate) const PRIVATE_MODE: u32 = 0o600;
 // How long a VM that is ending may take to follow its secret mount, before it is killed.
 const MOUNT_GRACE: Duration = Duration::from_secs(1);
 // What naos-session can start; the name ends up in its boot script.
@@ -137,6 +141,18 @@ pub trait Runtime {
     /// Drops every cached image whose digest the API does not list.
     fn keep_images(&self, listed: &HashSet<String>) -> Result<(), AgentError>;
 
+    /// Drops every sandbox branch the API does not list, unless a sandbox still boots from it.
+    fn keep_branches(
+        &self,
+        listed: &HashSet<String>,
+    ) -> impl Future<Output = Result<(), AgentError>> + Send;
+
+    /// What the API has not been told about the branches yet; each is handed out once.
+    fn branch_reports(&self) -> Vec<(String, BranchReport)>;
+
+    /// Hands back a report the API did not take, unless a newer one of the branch is waiting.
+    fn branch_unreported(&self, key: String, report: BranchReport);
+
     /// Lets go of what every Run holds in memory: the lease is gone, so nothing is served under it.
     fn revoke(&self);
 }
@@ -216,6 +232,18 @@ pub struct QemuRuntime {
     sessions: Mutex<HashMap<String, AbortHandle>>,
     model_sessions: Mutex<HashMap<String, AbortHandle>>,
     checkpoints: Mutex<HashMap<String, CheckpointJob>>,
+    host: Host,
+    branches: Branches,
+    sandboxes: tokio::sync::Mutex<HashMap<String, SandboxVm>>,
+    swept: tokio::sync::OnceCell<()>,
+}
+
+/// Where the sandbox of a Run stands when its agent reaches for it.
+#[allow(dead_code)]
+pub enum SandboxState {
+    Ready(Client<Vsock>),
+    Building,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,6 +272,12 @@ impl QemuRuntime {
         prepare_private_dir(&image_dir)?;
         let images = ImageCache::new(image_dir, config.image_max_bytes);
         images.adopt()?;
+        let host = Host {
+            qemu: config.qemu_binary.clone(),
+            qemu_img: config.qemu_img.clone(),
+            virtiofsd: config.virtiofsd_binary.clone(),
+        };
+        let branches = Branches::new(config.vm_dir.join(BRANCH_DIR), host.clone())?;
         Ok(Self {
             vm_dir: config.vm_dir.clone(),
             images,
@@ -258,6 +292,10 @@ impl QemuRuntime {
             sessions: Mutex::new(HashMap::new()),
             model_sessions: Mutex::new(HashMap::new()),
             checkpoints: Mutex::new(HashMap::new()),
+            host,
+            branches,
+            sandboxes: tokio::sync::Mutex::new(HashMap::new()),
+            swept: tokio::sync::OnceCell::new(),
         })
     }
 
@@ -559,35 +597,11 @@ impl QemuRuntime {
     }
 
     async fn qemu_img(&self, args: &[&OsStr]) -> Result<Vec<u8>, AgentError> {
-        let output = Command::new(&self.qemu_img)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .await?;
-        if !output.status.success() {
-            let command = args
-                .first()
-                .map_or_else(String::new, |arg| arg.to_string_lossy().into());
-            return Err(AgentError::Runtime(format!(
-                "qemu-img {command} failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        Ok(output.stdout)
+        run_qemu_img(&self.qemu_img, args).await
     }
 
     async fn base_virtual_size(&self, base: &Path) -> Result<u64, AgentError> {
-        let stdout = self
-            .qemu_img(&[
-                OsStr::new("info"),
-                OsStr::new("-f"),
-                OsStr::new("qcow2"),
-                OsStr::new("--output=json"),
-                base.as_os_str(),
-            ])
-            .await?;
-        let info: Value = serde_json::from_slice(&stdout).map_err(runtime_error)?;
-        base_size(&info)
+        virtual_size(&self.qemu_img, base).await
     }
 
     async fn check_virtiofsd(&self) -> Result<(), AgentError> {
@@ -610,46 +624,8 @@ impl QemuRuntime {
         }
     }
 
-    /// Starts virtiofsd over the workspace; the host refuses every write, whatever the guest mounts.
     async fn share(&self, workspace: &Workspace, paths: &VmPaths) -> Result<(), AgentError> {
-        // Checked when the policy was read, before the image download; checked again here.
-        if !fs::canonicalize(&workspace.host)
-            .is_ok_and(|canonical| canonical == workspace.host && canonical.is_dir())
-        {
-            return Err(AgentError::Runtime(
-                "the workspace changed before it was shared".into(),
-            ));
-        }
-        let own = fs::metadata("/proc/self")?;
-        let flag = |name: &str, value: &Path| {
-            let mut arg = OsString::from(name);
-            arg.push(value);
-            arg
-        };
-        let log = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(PRIVATE_MODE)
-            .open(paths.virtiofsd_log())?;
-        let mut child = Command::new(&self.virtiofsd_binary)
-            .arg(flag("--socket-path=", &paths.fs_socket()))
-            .arg(flag("--shared-dir=", &workspace.host))
-            .args(["--readonly", "--sandbox=namespace", "--cache=never"])
-            .arg(format!("--uid-map=:{GUEST_ID}:{}:1:", own.uid()))
-            .arg(format!("--gid-map=:{GUEST_ID}:{}:1:", own.gid()))
-            .current_dir(&paths.dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(log))
-            .process_group(0)
-            .spawn()?;
-        listening(
-            "virtiofsd",
-            &mut child,
-            &paths.fs_socket(),
-            &paths.virtiofsd_log(),
-        )
-        .await
+        share_dir(&self.virtiofsd_binary, &workspace.host, paths).await
     }
 
     /// Starts the helper that serves the mounted secrets. It is told their names only.
@@ -769,47 +745,17 @@ impl QemuRuntime {
             self.mount_secrets(mounts.keys(), paths).await?;
         }
 
-        let log = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(PRIVATE_MODE)
-            .open(paths.qemu_log())?;
-        let mut child = Command::new(&self.qemu_binary)
-            .args(qemu::argv(
-                vm_id,
-                base,
-                paths,
-                &run.spec.runtime,
-                workspace.map(|workspace| workspace.mode),
-                model_cid,
-                !mounts.is_empty(),
-                run.console,
-            ))
-            .current_dir(&paths.dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(log))
-            .process_group(0)
-            .spawn()?;
-
-        let deadline = Instant::now() + READY_TIMEOUT;
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Err(AgentError::Runtime(format!(
-                    "qemu exited with {status}, see {}",
-                    paths.qemu_log().display()
-                )));
-            }
-            if qemu::qmp(&paths.qmp(), "query-status").await.is_ok() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(AgentError::Runtime(
-                    "qemu did not answer on its monitor in time".into(),
-                ));
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
+        let args = qemu::argv(
+            vm_id,
+            base,
+            paths,
+            &run.spec.runtime,
+            workspace.map(|workspace| workspace.mode),
+            model_cid,
+            !mounts.is_empty(),
+            run.console,
+        );
+        boot(&self.qemu_binary, args, paths).await
     }
 }
 
@@ -818,7 +764,24 @@ impl Runtime for QemuRuntime {
         self.images.keep_only(listed)
     }
 
+    async fn keep_branches(&self, listed: &HashSet<String>) -> Result<(), AgentError> {
+        self.branches.keep_only(listed).await
+    }
+
+    fn branch_reports(&self) -> Vec<(String, BranchReport)> {
+        self.branches.reports()
+    }
+
+    fn branch_unreported(&self, key: String, report: BranchReport) {
+        self.branches.unreported(key, report);
+    }
+
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {
+        // A restarted runner lost the proxies of the sandboxes it ran, so they go first.
+        let root = self.vm_dir.join(SANDBOX_DIR);
+        self.swept
+            .get_or_try_init(|| sandbox_vm::sweep(&root))
+            .await?;
         scan(&self.vm_dir)
     }
 
@@ -850,6 +813,7 @@ impl Runtime for QemuRuntime {
 
     async fn stop(&self, vm: &LocalVm) -> Result<(), AgentError> {
         self.release(&vm.run_id);
+        self.stop_sandbox(&vm.run_id).await?;
         let paths = self.paths(&vm.vm_id)?;
         if find_pid(&vm.vm_id).is_some() {
             // A paused guest never sees the power button; one that stays paused is killed below.
@@ -872,6 +836,7 @@ impl Runtime for QemuRuntime {
 
     async fn collect(&self, run: &DesiredRun, vm: &LocalVm) -> Result<Diff, AgentError> {
         self.release(&vm.run_id);
+        self.stop_sandbox(&vm.run_id).await?;
         let paths = self.paths(&vm.vm_id)?;
         if let Ok(raw) = fs::read(paths.diff()) {
             return serde_json::from_slice(&raw).map_err(runtime_error);
@@ -1104,6 +1069,101 @@ impl QemuRuntime {
         Ok(mounts)
     }
 
+    /// The sandbox of a Run with an a2a policy, booted on first use from its branch; a branch
+    /// that does not exist yet is built first, and the agent asks again once it is ready.
+    #[allow(dead_code)]
+    pub async fn sandbox(
+        &self,
+        run: &DesiredRun,
+        images: &dyn ImageSource,
+    ) -> Result<SandboxState, AgentError> {
+        let document = run
+            .sandbox
+            .as_ref()
+            .ok_or_else(|| AgentError::Runtime(format!("run {} has no sandbox", run.id)))?;
+        let snapshot = Snapshot::parse(document)?;
+        let lost = {
+            let mut running = self.sandboxes.lock().await;
+            match running.get(&run.id) {
+                Some(vm) if sandbox::find_pid(&vm.id).is_some() => {
+                    return Ok(SandboxState::Ready(vm.client()));
+                }
+                _ => running.remove(&run.id),
+            }
+        };
+        if let Some(lost) = lost {
+            lost.stop().await?;
+        }
+        let state = match self.branches.state(&snapshot)? {
+            Some(state) => state,
+            None => {
+                let image = &snapshot.image;
+                self.images.fetch(images, &image.url, &image.digest).await?;
+                let cache = self.images.clone();
+                let digest = image.digest.clone();
+                let base = tokio::task::spawn_blocking(move || cache.open_cached(&digest))
+                    .await
+                    .map_err(runtime_error)??;
+                self.branches.prepare(&run.id, &snapshot, base)?
+            }
+        };
+        let path = match state {
+            BranchState::Ready(path) => path,
+            BranchState::Building => return Ok(SandboxState::Building),
+            BranchState::Failed(log) => return Ok(SandboxState::Failed(log)),
+        };
+        let held = self.branches.hold(&snapshot.branch_key)?;
+        let workspace = match workspace_of(run)? {
+            Some(workspace) => {
+                let changes = match workspace.mode {
+                    WorkspaceMode::ReadWrite => {
+                        let agent = scan(&self.vm_dir)?
+                            .into_iter()
+                            .find(|vm| vm.run_id == run.id && vm.running)
+                            .ok_or_else(|| {
+                                AgentError::Runtime(format!("run {} has no running VM", run.id))
+                            })?;
+                        Some(Changes::Agent(self.paths(&agent.vm_id)?))
+                    }
+                    WorkspaceMode::ReadOnly => None,
+                };
+                Some(sandbox_vm::Workspace {
+                    host: workspace.host,
+                    guest: workspace.guest,
+                    changes,
+                })
+            }
+            None => None,
+        };
+        let vm = sandbox_vm::start(
+            &self.host,
+            &self.vm_dir.join(SANDBOX_DIR),
+            &run.id,
+            &snapshot,
+            (held, path),
+            workspace,
+        )
+        .await?;
+        let mut running = self.sandboxes.lock().await;
+        if let Some(first) = running.get(&run.id) {
+            let client = first.client();
+            drop(running);
+            vm.stop().await?;
+            return Ok(SandboxState::Ready(client));
+        }
+        let client = vm.client();
+        running.insert(run.id.clone(), vm);
+        Ok(SandboxState::Ready(client))
+    }
+
+    async fn stop_sandbox(&self, run_id: &str) -> Result<(), AgentError> {
+        let vm = self.sandboxes.lock().await.remove(run_id);
+        match vm {
+            Some(vm) => vm.stop().await,
+            None => Ok(()),
+        }
+    }
+
     /// Stops everything the VM holds; `keep_changes` archives an upper disk instead of deleting it.
     /// Starts the step of a checkpoint unless it already runs, and answers once it has finished.
     /// A job of another checkpoint or step is dropped; a merge already started runs to its end.
@@ -1179,6 +1239,7 @@ impl QemuRuntime {
         }
         // First, so a VM that cannot be killed or removed is left with nothing to ask for.
         self.release(&vm.run_id);
+        self.stop_sandbox(&vm.run_id).await?;
         let paths = self.paths(&vm.vm_id)?;
         terminate(&vm.vm_id).await?;
         release_share(&paths).await?;
@@ -1318,7 +1379,7 @@ pub fn scan(vm_dir: &Path) -> Result<Vec<LocalVm>, AgentError> {
 }
 
 /// The pid and argv of every process running as the agent's own user.
-fn own_processes() -> Vec<(i32, Vec<Vec<u8>>)> {
+pub(crate) fn own_processes() -> Vec<(i32, Vec<Vec<u8>>)> {
     let mut found = Vec::new();
     let Ok(own_uid) = fs::metadata("/proc/self").map(|meta| meta.uid()) else {
         return found;
@@ -1367,7 +1428,7 @@ fn qemu_processes() -> HashMap<String, i32> {
 }
 
 /// Waits until the server of a share has opened the socket QEMU connects to.
-async fn listening(
+pub(crate) async fn listening(
     what: &str,
     child: &mut Child,
     socket: &Path,
@@ -1406,7 +1467,7 @@ fn share_pids(paths: &VmPaths) -> Vec<i32> {
         .collect()
 }
 
-async fn release_share(paths: &VmPaths) -> Result<(), AgentError> {
+pub(crate) async fn release_share(paths: &VmPaths) -> Result<(), AgentError> {
     for pid in share_pids(paths) {
         match kill(Pid::from_raw(pid), Signal::SIGKILL) {
             Ok(()) | Err(Errno::ESRCH) => {}
@@ -1623,7 +1684,7 @@ fn mode_name(mode: WorkspaceMode) -> &'static str {
     }
 }
 
-fn check_vhost_vsock() -> Result<(), AgentError> {
+pub(crate) fn check_vhost_vsock() -> Result<(), AgentError> {
     OpenOptions::new()
         .read(true)
         .write(true)
@@ -1631,13 +1692,13 @@ fn check_vhost_vsock() -> Result<(), AgentError> {
         .map(drop)
         .map_err(|err| {
             AgentError::Runtime(format!(
-                "a model policy needs read and write access to {VHOST_VSOCK} ({err}), \
+                "a model policy or a sandbox needs read and write access to {VHOST_VSOCK} ({err}), \
                  see docs/host/vhost-vsock.md"
             ))
         })
 }
 
-fn random_cid() -> Result<u32, AgentError> {
+pub(crate) fn random_cid() -> Result<u32, AgentError> {
     let raw = u32::from_str_radix(&random_hex(4)?, 16).map_err(runtime_error)?;
     Ok(CID_FIRST + raw % (CID_LAST - CID_FIRST))
 }
@@ -1678,7 +1739,7 @@ fn read_meta(dir: &Path) -> Option<VmMeta> {
     serde_json::from_slice(&raw).ok()
 }
 
-fn write_private(path: &Path, body: &[u8]) -> Result<(), AgentError> {
+pub(crate) fn write_private(path: &Path, body: &[u8]) -> Result<(), AgentError> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1690,7 +1751,7 @@ fn write_private(path: &Path, body: &[u8]) -> Result<(), AgentError> {
 
 // A backing or data file named inside the image header would make QEMU open a host path of its
 // choosing.
-fn base_size(info: &Value) -> Result<u64, AgentError> {
+pub(crate) fn base_size(info: &Value) -> Result<u64, AgentError> {
     if info.get("backing-filename").is_some() || info.get("full-backing-filename").is_some() {
         return Err(AgentError::Image(
             "base image must not reference a backing file".into(),
@@ -1706,7 +1767,124 @@ fn base_size(info: &Value) -> Result<u64, AgentError> {
         .ok_or_else(|| AgentError::Image("qemu-img did not report the image size".into()))
 }
 
-fn runtime_error(err: impl Display) -> AgentError {
+pub(crate) async fn run_qemu_img(binary: &Path, args: &[&OsStr]) -> Result<Vec<u8>, AgentError> {
+    let output = Command::new(binary)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .await?;
+    if !output.status.success() {
+        let command = args
+            .first()
+            .map_or_else(String::new, |arg| arg.to_string_lossy().into());
+        return Err(AgentError::Runtime(format!(
+            "qemu-img {command} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(output.stdout)
+}
+
+pub(crate) async fn virtual_size(qemu_img: &Path, base: &Path) -> Result<u64, AgentError> {
+    let stdout = run_qemu_img(
+        qemu_img,
+        &[
+            OsStr::new("info"),
+            OsStr::new("-f"),
+            OsStr::new("qcow2"),
+            OsStr::new("--output=json"),
+            base.as_os_str(),
+        ],
+    )
+    .await?;
+    let info: Value = serde_json::from_slice(&stdout).map_err(runtime_error)?;
+    base_size(&info)
+}
+
+/// Starts virtiofsd over the workspace; the host refuses every write, whatever the guest mounts.
+pub(crate) async fn share_dir(
+    virtiofsd: &Path,
+    host: &Path,
+    paths: &VmPaths,
+) -> Result<(), AgentError> {
+    // Checked when the policy was read, before the image download; checked again here.
+    if !fs::canonicalize(host).is_ok_and(|canonical| canonical == host && canonical.is_dir()) {
+        return Err(AgentError::Runtime(
+            "the workspace changed before it was shared".into(),
+        ));
+    }
+    let own = fs::metadata("/proc/self")?;
+    let flag = |name: &str, value: &Path| {
+        let mut arg = OsString::from(name);
+        arg.push(value);
+        arg
+    };
+    let log = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_MODE)
+        .open(paths.virtiofsd_log())?;
+    let mut child = Command::new(virtiofsd)
+        .arg(flag("--socket-path=", &paths.fs_socket()))
+        .arg(flag("--shared-dir=", host))
+        .args(["--readonly", "--sandbox=namespace", "--cache=never"])
+        .arg(format!("--uid-map=:{GUEST_ID}:{}:1:", own.uid()))
+        .arg(format!("--gid-map=:{GUEST_ID}:{}:1:", own.gid()))
+        .current_dir(&paths.dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .process_group(0)
+        .spawn()?;
+    listening(
+        "virtiofsd",
+        &mut child,
+        &paths.fs_socket(),
+        &paths.virtiofsd_log(),
+    )
+    .await
+}
+
+/// Starts QEMU and waits until its monitor answers.
+pub(crate) async fn boot(
+    qemu: &Path,
+    args: Vec<OsString>,
+    paths: &VmPaths,
+) -> Result<(), AgentError> {
+    let log = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(PRIVATE_MODE)
+        .open(paths.qemu_log())?;
+    let mut child = Command::new(qemu)
+        .args(args)
+        .current_dir(&paths.dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .process_group(0)
+        .spawn()?;
+    let deadline = Instant::now() + READY_TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Err(AgentError::Runtime(format!(
+                "qemu exited with {status}, see {}",
+                paths.qemu_log().display()
+            )));
+        }
+        if qemu::qmp(&paths.qmp(), "query-status").await.is_ok() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(AgentError::Runtime(
+                "qemu did not answer on its monitor in time".into(),
+            ));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+pub(crate) fn runtime_error(err: impl Display) -> AgentError {
     AgentError::Runtime(err.to_string())
 }
 

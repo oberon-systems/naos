@@ -19,6 +19,7 @@ pub mod placement;
 pub mod qemu;
 pub mod reconciler;
 pub mod runtime;
+pub mod sandbox;
 pub mod secrets;
 pub mod shell;
 #[cfg(test)]

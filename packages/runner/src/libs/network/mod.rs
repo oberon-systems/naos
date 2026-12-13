@@ -263,6 +263,23 @@ impl NetworkGate {
         })
     }
 
+    /// The addresses one connection of a sandbox's proxy may open: the budget, rules and audit
+    /// of a request, for a stream the gate never reads.
+    pub async fn tunnel(
+        &self,
+        protocol: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<Vec<SocketAddr>, AgentError> {
+        self.spend(protocol, host)?;
+        let ips = self.lookup(host, port).await?;
+        let ips = self.authorize_for(protocol, host, &ips, None)?;
+        Ok(ips
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, port))
+            .collect())
+    }
+
     fn spend(&self, protocol: &str, host: &str) -> Result<(), AgentError> {
         let mut window = self.window.lock().expect("window");
         let now = Instant::now();
