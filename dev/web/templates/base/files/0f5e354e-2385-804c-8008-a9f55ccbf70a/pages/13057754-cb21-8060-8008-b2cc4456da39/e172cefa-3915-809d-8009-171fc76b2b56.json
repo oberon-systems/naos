@@ -1,0 +1,111 @@
+{
+  "id": "e172cefa-3915-809d-8009-171fc76b2b56",
+  "name": "Body",
+  "type": "frame",
+  "x": 14300,
+  "y": 1202,
+  "width": 640,
+  "height": 696,
+  "rotation": 0,
+  "selrect": {
+    "x": 14300,
+    "y": 1202,
+    "width": 640,
+    "height": 696,
+    "x1": 14300,
+    "y1": 1202,
+    "x2": 14940,
+    "y2": 1898
+  },
+  "points": [
+    {
+      "x": 14300,
+      "y": 1202
+    },
+    {
+      "x": 14940,
+      "y": 1202
+    },
+    {
+      "x": 14940,
+      "y": 1898
+    },
+    {
+      "x": 14300,
+      "y": 1898
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-171fc76b2b55",
+  "frameId": "e172cefa-3915-809d-8009-171fc76b2b55",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 20,
+    "p2": 24,
+    "p3": 24,
+    "p4": 24
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "showContent": false,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 16,
+    "columnGap": 16
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "shadow": [],
+  "r4": 0,
+  "layoutItemMargin": {
+    "m1": 0,
+    "m2": 0,
+    "m3": 0,
+    "m4": 0
+  },
+  "fills": [],
+  "layoutItemZIndex": 0,
+  "shapes": [
+    "e172cefa-3915-809d-8009-171fc76b2b59",
+    "e172cefa-3915-809d-8009-171fc76b2b5a",
+    "e172cefa-3915-809d-8009-171fe44505a5",
+    "e172cefa-3915-809d-8009-171fc76b2b5b",
+    "e172cefa-3915-809d-8009-171fe3f4f7c5",
+    "e172cefa-3915-809d-8009-171fe3e1bd2c",
+    "e172cefa-3915-809d-8009-171fc76b2b5c",
+    "e172cefa-3915-809d-8009-171fc76b2b5d"
+  ]
+}

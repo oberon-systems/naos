@@ -1,0 +1,147 @@
+{
+  "id": "e172cefa-3915-809d-8009-14ea0918b79c",
+  "name": "Text",
+  "type": "text",
+  "x": 98,
+  "y": 6389.5,
+  "width": 39,
+  "height": 13,
+  "rotation": 0,
+  "selrect": {
+    "x": 98,
+    "y": 6389.5,
+    "width": 39,
+    "height": 13,
+    "x1": 98,
+    "y1": 6389.5,
+    "x2": 137,
+    "y2": 6402.5
+  },
+  "points": [
+    {
+      "x": 98,
+      "y": 6389.5
+    },
+    {
+      "x": 137,
+      "y": 6389.5
+    },
+    {
+      "x": 137,
+      "y": 6402.5
+    },
+    {
+      "x": 98,
+      "y": 6402.5
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-14ea0918b794",
+  "frameId": "e172cefa-3915-809d-8009-14ea0918b794",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "9",
+                "fontWeight": "600",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "600",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#475467",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "PENDING"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "9",
+            "fontWeight": "600",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "600",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#475467",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 98,
+      "y": 6400.699999809265,
+      "width": 38.03750228881836,
+      "height": 11.199999809265137,
+      "x1": 0,
+      "y1": 0,
+      "x2": 38.03750228881836,
+      "y2": 11.199999809265137,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "9px",
+      "fontWeight": "600",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#475467",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "PENDING"
+    }
+  ]
+}

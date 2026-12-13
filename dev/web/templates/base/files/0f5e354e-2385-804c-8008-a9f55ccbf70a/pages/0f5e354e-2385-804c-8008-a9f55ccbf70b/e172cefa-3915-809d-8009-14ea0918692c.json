@@ -1,0 +1,108 @@
+{
+  "id": "e172cefa-3915-809d-8009-14ea0918692c",
+  "name": "Runner beta",
+  "type": "frame",
+  "x": 996,
+  "y": 5930,
+  "width": 420,
+  "height": 88,
+  "rotation": 0,
+  "selrect": {
+    "x": 996,
+    "y": 5930,
+    "width": 420,
+    "height": 88,
+    "x1": 996,
+    "y1": 5930,
+    "x2": 1416,
+    "y2": 6018
+  },
+  "points": [
+    {
+      "x": 996,
+      "y": 5930
+    },
+    {
+      "x": 1416,
+      "y": 5930
+    },
+    {
+      "x": 1416,
+      "y": 6018
+    },
+    {
+      "x": 996,
+      "y": 6018
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-14ea09186925",
+  "frameId": "e172cefa-3915-809d-8009-14ea09186925",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 14,
+    "p2": 16,
+    "p3": 14,
+    "p4": 16
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 8,
+    "columnGap": 8
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "interactions": [
+    {
+      "eventType": "click",
+      "actionType": "open-overlay",
+      "destination": "5142935e-e171-8029-8008-ab1b904cc503",
+      "positionRelativeTo": null,
+      "preserveScroll": false,
+      "overlayPosType": "center",
+      "closeClickOutside": true,
+      "backgroundOverlay": true
+    }
+  ],
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "r4": 0,
+  "fills": [],
+  "shapes": [
+    "e172cefa-3915-809d-8009-14ea0918b743",
+    "e172cefa-3915-809d-8009-14ea0918b744",
+    "e172cefa-3915-809d-8009-14ea0918b745"
+  ]
+}

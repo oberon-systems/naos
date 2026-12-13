@@ -1,0 +1,108 @@
+{
+  "id": "e172cefa-3915-809d-8009-14e9323b270b",
+  "name": "Grant window",
+  "type": "frame",
+  "x": 24,
+  "y": 2760,
+  "width": 1392,
+  "height": 66,
+  "rotation": 0,
+  "selrect": {
+    "x": 24,
+    "y": 2760,
+    "width": 1392,
+    "height": 66,
+    "x1": 24,
+    "y1": 2760,
+    "x2": 1416,
+    "y2": 2826
+  },
+  "points": [
+    {
+      "x": 24,
+      "y": 2760
+    },
+    {
+      "x": 1416,
+      "y": 2760
+    },
+    {
+      "x": 1416,
+      "y": 2826
+    },
+    {
+      "x": 24,
+      "y": 2826
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-14e93198edba",
+  "frameId": "e172cefa-3915-809d-8009-14e93198edba",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 14,
+    "p2": 16,
+    "p3": 14,
+    "p4": 16
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "center",
+  "layoutPaddingType": "simple",
+  "r2": 10,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 16,
+    "columnGap": 16
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 10,
+  "layoutJustifyContent": "space-between",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 10,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeStyle": "solid",
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 10,
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "e172cefa-3915-809d-8009-14e933f2878a",
+    "e172cefa-3915-809d-8009-14e932ea8445"
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "id": "e172cefa-3915-809d-8009-14e84a9a8f43",
+  "name": "Body Grants",
+  "type": "frame",
+  "x": 1560,
+  "y": 5747,
+  "width": 1120,
+  "height": 976.0000000000018,
+  "rotation": 0,
+  "selrect": {
+    "x": 1560,
+    "y": 5747,
+    "width": 1120,
+    "height": 976.0000000000018,
+    "x1": 1560,
+    "y1": 5747,
+    "x2": 2680,
+    "y2": 6723.000000000002
+  },
+  "points": [
+    {
+      "x": 1560,
+      "y": 5747
+    },
+    {
+      "x": 2680,
+      "y": 5747
+    },
+    {
+      "x": 2680,
+      "y": 6723.000000000002
+    },
+    {
+      "x": 1560,
+      "y": 6723.000000000002
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-14e84a9a8f42",
+  "frameId": "e172cefa-3915-809d-8009-14e84a9a8f42",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 20,
+    "p2": 24,
+    "p3": 24,
+    "p4": 24
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 16,
+    "columnGap": 16
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "r4": 0,
+  "fills": [
+    {
+      "fillColor": "#f9fafb",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "e172cefa-3915-809d-8009-14e888cae78a",
+    "e172cefa-3915-809d-8009-14e8810c6393",
+    "e172cefa-3915-809d-8009-14e85cb24431",
+    "e172cefa-3915-809d-8009-14e84a9a8f4a"
+  ]
+}

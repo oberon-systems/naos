@@ -1,0 +1,147 @@
+{
+  "id": "e172cefa-3915-809d-8009-171a4eb96202",
+  "name": "Text",
+  "type": "text",
+  "x": 540.0000000000002,
+  "y": 1939,
+  "width": 152,
+  "height": 17,
+  "rotation": 0,
+  "selrect": {
+    "x": 540.0000000000002,
+    "y": 1939,
+    "width": 152,
+    "height": 17,
+    "x1": 540.0000000000002,
+    "y1": 1939,
+    "x2": 692.0000000000002,
+    "y2": 1956
+  },
+  "points": [
+    {
+      "x": 540,
+      "y": 1939
+    },
+    {
+      "x": 692.0000000000002,
+      "y": 1939
+    },
+    {
+      "x": 692.0000000000002,
+      "y": 1956
+    },
+    {
+      "x": 540,
+      "y": 1956
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-171a4eb961f7",
+  "frameId": "e172cefa-3915-809d-8009-171a4eb961f7",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-jetbrains-mono",
+                "fontSize": "12",
+                "fontWeight": "500",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "500",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#344054",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "JetBrains Mono",
+                "text": "naos-sandbox \u00b7 v0.1.0"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-jetbrains-mono",
+            "fontSize": "12",
+            "fontWeight": "500",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "500",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#344054",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "JetBrains Mono"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "c3596e37-1bac-8007-8008-ab0b9caaad6d",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 540.0000000000002,
+      "y": 1955,
+      "width": 151.21250915527344,
+      "height": 16,
+      "x1": 0,
+      "y1": 0,
+      "x2": 151.21250915527344,
+      "y2": 16,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "12px",
+      "fontWeight": "500",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#344054",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"JetBrains Mono\"",
+      "text": "naos-sandbox \u00b7 v0.1.0"
+    }
+  ]
+}

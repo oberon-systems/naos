@@ -1,0 +1,117 @@
+{
+  "id": "e172cefa-3915-809d-8009-171c79b85f97",
+  "name": "Card Recipe",
+  "type": "frame",
+  "x": 3104,
+  "y": 1622.9999999999995,
+  "width": 520,
+  "height": 181.99999999999977,
+  "rotation": 0,
+  "selrect": {
+    "x": 3104,
+    "y": 1622.9999999999995,
+    "width": 520,
+    "height": 181.99999999999977,
+    "x1": 3104,
+    "y1": 1622.9999999999995,
+    "x2": 3624,
+    "y2": 1804.9999999999993
+  },
+  "points": [
+    {
+      "x": 3104,
+      "y": 1622.9999999999998
+    },
+    {
+      "x": 3624,
+      "y": 1622.9999999999998
+    },
+    {
+      "x": 3624,
+      "y": 1804.9999999999995
+    },
+    {
+      "x": 3104,
+      "y": 1804.9999999999995
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-171c79b85f83",
+  "frameId": "e172cefa-3915-809d-8009-171c79b85f83",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 10,
+  "showContent": false,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "c3596e37-1bac-8007-8008-ab0b9caaad6d",
+  "layoutItemVSizing": "auto",
+  "r3": 10,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 10,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeColor": "#e4e7ec",
+      "strokeOpacity": 1,
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "shadow": [],
+  "r4": 10,
+  "layoutItemMargin": {
+    "m1": 0,
+    "m2": 0,
+    "m3": 0,
+    "m4": 0
+  },
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "layoutItemZIndex": 0,
+  "shapes": [
+    "e172cefa-3915-809d-8009-171c79b85f99",
+    "e172cefa-3915-809d-8009-171c79b85f9a"
+  ]
+}

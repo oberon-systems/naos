@@ -7,6 +7,11 @@
       "id": "5142935e-e171-8029-8008-ab1baf707f00",
       "name": "Flow 1",
       "startingFrame": "82f9a714-2547-80ed-8008-a9f74a1ffe3f"
+    },
+    "e172cefa-3915-809d-8009-14ea09385303": {
+      "id": "e172cefa-3915-809d-8009-14ea09385303",
+      "name": "Flow 2",
+      "startingFrame": "e172cefa-3915-809d-8009-14ea0918691e"
     }
   },
   "index": 0

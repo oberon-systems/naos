@@ -1,0 +1,112 @@
+{
+  "id": "e172cefa-3915-809d-8009-171948baeb74",
+  "name": "Sandbox profiles table",
+  "type": "frame",
+  "x": 24,
+  "y": 1360,
+  "width": 1391.9999999999998,
+  "height": 295,
+  "rotation": 0,
+  "selrect": {
+    "x": 24,
+    "y": 1360,
+    "width": 1391.9999999999998,
+    "height": 295,
+    "x1": 24,
+    "y1": 1360,
+    "x2": 1415.9999999999998,
+    "y2": 1655
+  },
+  "points": [
+    {
+      "x": 24,
+      "y": 1360
+    },
+    {
+      "x": 1415.9999999999998,
+      "y": 1360
+    },
+    {
+      "x": 1415.9999999999998,
+      "y": 1655
+    },
+    {
+      "x": 24,
+      "y": 1655
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-171948baeb71",
+  "frameId": "e172cefa-3915-809d-8009-171948baeb71",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 10,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "c3596e37-1bac-8007-8008-ab0b9caaad6d",
+  "layoutItemVSizing": "auto",
+  "r3": 10,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 10,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeColor": "#e4e7ec",
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 10,
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "e172cefa-3915-809d-8009-171948baeb75",
+    "e172cefa-3915-809d-8009-171948baeb78",
+    "e172cefa-3915-809d-8009-171948baeb79",
+    "e172cefa-3915-809d-8009-171948baeb7a",
+    "e172cefa-3915-809d-8009-171948baeb7b",
+    "e172cefa-3915-809d-8009-171948baeb7c",
+    "e172cefa-3915-809d-8009-171948baeb7d",
+    "e172cefa-3915-809d-8009-171948baeb7e"
+  ]
+}

@@ -1,0 +1,153 @@
+{
+  "id": "e172cefa-3915-809d-8009-14e8888ddb4b",
+  "name": "note",
+  "type": "text",
+  "x": 1600,
+  "y": 6445,
+  "width": 531,
+  "height": 16,
+  "rotation": 0,
+  "selrect": {
+    "x": 1600,
+    "y": 6445,
+    "width": 531,
+    "height": 16,
+    "x1": 1600,
+    "y1": 6445,
+    "x2": 2131,
+    "y2": 6461
+  },
+  "points": [
+    {
+      "x": 1600,
+      "y": 6445
+    },
+    {
+      "x": 2131,
+      "y": 6445
+    },
+    {
+      "x": 2131,
+      "y": 6461
+    },
+    {
+      "x": 1600,
+      "y": 6461
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-14e881aebbe9",
+  "frameId": "e172cefa-3915-809d-8009-14e881aebbe9",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "A grant sits after the Run's own rules: a deny there still wins. Revoking takes effect at the runner's next heartbeat."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 1600,
+      "y": 6458.600000202656,
+      "width": 530.5625,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 530.5625,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "A grant sits after the Run's own rules: a deny there still wins. Revoking takes effect at the runner's next heartbeat."
+    }
+  ],
+  "layoutItemMargin": {
+    "m4": 16,
+    "m3": 12,
+    "m2": 16,
+    "m1": 4
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b"
+}

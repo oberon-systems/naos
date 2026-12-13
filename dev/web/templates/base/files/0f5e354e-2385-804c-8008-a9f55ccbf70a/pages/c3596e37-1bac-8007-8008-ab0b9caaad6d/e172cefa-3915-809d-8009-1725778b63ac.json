@@ -1,0 +1,105 @@
+{
+  "id": "e172cefa-3915-809d-8009-1725778b63ac",
+  "name": "filter Building",
+  "type": "frame",
+  "x": 1279.9999999999993,
+  "y": 1711.5,
+  "width": 62,
+  "height": 27,
+  "rotation": 0,
+  "selrect": {
+    "x": 1279.9999999999993,
+    "y": 1711.5,
+    "width": 62,
+    "height": 27,
+    "x1": 1279.9999999999993,
+    "y1": 1711.5,
+    "x2": 1341.9999999999993,
+    "y2": 1738.5
+  },
+  "points": [
+    {
+      "x": 1279.9999999999993,
+      "y": 1711.5
+    },
+    {
+      "x": 1341.9999999999993,
+      "y": 1711.5
+    },
+    {
+      "x": 1341.9999999999993,
+      "y": 1738.5
+    },
+    {
+      "x": 1279.9999999999993,
+      "y": 1738.5
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-171a4e66b0d3",
+  "frameId": "e172cefa-3915-809d-8009-171a4e66b0d3",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 5,
+    "p2": 10,
+    "p3": 5,
+    "p4": 10
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "center",
+  "layoutPaddingType": "simple",
+  "r2": 13,
+  "layoutItemHSizing": "auto",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 0,
+    "columnGap": 0
+  },
+  "pageId": "c3596e37-1bac-8007-8008-ab0b9caaad6d",
+  "layoutItemVSizing": "auto",
+  "r3": 13,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 13,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [
+    {
+      "strokeColor": "#e4e7ec",
+      "strokeAlignment": "inner",
+      "strokeWidth": 1
+    }
+  ],
+  "proportion": 1,
+  "r4": 13,
+  "fills": [
+    {
+      "fillColor": "#ffffff",
+      "fillOpacity": 1
+    }
+  ],
+  "shapes": [
+    "e172cefa-3915-809d-8009-1725778b63ad"
+  ]
+}
