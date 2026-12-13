@@ -179,6 +179,30 @@ def test_review_names_the_agent_and_its_change(client: TestClient) -> None:
     assert '<input type="hidden" name="harness" value="claude">' in body
 
 
+def test_an_a2a_policy_in_the_catalog_leaves_the_dialog_working(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a2a = {
+        "id": "a2apol_" + "0" * 32,
+        "kind": "a2a",
+        "digest": "0" * 64,
+        "document": {
+            "peers": [{"name": "sandbox", "sandbox": "beta", "skills": ["exec"]}],
+            "max_tasks": 4,
+        },
+        "created_at": 1,
+        "profiles": [],
+        "runs_open": 0,
+        "runs_total": 0,
+    }
+    monkeypatch.setattr(stub_api, "POLICIES", [*POLICIES, a2a])
+
+    response = client.post("/runs/new/review", data=draft(DOCS, harness="claude"), headers=HX)
+
+    assert response.status_code == 200
+    assert "Claude Code" in response.text
+
+
 @pytest.mark.parametrize(
     ("mode", "name", "path"),
     [("update", "", f"/profiles/{DOCS}"), ("new", "docs-pi", "/profiles")],

@@ -193,6 +193,10 @@ def _policy_detail(policy: Row) -> str:
         return f"{len(document['allow'])} capabilities"
     if kind == "model":
         return ", ".join(model for item in document["providers"] for model in item["models"])
+    if kind == "a2a":
+        return ", ".join(f"{peer['name']} \u2192 {peer['sandbox']}" for peer in document["peers"])
+    if kind != "mcp":
+        return str(kind)
     names = sorted({rule["server"] for rule in document["rules"]})
     return f"{len(names)} servers · {', '.join(names)}"
 

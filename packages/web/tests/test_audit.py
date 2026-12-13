@@ -254,6 +254,16 @@ def test_a_changed_mount_shows_both_paths() -> None:
     assert not schema.fields["to"](1)
 
 
+def test_an_a2a_task_shows_its_peer_skill_and_end() -> None:
+    ended = events.RUNNER["a2a_task_ended"]
+    data = {"peer": "sandbox", "skill": "exec", "task": "a2a_00", "state": "TASK_STATE_FAILED"}
+
+    assert all(check(data[name]) for name, check in ended.fields.items())
+    assert ended.detail({"data": data}) == "sandbox/exec \u00b7 failed"
+    assert ended.error(data)
+    assert not ended.error(data | {"state": "TASK_STATE_COMPLETED"})
+
+
 def _runner_events() -> set[str]:
     source = Path(__file__).parents[2] / "api/src/naos_api/audit.py"
     for node in ast.parse(source.read_text()).body:

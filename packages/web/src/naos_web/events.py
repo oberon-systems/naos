@@ -484,6 +484,13 @@ API: dict[str, Schema] = {
     ),
 }
 
+A2A_TASK: dict[str, Check] = {"peer": _text, "skill": _text, "task": _text}
+
+
+def _task_state(state: object) -> str:
+    return str(state).removeprefix("TASK_STATE_").lower()
+
+
 RUNNER: dict[str, Schema] = {
     "runner_registered": Schema({"runner_id": _text}, _none),
     "runner_credentials_dropped": Schema(
@@ -603,6 +610,22 @@ RUNNER: dict[str, Schema] = {
         },
         _data(_model_call),
         lambda d: d["decision"] == "deny",
+    ),
+    "a2a_policy_configured": Schema({}, _none),
+    "a2a_task_sent": Schema(
+        A2A_TASK, _data(lambda d: _joined(f"{d['peer']}/{d['skill']}", str(d["task"])))
+    ),
+    "a2a_task_ended": Schema(
+        A2A_TASK | {"state": _text},
+        _data(lambda d: _joined(f"{d['peer']}/{d['skill']}", _task_state(d["state"]))),
+        lambda d: _task_state(d["state"]) in ("failed", "rejected"),
+    ),
+    "sandbox_started": Schema({"sandbox": _text}, _data(lambda d: str(d["sandbox"]))),
+    "sandbox_stopped": Schema({"sandbox": _text}, _data(lambda d: str(d["sandbox"]))),
+    "sandbox_failed": Schema(
+        {"sandbox": _text, "reason": _text},
+        _data(lambda d: _joined(str(d["sandbox"]), str(d["reason"]))),
+        lambda d: True,
     ),
 }
 

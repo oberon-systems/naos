@@ -16,6 +16,7 @@ BUILT_IN_LIMITS = {
     "shell": "set by the shell policy",
     "network": "set by the network policy",
     "secrets": "per rule of a policy",
+    "a2a": "set by the a2a policy",
 }
 DEFAULT_TIMEOUT = "30"
 DEFAULT_CALLS = "60"

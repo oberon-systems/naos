@@ -841,7 +841,7 @@ def _servers_of(rules: list[Row]) -> set[str]:
 
 
 def _external(server: str) -> bool:
-    return server not in ("network", "secrets", "shell", "unknown")
+    return server not in ("network", "secrets", "shell", "a2a", "unknown")
 
 
 def _place(start: int, width: int, total: int) -> Place:
