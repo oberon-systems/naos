@@ -9,6 +9,13 @@ release="https://github.com/$repo/releases/download/image-$version"
 image="naos-agents-$version.qcow2"
 # NAOS_SMOKE_IMAGE names a local agents image to test instead of the released one.
 local_image="${NAOS_SMOKE_IMAGE:+$(realpath -e -- "$NAOS_SMOKE_IMAGE")}"
+sandbox_version="$(sed -n 's/^  version: //p' "$ROOT/sandbox/.cz.yaml")"
+sandbox_release="https://github.com/$repo/releases/download/sandbox-$sandbox_version"
+sandbox_name="naos-sandbox-$sandbox_version.qcow2"
+# NAOS_SMOKE_SANDBOX names a sandbox image; the one make -C sandbox build left comes first.
+local_sandbox="${NAOS_SMOKE_SANDBOX:-$ROOT/build/sandbox/$sandbox_name}"
+[ -e "$local_sandbox" ] || [ -n "${NAOS_SMOKE_SANDBOX:-}" ] || local_sandbox=""
+local_sandbox="${local_sandbox:+$(realpath -e -- "$local_sandbox")}"
 
 cleanup() {
     for group in "${agent:-}" "${server:-}" "${ui:-}"; do
@@ -2311,6 +2318,140 @@ print(json.load(sys.stdin)["spec"]["recipe"])')"
         fail "an unused sandbox image was not deleted"
 }
 
+# The sandbox image as the runner fetches it: from the stub when it is local, else released.
+register_sandbox() {
+    local sum url manifest
+    if [ -n "$local_sandbox" ]; then
+        sum="$(sha256sum "$local_sandbox" | cut -d' ' -f1)"
+        url="https://images.example.com:$stub_port/$(basename "$local_sandbox")"
+        manifest="$(cat "${local_sandbox%.qcow2}.json")"
+    else
+        sum="$(curl -fsSL "$sandbox_release/SHA256SUMS" | awk -v name="$sandbox_name" '$2 == name { print $1 }')"
+        [ -n "$sum" ] || fail "$sandbox_name is not listed in $sandbox_release/SHA256SUMS"
+        url="$sandbox_release/$sandbox_name"
+        manifest="$(curl -fsSL "$sandbox_release/${sandbox_name%.qcow2}.json")"
+    fi
+    acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
+{"id": "naos-sandbox-beta", "version": "$sandbox_version", "digest": "sha256:$sum",
+ "url": "$url", "manifest": $manifest}
+EOF
+    printf 'sha256:%s' "$sum"
+}
+
+a2a_done() {
+    grep -qs 'A2A-42-DONE' "$TEMP_DIR/a2a.log"
+}
+
+run_events_of() {
+    grep "\"event\":\"$2\"" "$TEMP_DIR/agent.log" | grep -c "\"run_id\":\"$1\"" || true
+}
+
+branch_ready() {
+    acurl -fsS "$api/api/v1/sandbox-branches?profile=$1" | grep -q '"status": *"ready"'
+}
+
+api_audited() {
+    acurl -fsS "$api/api/v1/runs/$1/events?limit=10000" | grep -q '"event": *"a2a_task_ended"'
+}
+
+sandbox_gone() {
+    ! pgrep -f -- '-name naos-sbx_' >/dev/null
+}
+
+kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+    kill "$1" 2>/dev/null || true
+}
+
+# The agent hands a task to the sandbox of its a2a policy. The sandbox runs over a branch its
+# recipe built, sees the workspace with the agent's change, writes nothing back and reaches the
+# network only through the runner.
+check_a2a() {
+    local sandbox_digest egress profile a2a gates mounts run_id typing
+    mkdir -p "$TEMP_DIR/workspaces/beta"
+    printf 'beta-host\n' >"$TEMP_DIR/workspaces/beta/host.txt"
+    sandbox_digest="$(register_sandbox)"
+    egress="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "network", "document": {"allow": [{"protocol": "https", "host": "www.example.org"}]}}' | field id)"
+    profile="$(
+        acurl -fsS "$api/api/v1/sandbox-profiles" -d @- <<EOF | field id
+{"name": "beta", "spec": {"image": {"id": "naos-sandbox-beta", "digest": "$sandbox_digest"},
+ "recipe": "#!/bin/sh\nset -e\necho branch-built > /etc/naos-branch\n",
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8},
+ "network": {"run": {"policy": "$egress"}}}}
+EOF
+    )"
+    a2a="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "a2a", "document": {"peers": [{"sandbox": "beta", "skills": ["exec", "read_file", "reset"]}]}}
+EOF
+    )"
+    gates="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mcp", "document": {"rules": [
+  {"server": "a2a", "tool": "*", "effect": "allow"},
+  {"server": "a2a", "tool": "cancel", "effect": "deny"}
+]}}
+EOF
+    )"
+    mounts="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$TEMP_DIR/workspaces/beta", "mode": "rw"}}}
+EOF
+    )"
+    run_id="$(
+        acurl -fsS -H "Idempotency-Key: a2a-beta" "$api/api/v1/runs" -d @- <<EOF | field id
+{"harness": "goose", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"},
+ "mcp": {"policy": "$gates"}, "mounts": {"policy": "$mounts"}, "a2a": {"policy": "$a2a"},
+ "merge": {"policy": "never"}}
+EOF
+    )"
+    wait_for 300 side_booted "$run_id"
+    [ "$(run_events_of "$run_id" a2a_policy_configured)" -ge 1 ] ||
+        fail "the runner did not configure the a2a gate"
+    # shellcheck disable=SC2016  # the guest shell expands these, not this one
+    run="$run_id" console_log="$TEMP_DIR/a2a.log" guest_wait=900 guest \
+        "cat > /tmp/a2a.sh <<'SH'" \
+        "call() { { printf '%s\\n' \"\$1\"; sleep \"\$2\"; } | naos-mcp | tr -d '\\\\'; }" \
+        "rpc() { printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"method\":\"tools/call\",\"params\":{\"name\":\"a2a__%s\",\"arguments\":%s}}' \"\$1\" \"\$2\" \"\$3\"; }" \
+        'echo "agent-$((6 * 7))" > /naos/beta/agent.txt && sync' \
+        "for i in \$(seq 150); do call \"\$(rpc 1 peers '{}')\" 2 | grep -q ready && break; sleep 2; done" \
+        "call \"\$(rpc 2 send '{\"peer\":\"sandbox\",\"skill\":\"exec\",\"wait_seconds\":30,\"input\":{\"argv\":[\"sh\",\"-c\",\"cat /etc/naos-branch /naos/beta/host.txt /naos/beta/agent.txt; echo x > /naos/beta/sandbox.txt; curl -sS -o /dev/null https://www.example.com/ 2>&1 | tail -n 1\"]}}')\" 33 | sed 's/^/A2A-SEND /'" \
+        "call \"\$(rpc 3 cancel '{\"task_id\":\"a2a_00\"}')\" 2 | sed 's/^/A2A-CANCEL /'" \
+        "call \"\$(rpc 4 send '{\"peer\":\"sandbox\",\"skill\":\"reset\"}')\" 2 | sed 's/^/A2A-RESET /'" \
+        'echo "A2A-$((6 * 7))-DONE"' \
+        "SH" \
+        "bash /tmp/a2a.sh" &
+    typing=$!
+    wait_for 900 a2a_done
+    kill_tree "$typing"
+    wait "$typing" 2>/dev/null || true
+    # tmux may wrap the long answer, so each part is looked for on its own.
+    for seen in TASK_STATE_COMPLETED branch-built beta-host agent-42 'response 403'; do
+        grep -q -- "$seen" "$TEMP_DIR/a2a.log" ||
+            fail "the sandbox task did not show $seen: $(acurl -fsS "$api/api/v1/sandbox-branches?profile=$profile")"
+    done
+    grep -q 'A2A-CANCEL .*denied by rule' "$TEMP_DIR/a2a.log" ||
+        fail "a2a__cancel passed though a rule denies it"
+    grep -q 'A2A-RESET .*TASK_STATE_COMPLETED' "$TEMP_DIR/a2a.log" || fail "the sandbox was not reset"
+    [ ! -e "$TEMP_DIR/workspaces/beta/sandbox.txt" ] || fail "the sandbox wrote to the host workspace"
+    for call in "send allow" "peers allow" "cancel deny"; do
+        # shellcheck disable=SC2086  # the two fields are one argument each
+        [ "$(mcp_calls a2a $call)" -ge 1 ] || fail "no mcp_call of a2a: $call"
+    done
+    for event in sandbox_started a2a_task_sent a2a_task_ended sandbox_stopped; do
+        [ "$(run_events_of "$run_id" "$event")" -ge 1 ] || fail "$event is missing from the agent log"
+    done
+    grep '"event":"network_denied"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep -q '"host":"www.example.com' || fail "the sandbox reached a host its network policy denies"
+    wait_for 60 branch_ready "$profile"
+    wait_for 60 api_audited "$run_id"
+    stop_agents "$run_id"
+    wait_for 60 sandbox_gone
+}
+
 start_agent() {
     NAOS_AGENT_API_URL="$api" \
         NAOS_AGENT_NAME=alpha \
@@ -2377,7 +2518,7 @@ subscription_token="$(token)"
 stub_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 image_url="$release/$image"
 [ -z "$local_image" ] || image_url="https://images.example.com:$stub_port/$image"
-STUB_IMAGE="$local_image" STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$anthropic_key" \
+STUB_IMAGE="$local_image" STUB_SANDBOX="$local_sandbox" STUB_OPENAI_KEY="$openai_key" STUB_ANTHROPIC_KEY="$anthropic_key" \
     STUB_SUBSCRIPTION_TOKEN="$subscription_token" \
     "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" "$stub_port" \
     "$TEMP_DIR/stub.crt" "$TEMP_DIR/stub.key" >"$TEMP_DIR/stub.log" 2>&1 &
@@ -2904,6 +3045,8 @@ case "$copy" in "$web/runs/run_"*) ;; *) fail "rerun did not open a new run" ;; 
 web_post "${copy##*/}" stop >/dev/null
 echo "starting two runs side by side, each with its own mcp policy and secret..."
 check_isolation
+echo "handing tasks to a sandbox over a2a..."
+check_a2a
 echo "starting a run with each agent and sending messages through them..."
 check_agents
 echo "merging part of a run while it keeps writing..."

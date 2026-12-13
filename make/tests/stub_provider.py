@@ -51,8 +51,11 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        image = os.environ.get("STUB_IMAGE")
-        if not image or self.path != f"/{os.path.basename(image)}":
+        served = [os.environ.get(name) for name in ("STUB_IMAGE", "STUB_SANDBOX")]
+        image = next(
+            (path for path in served if path and self.path == f"/{os.path.basename(path)}"), None
+        )
+        if image is None:
             self._send(404, b"{}")
             return
         with open(image, "rb") as source:
