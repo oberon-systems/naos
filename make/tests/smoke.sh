@@ -2364,6 +2364,15 @@ kill_tree() {
     kill "$1" 2>/dev/null || true
 }
 
+# The web lists the sandbox profile with its ready branch, its recipe, and the a2a policy naming it.
+web_sandboxes() {
+    curl -fsS "$web/sandboxes" | grep -qF '>READY<' || fail "the sandboxes page shows no ready branch"
+    curl -fsS "$web/sandboxes/$1" | grep -qF 'echo branch-built' ||
+        fail "the sandbox panel does not show the recipe"
+    curl -fsS "$web/policies/$2" | tr -s ' \n' ' ' | grep -q 'PEER sandbox .* beta .* SKILLS .* 3 OF 4' ||
+        fail "the a2a policy page does not show its peer and skills"
+}
+
 # The agent hands a task to the sandbox of its a2a policy. The sandbox runs over a branch its
 # recipe built, sees the workspace with the agent's change, writes nothing back and reaches the
 # network only through the runner.
@@ -2447,6 +2456,7 @@ EOF
     grep '"event":"network_denied"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
         grep -q '"host":"www.example.com' || fail "the sandbox reached a host its network policy denies"
     wait_for 60 branch_ready "$profile"
+    web_sandboxes "$profile" "$a2a"
     wait_for 60 api_audited "$run_id"
     stop_agents "$run_id"
     wait_for 60 sandbox_gone
