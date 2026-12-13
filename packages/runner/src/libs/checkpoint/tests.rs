@@ -160,3 +160,91 @@ fn blocks_of_zeros_go_back_to_the_host_and_the_content_stays() {
         after.blocks()
     );
 }
+
+/// A QMP monitor that runs one backup of `upper` at a time, as QEMU does, each for a while.
+fn busy_monitor(socket: &Path, log: Log) {
+    let listener = UnixListener::bind(socket).expect("bind");
+    let running: Arc<Mutex<Option<(String, std::time::Instant)>>> = Arc::default();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let (log, running) = (Arc::clone(&log), Arc::clone(&running));
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                write.write_all(b"{\"QMP\": {}}\n").await.expect("greeting");
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let asked: Value = serde_json::from_str(&line).expect("json");
+                    let command = asked["execute"].as_str().expect("execute");
+                    let answer = {
+                        let mut job = running.lock().expect("running");
+                        match command {
+                            "blockdev-backup" if job.is_some() => json!({ "error": {
+                            "class": "GenericError",
+                            "desc": "Node 'upper' is busy: block device is in use by block job: backup"
+                        } }),
+                            "blockdev-backup" => {
+                                let id = asked["arguments"]["job-id"].as_str().expect("id");
+                                said(&log, format!("backup {id}"));
+                                *job = Some((id.to_owned(), std::time::Instant::now()));
+                                json!({ "return": {} })
+                            }
+                            "query-jobs" => match job.as_ref() {
+                                Some((id, at)) => {
+                                    let done = at.elapsed() > Duration::from_millis(300);
+                                    let status = if done { "concluded" } else { "running" };
+                                    json!({ "return": [{ "id": id, "status": status }] })
+                                }
+                                None => json!({ "return": [] }),
+                            },
+                            "job-dismiss" => {
+                                if job.as_ref().map(|(id, _)| id.as_str())
+                                    == asked["arguments"]["id"].as_str()
+                                {
+                                    said(&log, "dismissed");
+                                    *job = None;
+                                }
+                                json!({ "return": {} })
+                            }
+                            _ => json!({ "return": {} }),
+                        }
+                    };
+                    let mut reply = answer.to_string();
+                    reply.push('\n');
+                    write.write_all(reply.as_bytes()).await.expect("reply");
+                }
+            });
+        }
+    });
+}
+
+#[tokio::test]
+async fn a_checkpoint_and_a_sandbox_copy_of_one_vm_take_turns() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = vm(dir.path());
+    let log = Log::default();
+    guest(&paths.control(), Arc::clone(&log), false);
+    busy_monitor(&paths.qmp(), Arc::clone(&log));
+
+    let (checkpoint, sandbox) = tokio::join!(
+        snapshot(&paths, "run_alpha", 2),
+        copy_upper(&paths, "sbx_alpha", dir.path().join("sandbox-upper")),
+    );
+
+    checkpoint.expect("checkpoint");
+    sandbox.expect("sandbox copy");
+    let log = log.lock().expect("log").clone();
+    let backups: Vec<_> = log
+        .iter()
+        .filter(|line| line.starts_with("backup"))
+        .collect();
+    assert_eq!(backups.len(), 2, "{log:?}");
+    let second = log
+        .iter()
+        .position(|line| line == backups[1])
+        .expect("second");
+    assert!(
+        log[..second].iter().any(|line| line == "dismissed"),
+        "{log:?}"
+    );
+}

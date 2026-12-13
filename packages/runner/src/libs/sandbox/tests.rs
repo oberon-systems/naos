@@ -493,6 +493,17 @@ async fn a_quiet_or_oversized_connection_is_cut() {
     assert!(err.to_string().contains("byte cap"), "{err}");
 }
 
+// A one-file image from the sandbox's own static busybox, so compose needs no registry.
+const COMPOSE: &str = r#"set -e
+root="$(mktemp -d)"
+mkdir "$root/bin"
+cp /bin/busybox.static "$root/bin/sh"
+tar -C "$root" -c . | docker import - naos-test-mini >/dev/null
+mkdir -p /srv/compose
+printf 'services:\n  hello:\n    image: naos-test-mini\n    command: ["/bin/sh", "-c", "echo compose-$$((6 * 7))"]\n' >/srv/compose/compose.yaml
+docker compose -f /srv/compose/compose.yaml up --no-color 2>&1 | grep -o 'compose-[0-9][0-9]*' | head -n 1
+"#;
+
 /// An upper disk as the agent leaves it: ext4 with its changes under `data/`.
 fn agent_changes(dir: &Path) -> PathBuf {
     let source = dir.join("changes");
@@ -614,6 +625,8 @@ async fn real_sandbox_builds_its_branch_and_runs_over_the_workspace() {
         "http://alpha.example.com/",
     ];
     assert_eq!(exec(&agent, &curl).await, (ok(), "403".into()));
+    let compose = exec(&agent, &["sh", "-c", COMPOSE]).await;
+    assert_eq!(compose, (ok(), "compose-42\n".into()), "{}", compose.1);
 
     sandbox.stop().await.expect("stop");
     assert!(find_pid(&id).is_none());

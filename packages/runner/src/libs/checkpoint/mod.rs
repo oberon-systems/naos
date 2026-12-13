@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use nix::fcntl::{fallocate, FallocateFlags};
@@ -39,6 +41,20 @@ struct Job {
 
 // QEMU refuses a block node name longer than this.
 const MAX_NODE_NAME: usize = 31;
+
+type Copying = Arc<tokio::sync::Mutex<()>>;
+
+// QEMU refuses a second backup of `upper` while one runs, so a checkpoint and a sandbox's copy
+// of the same VM take turns.
+static COPYING: LazyLock<Mutex<HashMap<PathBuf, Copying>>> = LazyLock::new(Mutex::default);
+
+fn copying(qmp: &Path) -> Copying {
+    let mut held = COPYING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    held.retain(|path, _| path.exists());
+    Arc::clone(held.entry(qmp.to_path_buf()).or_default())
+}
 
 impl Job {
     fn named(name: &str) -> Self {
@@ -95,6 +111,7 @@ async fn copy(
         .open(&target)?
         .set_len(size)?;
     let qmp = paths.qmp();
+    let _turn = copying(&qmp).lock_owned().await;
     job.clear(&qmp).await;
     let frozen = control::freeze(&paths.control(), &job.id)
         .await
