@@ -17,7 +17,8 @@ An agent sometimes needs a machine it can break: one that runs docker and
 compose, installs packages and starts services. The sandbox is that machine,
 apart from the agent's VM. The agent reaches it only through the runner's A2A
 gate, and the sandbox reaches the network only through the runner's proxy,
-under the Run's network policy.
+under the Run's network policy. How the runner builds and runs it is in
+[docs/15-sandbox.md](../docs/15-sandbox.md).
 
 ## How it is built
 
