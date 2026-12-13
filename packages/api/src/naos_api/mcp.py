@@ -14,7 +14,7 @@ MAX_ARGUMENTS = 16
 MAX_CONSTRAINT = 4096
 MAX_DEPTH = 8
 MAX_URL = 2048
-BUILT_IN = ("shell", "network", "secrets", "grants")
+BUILT_IN = ("shell", "network", "secrets", "grants", "a2a")
 
 ServerName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
 # A trailing * names every tool that starts with what precedes it.
@@ -53,6 +53,12 @@ TOOLS: dict[str, dict[str, dict[str, str]]] = {
             "reason": "string",
         },
         "list": {},
+    },
+    "a2a": {
+        "peers": {},
+        "send": {"peer": "string", "skill": "string", "input": "object", "wait_seconds": "integer"},
+        "get": {"task_id": "string", "wait_seconds": "integer"},
+        "cancel": {"task_id": "string"},
     },
 }
 SECRET_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")

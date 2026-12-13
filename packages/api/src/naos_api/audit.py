@@ -206,6 +206,12 @@ RUNNER_EVENTS: dict[str, dict[str, Any]] = {
         "reason": Text,
     },
     "grant_used": _RUN | {"grant_id": Id},
+    "a2a_policy_configured": _RUN,
+    "a2a_task_sent": _RUN | {"peer": Name, "skill": Name, "task": Id},
+    "a2a_task_ended": _RUN | {"peer": Name, "skill": Name, "task": Id, "state": Name},
+    "sandbox_started": _RUN | {"sandbox": Name},
+    "sandbox_stopped": _RUN | {"sandbox": Name},
+    "sandbox_failed": _RUN | {"sandbox": Name, "reason": Text},
     "audit_dropped": {"dropped": Count},
 }
 

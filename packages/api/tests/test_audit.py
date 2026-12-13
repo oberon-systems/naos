@@ -296,6 +296,33 @@ def test_model_calls_are_typed(
     assert refused.json() == {"accepted": 0, "refused": [prompt["id"], negative["id"]]}
 
 
+def test_a2a_and_sandbox_events_are_typed(
+    client: TestClient, register: Register, create_run: CreateRun
+) -> None:
+    run_id = create_run("key-1")
+    runner = register()
+    _heartbeat(client, runner)
+    task = {"run_id": run_id, "peer": "sandbox", "skill": "exec", "task": "a2a_" + "0" * 32}
+
+    accepted = _post_events(
+        client,
+        runner,
+        [
+            _event("a2a_policy_configured", run_id=run_id),
+            _event("sandbox_started", run_id=run_id, sandbox="alpha"),
+            _event("a2a_task_sent", **task),
+            _event("a2a_task_ended", **task, state="TASK_STATE_COMPLETED"),
+            _event("sandbox_failed", run_id=run_id, sandbox="alpha", reason="gone"),
+            _event("sandbox_stopped", run_id=run_id, sandbox="alpha"),
+        ],
+    )
+    forged = _event("a2a_task_sent", **(task | {"task": "a2a-../x"}))
+    refused = _post_events(client, runner, [forged])
+
+    assert accepted.json() == {"accepted": 6, "refused": []}
+    assert refused.json() == {"accepted": 0, "refused": [forged["id"]]}
+
+
 def test_runner_events_need_runner_credentials(client: TestClient, register: Register) -> None:
     runner = register()
     response = client.post(

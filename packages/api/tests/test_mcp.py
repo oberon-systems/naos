@@ -307,6 +307,23 @@ def test_a_tool_ending_in_a_star_names_the_tools_it_starts() -> None:
     assert [rule["tool"] for rule in policy.model_dump()["rules"]] == ["*", "drop_*"]
 
 
+def test_the_a2a_tools_take_rules_on_their_own_arguments() -> None:
+    resolved = resolve_mcp_policy(
+        _rules(
+            _rule(server="a2a", tool="send", arguments={"skill": {"schema": {"enum": ["exec"]}}}),
+            _rule(server="a2a", tool="get"),
+        )
+    ).rules
+
+    assert [rule["tool"] for rule in resolved] == ["get", "send"]
+    with pytest.raises(PolicyError, match="unknown tool"):
+        resolve_mcp_policy(_rules(_rule(server="a2a", tool="exec")))
+    with pytest.raises(PolicyError, match="unknown argument"):
+        resolve_mcp_policy(
+            _rules(_rule(server="a2a", tool="get", arguments={"argv": {"prefix": "x"}}))
+        )
+
+
 def test_a_built_in_tool_is_never_named_by_prefix() -> None:
     with pytest.raises(PolicyError, match="by prefix"):
         resolve_mcp_policy(_rules(_rule(server="shell", tool="read_*")))
