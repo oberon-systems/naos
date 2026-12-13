@@ -2373,13 +2373,104 @@ web_sandboxes() {
         fail "the a2a policy page does not show its peer and skills"
 }
 
-# The agent hands a task to the sandbox of its a2a policy. The sandbox runs over a branch its
-# recipe built, sees the workspace with the agent's change, writes nothing back and reaches the
-# network only through the runner.
+# What the agent runs in check_a2a, read from its workspace so nothing has to be typed escaped.
+write_a2a_scripts() {
+    cat >"$1/compose.sh" <<'SH'
+#!/bin/sh
+set -e
+root="$(mktemp -d)"
+mkdir "$root/bin"
+cp /bin/busybox.static "$root/bin/sh"
+tar -C "$root" -c . | docker import - naos-smoke-mini >/dev/null
+mkdir -p /srv/compose
+cat >/srv/compose/compose.yaml <<'YAML'
+services:
+  hello:
+    image: naos-smoke-mini
+    command: ["/bin/sh", "-c", "echo compose-$$((6 * 7))"]
+YAML
+docker compose -f /srv/compose/compose.yaml up --no-color 2>&1 | grep -o 'compose-[0-9][0-9]*' | head -n 1
+SH
+    cat >"$1/a2a.sh" <<'SH'
+call() { { printf '%s\n' "$1"; sleep "$2"; } | naos-mcp | tr -d '\\'; }
+rpc() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"a2a__%s","arguments":%s}}' "$1" "$2" "$3"; }
+exec_in() { printf '{"peer":"sandbox","skill":"exec","wait_seconds":%s,"input":{"argv":["sh","-c","%s"],"timeout_seconds":300}}' "$1" "$2"; }
+# Polls a task until it ends; the file holds the last answer.
+finish() {
+    local id
+    id="$(grep -o 'a2a_[0-9a-f]\{32\}' "$1" | head -n 1)"
+    for _ in $(seq 10); do
+        grep -q 'TASK_STATE_\(COMPLETED\|FAILED\|CANCELED\)' "$1" && return
+        call "$(rpc 9 get "{\"task_id\":\"$id\",\"wait_seconds\":30}")" 33 >"$1"
+    done
+}
+ready() {
+    for _ in $(seq 150); do call "$(rpc 1 peers '{}')" 2 | grep -q ready && return; sleep 2; done
+}
+first() {
+    echo "agent-$((6 * 7))" >/naos/beta/agent.txt && sync
+    ready
+    call "$(rpc 2 send "$(exec_in 30 'cat /etc/naos-branch /naos/beta/host.txt /naos/beta/agent.txt; echo x > /naos/beta/sandbox.txt; curl -sS -o /dev/null https://www.example.com/ 2>&1 | tail -n 1; curl -sS -o /dev/null -w allowed-%{http_code} https://www.example.org/')")" 33 |
+        sed 's/^/A2A-SEND /'
+    call "$(rpc 3 send "$(exec_in 30 'sh /naos/beta/compose.sh')")" 33 >/tmp/compose.out
+    finish /tmp/compose.out
+    sed 's/^/A2A-COMPOSE /' /tmp/compose.out
+    call "$(rpc 4 cancel '{"task_id":"a2a_00"}')" 2 | sed 's/^/A2A-CANCEL /'
+    id="$(call "$(rpc 5 send "$(exec_in 1 'sleep 600')")" 4 | grep -o 'a2a_[0-9a-f]\{32\}' | head -n 1)"
+    call "$(rpc 6 cancel "{\"task_id\":\"$id\"}")" 4 | sed 's/^/A2A-STOP /'
+    call "$(rpc 7 send '{"peer":"sandbox","skill":"reset"}')" 2 | sed 's/^/A2A-RESET /'
+}
+second() {
+    ready
+    call "$(rpc 2 send "$(exec_in 30 'cat /etc/naos-branch')")" 33 | sed 's/^/A2A-AGAIN /'
+}
+"$1"
+echo "A2A-$((6 * 7))-DONE"
+SH
+}
+
+# One field of the sandbox branch the API lists for a profile.
+branch_field() {
+    acurl -fsS "$api/api/v1/sandbox-branches?profile=$1" | "$VENV/bin/python" -c '
+import json, sys
+rows = json.load(sys.stdin)
+print(rows[0][sys.argv[1]] if rows else "")' "$2"
+}
+
+branch_gone() {
+    [ -z "$(branch_field "$1" key)" ] && [ ! -e "$TEMP_DIR/runs/branches/$2" ]
+}
+
+# A Run of the agent with the a2a policy, the gates and the mounts of check_a2a.
+a2a_run() {
+    acurl -fsS -H "Idempotency-Key: a2a-$1" "$api/api/v1/runs" -d @- <<EOF | field id
+{"harness": "goose", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"},
+ "mcp": {"policy": "$2"}, "mounts": {"policy": "$3"}, "a2a": {"policy": "$4"},
+ "merge": {"policy": "never"}}
+EOF
+}
+
+# Types the one command that runs a part of the workspace's a2a.sh, and waits until it ends.
+a2a_guest() {
+    local typing
+    rm -f "$TEMP_DIR/a2a.log"
+    run="$1" console_log="$TEMP_DIR/a2a.log" guest_wait=1200 guest "bash /naos/beta/a2a.sh $2" &
+    typing=$!
+    wait_for 1200 a2a_done
+    kill_tree "$typing"
+    wait "$typing" 2>/dev/null || true
+}
+
+# The agent hands tasks to the sandbox of its a2a policy. The sandbox runs over a branch its
+# recipe built, sees the workspace with the agent's change, writes nothing back, runs compose and
+# reaches the network only through the runner. A second Run takes the same branch, and the web
+# deletes it.
 check_a2a() {
-    local sandbox_digest egress profile a2a gates mounts run_id typing
+    local sandbox_digest egress profile a2a gates mounts run_id key runner built seen
     mkdir -p "$TEMP_DIR/workspaces/beta"
     printf 'beta-host\n' >"$TEMP_DIR/workspaces/beta/host.txt"
+    write_a2a_scripts "$TEMP_DIR/workspaces/beta"
     sandbox_digest="$(register_sandbox)"
     egress="$(acurl -fsS "$api/api/v1/policies" \
         -d '{"kind": "network", "document": {"allow": [{"protocol": "https", "host": "www.example.org"}]}}' | field id)"
@@ -2400,7 +2491,7 @@ EOF
         acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
 {"kind": "mcp", "document": {"rules": [
   {"server": "a2a", "tool": "*", "effect": "allow"},
-  {"server": "a2a", "tool": "cancel", "effect": "deny"}
+  {"server": "a2a", "tool": "cancel", "effect": "deny", "arguments": {"task_id": {"equals": "a2a_00"}}}
 ]}}
 EOF
     )"
@@ -2409,44 +2500,22 @@ EOF
 {"kind": "mount", "document": {"workspace": {"host_path": "$TEMP_DIR/workspaces/beta", "mode": "rw"}}}
 EOF
     )"
-    run_id="$(
-        acurl -fsS -H "Idempotency-Key: a2a-beta" "$api/api/v1/runs" -d @- <<EOF | field id
-{"harness": "goose", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
- "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"},
- "mcp": {"policy": "$gates"}, "mounts": {"policy": "$mounts"}, "a2a": {"policy": "$a2a"},
- "merge": {"policy": "never"}}
-EOF
-    )"
+    run_id="$(a2a_run beta "$gates" "$mounts" "$a2a")"
     wait_for 300 side_booted "$run_id"
     [ "$(run_events_of "$run_id" a2a_policy_configured)" -ge 1 ] ||
         fail "the runner did not configure the a2a gate"
-    # shellcheck disable=SC2016  # the guest shell expands these, not this one
-    run="$run_id" console_log="$TEMP_DIR/a2a.log" guest_wait=900 guest \
-        "cat > /tmp/a2a.sh <<'SH'" \
-        "call() { { printf '%s\\n' \"\$1\"; sleep \"\$2\"; } | naos-mcp | tr -d '\\\\'; }" \
-        "rpc() { printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"method\":\"tools/call\",\"params\":{\"name\":\"a2a__%s\",\"arguments\":%s}}' \"\$1\" \"\$2\" \"\$3\"; }" \
-        'echo "agent-$((6 * 7))" > /naos/beta/agent.txt && sync' \
-        "for i in \$(seq 150); do call \"\$(rpc 1 peers '{}')\" 2 | grep -q ready && break; sleep 2; done" \
-        "call \"\$(rpc 2 send '{\"peer\":\"sandbox\",\"skill\":\"exec\",\"wait_seconds\":30,\"input\":{\"argv\":[\"sh\",\"-c\",\"cat /etc/naos-branch /naos/beta/host.txt /naos/beta/agent.txt; echo x > /naos/beta/sandbox.txt; curl -sS -o /dev/null https://www.example.com/ 2>&1 | tail -n 1\"]}}')\" 33 | sed 's/^/A2A-SEND /'" \
-        "call \"\$(rpc 3 cancel '{\"task_id\":\"a2a_00\"}')\" 2 | sed 's/^/A2A-CANCEL /'" \
-        "call \"\$(rpc 4 send '{\"peer\":\"sandbox\",\"skill\":\"reset\"}')\" 2 | sed 's/^/A2A-RESET /'" \
-        'echo "A2A-$((6 * 7))-DONE"' \
-        "SH" \
-        "bash /tmp/a2a.sh" &
-    typing=$!
-    wait_for 900 a2a_done
-    kill_tree "$typing"
-    wait "$typing" 2>/dev/null || true
+    a2a_guest "$run_id" first
     # tmux may wrap the long answer, so each part is looked for on its own.
-    for seen in TASK_STATE_COMPLETED branch-built beta-host agent-42 'response 403'; do
+    for seen in TASK_STATE_COMPLETED branch-built beta-host agent-42 'response 403' allowed-200 compose-42; do
         grep -q -- "$seen" "$TEMP_DIR/a2a.log" ||
             fail "the sandbox task did not show $seen: $(acurl -fsS "$api/api/v1/sandbox-branches?profile=$profile")"
     done
     grep -q 'A2A-CANCEL .*denied by rule' "$TEMP_DIR/a2a.log" ||
         fail "a2a__cancel passed though a rule denies it"
+    grep -q 'A2A-STOP .*TASK_STATE_CANCELED' "$TEMP_DIR/a2a.log" || fail "the sleeping task was not canceled"
     grep -q 'A2A-RESET .*TASK_STATE_COMPLETED' "$TEMP_DIR/a2a.log" || fail "the sandbox was not reset"
     [ ! -e "$TEMP_DIR/workspaces/beta/sandbox.txt" ] || fail "the sandbox wrote to the host workspace"
-    for call in "send allow" "peers allow" "cancel deny"; do
+    for call in "send allow" "peers allow" "cancel deny" "cancel allow"; do
         # shellcheck disable=SC2086  # the two fields are one argument each
         [ "$(mcp_calls a2a $call)" -ge 1 ] || fail "no mcp_call of a2a: $call"
     done
@@ -2460,6 +2529,25 @@ EOF
     wait_for 60 api_audited "$run_id"
     stop_agents "$run_id"
     wait_for 60 sandbox_gone
+
+    key="$(branch_field "$profile" key)"
+    runner="$(branch_field "$profile" runner_id)"
+    built="$(branch_field "$profile" built_at)"
+    run_id="$(a2a_run gamma "$gates" "$mounts" "$a2a")"
+    wait_for 300 side_booted "$run_id"
+    a2a_guest "$run_id" second
+    grep -q 'A2A-AGAIN .*branch-built' "$TEMP_DIR/a2a.log" || fail "the second Run's sandbox lacks the branch"
+    [ "$(branch_field "$profile" built_at)" = "$built" ] || fail "the second Run built the branch again"
+    seen="$(acurl -fsS "$api/api/v1/audit?event=sandbox_branch_reported" | grep -o "\"key\": *\"$key\"" | wc -l)"
+    [ "$seen" -le 2 ] || fail "the branch was reported $seen times, as if it was built again"
+    stop_agents "$run_id"
+    wait_for 60 sandbox_gone
+
+    [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/sandboxes/branches/$runner/$key/delete" --data '')" = \
+        "$web/sandboxes" ] || fail "the web did not delete the branch"
+    wait_for 120 branch_gone "$profile" "$key"
+    acurl -fsS "$api/api/v1/audit?event=sandbox_branch_deleted" | grep -q "\"key\": *\"$key\"" ||
+        fail "deleting a branch left no audit entry"
 }
 
 start_agent() {
