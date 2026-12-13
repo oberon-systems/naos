@@ -4,4 +4,6 @@ smoke:
 # NAOS_SMOKE_SANDBOX names a sandbox image to test instead of the one make -C sandbox build left.
 smoke-sandbox:
 	@version="$$(sed -n 's/^  version: //p' $(ROOT)/sandbox/.cz.yaml)"; \
-	$(VENV)/bin/python sandbox_smoke.py "$${NAOS_SMOKE_SANDBOX:-$(ROOT)/build/sandbox/naos-sandbox-$$version.qcow2}"
+	image="$${NAOS_SMOKE_SANDBOX:-$(ROOT)/build/sandbox/naos-sandbox-$$version.qcow2}"; \
+	$(VENV)/bin/python sandbox_smoke.py "$$image" && \
+	NAOS_TEST_SANDBOX="$$image" cargo test -p naos-runner -- --ignored real_sandbox
