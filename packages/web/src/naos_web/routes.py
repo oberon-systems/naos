@@ -25,6 +25,7 @@ from naos_web import (
     profiles,
     register,
     run_mcp,
+    sandboxes,
     terminal,
 )
 from naos_web import grants as grant_views
@@ -37,6 +38,10 @@ from naos_web.format import ago
 from naos_web.harness import harness_name
 from naos_web.pages import (
     ACCESS_HINT,
+    BRANCH_COLUMNS,
+    BRANCH_FILTERS,
+    BRANCH_NOTE,
+    BRANCHES_NOTE,
     BUDGET_NOTE,
     CALLS_NOTE,
     COPY_NOTE,
@@ -61,6 +66,7 @@ from naos_web.pages import (
     LEASE_NOTE,
     LIFECYCLE,
     MOUNT_NOTE,
+    NAMED_BY_NOTE,
     NAMED_NOTE,
     NAMING_NOTE,
     NAV,
@@ -76,6 +82,7 @@ from naos_web.pages import (
     PROFILE_COLUMNS,
     PROFILE_FILTERS,
     PROFILE_NOTE,
+    RECIPE_NOTE,
     REGISTER_NOTE,
     ROTATE_NOTE,
     RUN_COLUMNS,
@@ -83,6 +90,12 @@ from naos_web.pages import (
     RUNNER_COLUMNS,
     RUNNER_FILTERS,
     RUNNER_NOTE,
+    SANDBOX_COLUMNS,
+    SANDBOX_COPY_NOTE,
+    SANDBOX_FILTERS,
+    SANDBOX_FORM_NOTE,
+    SANDBOX_NETWORK_NOTE,
+    SANDBOX_NOTE,
     SECRET_COLUMNS,
     SECRET_FILTERS,
     SECRETS_NOTE,
@@ -1995,7 +2008,265 @@ async def delete_profile(request: Request, profile_id: str) -> Response:
     return _moved(request, "/profiles")
 
 
-KindFilter = Literal["all", "mount", "network", "shell", "mcp", "model"]
+SandboxQuery = Annotated[sandboxes.Used, Query()]
+BranchQuery = Annotated[sandboxes.BranchState, Query()]
+SandboxId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9]*_[0-9a-f]{32}$")]
+RunnerPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+BranchKey = Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]
+
+
+@dataclass(frozen=True)
+class SandboxShelf:
+    profiles: list[Row]
+    branches: list[Row]
+    images: list[Row]
+    policies: list[Row]
+    runners: dict[str, str]
+
+
+async def _sandbox_shelf(api: ApiClient) -> SandboxShelf:
+    found, branches, images, policies, runners = await asyncio.gather(
+        api.sandbox_profiles(), api.sandbox_branches(), api.images(), api.policies(), api.runners()
+    )
+    names = {runner["id"]: runner["name"] for runner in runners}
+    return SandboxShelf(found, branches, images, policies, names)
+
+
+def _sandbox_list(
+    shelf: SandboxShelf,
+    now: int,
+    state: sandboxes.Used = "all",
+    branch_state: sandboxes.BranchState = "all",
+    query: str = "",
+) -> dict[str, object]:
+    shown = sandboxes.pick_profiles(shelf.profiles, shelf.branches, state, query)
+    return {
+        "sandboxes": sandboxes.sandbox_rows(
+            shown, shelf.branches, shelf.images, shelf.policies, now
+        ),
+        "branches": sandboxes.branch_rows(
+            sandboxes.pick_branches(shelf.branches, branch_state, ""), shelf.runners, now
+        ),
+        "sandbox_filters": SANDBOX_FILTERS,
+        "sandbox_columns": SANDBOX_COLUMNS,
+        "sandbox_note": SANDBOX_NOTE,
+        "branch_filters": BRANCH_FILTERS,
+        "branch_columns": BRANCH_COLUMNS,
+        "branch_note": BRANCH_NOTE,
+        "links": sandboxes.links,
+        "state": state,
+        "branch_state": branch_state,
+        "query": query,
+    }
+
+
+def _sandbox_render(
+    request: Request, shelf: SandboxShelf, now: int, overlay: str, page: str, **context: object
+) -> HTMLResponse:
+    return render(
+        request,
+        PAGES["sandboxes"],
+        sandboxes.shelf(shelf.profiles, shelf.branches),
+        template=overlay if wants_fragment(request) else page,
+        **_sandbox_list(shelf, now),
+        **context,
+    )
+
+
+# Search and filters narrow the tables; the tiles always count every profile and branch.
+@router.get("/sandboxes", response_class=HTMLResponse)
+async def sandbox_shelf(
+    request: Request,
+    now: NowDep,
+    state: SandboxQuery = "all",
+    branches: BranchQuery = "all",
+    q: SearchQuery = "",
+) -> HTMLResponse:
+    try:
+        shelf = await _sandbox_shelf(request.app.state.api)
+    except ApiError as err:
+        return failed(request, PAGES["sandboxes"], err)
+    return render(
+        request,
+        PAGES["sandboxes"],
+        sandboxes.shelf(shelf.profiles, shelf.branches),
+        template="partials/sandboxes_body.html" if wants_fragment(request) else "sandboxes.html",
+        **_sandbox_list(shelf, now, state, branches, q),
+    )
+
+
+async def _sandbox_form(
+    request: Request, now: int, form: sandboxes.Form, notice: str = ""
+) -> HTMLResponse:
+    try:
+        shelf = await _sandbox_shelf(request.app.state.api)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    return _sandbox_render(
+        request,
+        shelf,
+        now,
+        "sandbox_form_overlay.html",
+        "sandbox_form_page.html",
+        form=form,
+        images=sandboxes.image_options(form, shelf.images),
+        builds=sandboxes.network_options(form, "build", shelf.policies),
+        runs=sandboxes.network_options(form, "run", shelf.policies),
+        form_note=SANDBOX_FORM_NOTE,
+        network_note=SANDBOX_NETWORK_NOTE,
+        notice=notice,
+    )
+
+
+# Declared before /sandboxes/{profile_id}, which would otherwise take "new" for an id.
+@router.get("/sandboxes/new", response_class=HTMLResponse)
+async def new_sandbox(request: Request, now: NowDep) -> HTMLResponse:
+    return await _sandbox_form(request, now, sandboxes.new_form())
+
+
+@router.post("/sandboxes/new", response_class=HTMLResponse)
+async def create_sandbox(request: Request, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    form = sandboxes.read_form("new", await _form(request))
+    try:
+        created = await api.create_sandbox_profile(form.name, form.spec(await api.images()))
+    except (ApiError, new_run.FormError) as err:
+        return await _sandbox_form(request, now, form, str(err))
+    return _moved(request, f"/sandboxes/{created['id']}")
+
+
+@router.get("/sandboxes/branches/{runner_id}/{key}/delete", response_class=HTMLResponse)
+async def branch_delete_confirm(
+    request: Request, runner_id: RunnerPath, key: BranchKey, now: NowDep
+) -> HTMLResponse:
+    return await _branch_dialog(request, runner_id, key, now)
+
+
+async def _branch_dialog(
+    request: Request, runner_id: str, key: str, now: int, notice: str = ""
+) -> HTMLResponse:
+    try:
+        shelf = await _sandbox_shelf(request.app.state.api)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    found = sandboxes.find_branch(shelf.branches, runner_id, key)
+    if found is None:
+        return failed_overlay(
+            request, PAGES["sandboxes"], ApiError("the runner holds no such branch", 404)
+        )
+    return _sandbox_render(
+        request,
+        shelf,
+        now,
+        "branch_delete_overlay.html",
+        "branch_delete_page.html",
+        branch=sandboxes.branch_rows([found], shelf.runners, now)[0],
+        log_tail=found["log_tail"] or "",
+        notice=notice,
+    )
+
+
+@router.post("/sandboxes/branches/{runner_id}/{key}/delete", response_class=HTMLResponse)
+async def delete_branch(
+    request: Request, runner_id: RunnerPath, key: BranchKey, now: NowDep
+) -> Response:
+    try:
+        await request.app.state.api.delete_sandbox_branch(runner_id, key)
+    except ApiError as err:
+        if err.status == 404:
+            return _moved(request, "/sandboxes")
+        return await _branch_dialog(request, runner_id, key, now, str(err))
+    return _moved(request, "/sandboxes")
+
+
+@router.get("/sandboxes/{profile_id}", response_class=HTMLResponse)
+async def sandbox(request: Request, profile_id: SandboxId, now: NowDep) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        found, shelf = await asyncio.gather(api.sandbox_profile(profile_id), _sandbox_shelf(api))
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    return _sandbox_render(
+        request,
+        shelf,
+        now,
+        "sandbox_overlay.html",
+        "sandbox_overlay_page.html",
+        sandbox=sandboxes.sandbox_detail(
+            found, shelf.branches, shelf.images, shelf.policies, shelf.runners, now
+        ),
+        copy_note=SANDBOX_COPY_NOTE,
+        recipe_note=RECIPE_NOTE,
+        named_note=NAMED_BY_NOTE,
+        branches_note=BRANCHES_NOTE,
+    )
+
+
+@router.get("/sandboxes/{profile_id}/edit", response_class=HTMLResponse)
+async def edit_sandbox(request: Request, profile_id: SandboxId, now: NowDep) -> HTMLResponse:
+    try:
+        found = await request.app.state.api.sandbox_profile(profile_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    return await _sandbox_form(request, now, sandboxes.edit_form(found))
+
+
+@router.post("/sandboxes/{profile_id}/edit", response_class=HTMLResponse)
+async def update_sandbox(request: Request, profile_id: SandboxId, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    try:
+        found = await api.sandbox_profile(profile_id)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    form = sandboxes.read_form("edit", await _form(request), found)
+    try:
+        await api.update_sandbox_profile(profile_id, form.spec(await api.images()))
+    except (ApiError, new_run.FormError) as err:
+        return await _sandbox_form(request, now, form, str(err))
+    return _moved(request, f"/sandboxes/{profile_id}")
+
+
+async def _sandbox_delete(
+    request: Request, profile_id: str, now: int, refusal: str = ""
+) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        found, shelf = await asyncio.gather(api.sandbox_profile(profile_id), _sandbox_shelf(api))
+    except ApiError as err:
+        return failed_overlay(request, PAGES["sandboxes"], err)
+    if not refusal and found["policies"]:
+        refusal = sandboxes.busy_note(found, shelf.policies)
+    return _sandbox_render(
+        request,
+        shelf,
+        now,
+        "sandbox_delete_overlay.html",
+        "sandbox_delete_page.html",
+        sandbox=found,
+        refusal=refusal,
+    )
+
+
+# A profile an a2a policy names is refused up front; the api decides again on the write.
+@router.get("/sandboxes/{profile_id}/delete", response_class=HTMLResponse)
+async def sandbox_delete_confirm(
+    request: Request, profile_id: SandboxId, now: NowDep
+) -> HTMLResponse:
+    return await _sandbox_delete(request, profile_id, now)
+
+
+@router.post("/sandboxes/{profile_id}/delete", response_class=HTMLResponse)
+async def delete_sandbox(request: Request, profile_id: SandboxId, now: NowDep) -> Response:
+    try:
+        await request.app.state.api.delete_sandbox_profile(profile_id)
+    except ApiError as err:
+        if err.status != 409:
+            return failed_overlay(request, PAGES["sandboxes"], err)
+        return await _sandbox_delete(request, profile_id, now, str(err))
+    return _moved(request, "/sandboxes")
+
+
+KindFilter = Literal["all", "mount", "network", "shell", "mcp", "model", "a2a"]
 KindQuery = Annotated[KindFilter, Query()]
 PolicyTab = Literal["document", "used"]
 
@@ -2099,11 +2370,14 @@ async def _policy_form(
     request: Request, now: int, form: documents.PolicyForm, notice: str = ""
 ) -> HTMLResponse:
     choices: dict[str, object] = {}
-    if form.kind in ("mcp", "model"):
-        try:
+    try:
+        if form.kind in ("mcp", "model"):
             choices = await _mcp_choices(request.app.state.api, now)
-        except ApiError as err:
-            return failed_overlay(request, PAGES["policies"], err)
+        elif form.kind == "a2a":
+            found = await request.app.state.api.sandbox_profiles()
+            choices = {"sandboxes": sandboxes.choices(found)}
+    except ApiError as err:
+        return failed_overlay(request, PAGES["policies"], err)
     return await _policy_overlay(
         request,
         now,
@@ -2112,6 +2386,7 @@ async def _policy_form(
         form=form,
         kinds=documents.KIND_LABELS,
         capabilities=documents.CAPABILITIES,
+        skills=documents.SKILLS,
         protocols=documents.PROTOCOLS,
         modes=documents.MODES,
         dialects=documents.DIALECTS,

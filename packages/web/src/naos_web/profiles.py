@@ -9,6 +9,7 @@ from naos_web.new_run import (
     POLICY_KINDS,
     Option,
     policy_label,
+    policy_ref,
     short,
     spec_of,
     values_of,
@@ -17,13 +18,21 @@ from naos_web.pages import FINISHED, Summary, TileValue, Tone
 from naos_web.rows import Fact, RunRow, model_line, run_rows
 
 Mode = Literal["new", "edit", "clone"]
-TAGS = {"mounts": "mnt", "network": "net", "shell": "sh", "mcp": "mcp", "model": "mdl"}
+TAGS = {
+    "mounts": "mnt",
+    "network": "net",
+    "shell": "sh",
+    "mcp": "mcp",
+    "model": "mdl",
+    "a2a": "a2a",
+}
 GATES = {
     "mounts": "Mount",
     "network": "Network",
     "shell": "Shell",
     "mcp": "MCP",
     "model": "Model",
+    "a2a": "A2A",
 }
 MISSING = {
     "mounts": "no mounts",
@@ -31,6 +40,7 @@ MISSING = {
     "shell": "no shell",
     "mcp": "no mcp",
     "model": "no model",
+    "a2a": "no a2a",
 }
 CLOSED = {
     "mounts": "none \u2014 nothing mounted",
@@ -38,6 +48,7 @@ CLOSED = {
     "shell": "none \u2014 no shell",
     "mcp": "none \u2014 no servers, no secrets",
     "model": "none \u2014 no providers, no keys",
+    "a2a": "none \u2014 no sandbox",
 }
 HOLDERS = {"model": "providers"}
 KIND_NAMES = {
@@ -46,6 +57,7 @@ KIND_NAMES = {
     "shell": "shell",
     "mcp": "mcp",
     "model": "model",
+    "a2a": "a2a",
 }
 MERGE: dict[str, tuple[str, Tone, str]] = {
     "ask": ("ASK", "amber", "operator decides"),
@@ -84,11 +96,11 @@ class ProfileRow:
 
 
 def _tags(spec: Row) -> list[Tag]:
-    return [Tag(TAGS[name], bool(spec[name]["policy"])) for name, _ in POLICY_KINDS]
+    return [Tag(TAGS[name], bool(policy_ref(spec, name))) for name, _ in POLICY_KINDS]
 
 
 def _policies_note(spec: Row) -> str:
-    missing = [MISSING[name] for name, _ in POLICY_KINDS if not spec[name]["policy"]]
+    missing = [MISSING[name] for name, _ in POLICY_KINDS if not policy_ref(spec, name)]
     return ", ".join(missing) or f"{len(POLICY_KINDS)} of {len(POLICY_KINDS)} set"
 
 
@@ -141,7 +153,7 @@ def pick_profiles(profiles: list[Row], state: str, query: str) -> list[Row]:
             or needle in profile["name"].lower()
             or needle in profile["id"].lower()
             or any(
-                needle in (profile["spec"][name]["policy"] or "").lower()
+                needle in (policy_ref(profile["spec"], name) or "").lower()
                 for name, _ in POLICY_KINDS
             )
         )
@@ -230,6 +242,11 @@ def summary_of(policy: Row) -> str:
         return " \u00b7 ".join(document["allow"])
     if kind == "model":
         return f"{model_line(document)} \u00b7 {_bound(document['providers'])}"
+    if kind == "a2a":
+        return " \u00b7 ".join(
+            f"{peer['name']} \u2192 {peer['sandbox']} \u00b7 {', '.join(peer['skills'])}"
+            for peer in document["peers"]
+        )
     return _mcp(policy)
 
 
@@ -282,7 +299,7 @@ def profile_detail(
     merge = spec["merge"]["policy"]
     lines = []
     for name, _ in POLICY_KINDS:
-        policy_id = spec[name]["policy"]
+        policy_id = policy_ref(spec, name)
         found = known.get(policy_id) if policy_id else None
         summary = summary_of(found) if found else CLOSED[name]
         label = (found.get("name") or "") if found else ""

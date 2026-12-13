@@ -151,6 +151,42 @@
                             </label>
                         {% endfor %}
                     </div>
+                {% elif form.kind == "a2a" %}
+                    {{ input("peer", form.peer, "Peer name", "sandbox", mono=true, error="required · a peer name") }}
+                    <span class="field__hint">the name the agent calls it by in a2a__send</span>
+                    <label class="field">
+                        <span class="field__label">Sandbox profile</span>
+                        <select class="field__box field__select"
+                                name="sandbox"
+                                aria-label="Sandbox profile"
+                                required>
+                            {% if form.sandbox not in sandboxes %}
+                                <option value="" selected>{{ "pick a sandbox profile" if sandboxes else "no sandbox profile yet" }}</option>
+                            {% endif %}
+                            {% for name, note in sandboxes.items() %}
+                                <option value="{{ name }}"
+                                        {% if name == form.sandbox %}selected{% endif %}>{{ name }} · {{ note }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="field__error">required · a sandbox profile from the list</span>
+                        {% if not sandboxes %}<a class="card__link"
+                                                 href="/sandboxes">Add a sandbox profile</a>{% endif %}
+                    </label>
+                    <span class="field__hint">the sandbox a Run with this policy may start</span>
+                    <h3 class="run__card-title profile__section">SKILLS · {{ form.skills | length }} SELECTED</h3>
+                    <div class="policy__capabilities">
+                        {% for name, note in skills.items() %}
+                            <label class="policy__capability">
+                                <input type="checkbox"
+                                       name="skill.{{ name }}"
+                                       {% if name in form.skills %}checked{% endif %}>
+                                <code>{{ name }}</code>
+                                <span class="table__secondary">{{ note }}</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    {{ input("max_tasks", form.max_tasks, "Max tasks", "4", mono=true, error="required · 1 to 16") }}
+                    <span class="field__hint">tasks open at once; one more is refused until a task ends</span>
                 {% elif form.kind == "model" %}
                     <h3 class="run__card-title profile__section">BUDGET · PER RUN</h3>
                     <div class="dialog__grid">

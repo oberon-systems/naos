@@ -72,6 +72,7 @@ PREFIXES = {
     "shell": "shellpol",
     "mcp": "mcppol",
     "model": "modelpol",
+    "a2a": "a2apol",
 }
 ALPHA = {"id": "rnr_8c1f42aa", "name": "alpha"}
 HELD_MCP: Row = {
@@ -1691,6 +1692,144 @@ def delete_secret(name: str) -> Response:
         return _missing(f"secret {name}")
     if _in_use(found):
         return _refused("secret_busy", 409)
+    return Response(status_code=204)
+
+
+SBXPROF = "sbxprof_4c1e" + "0" * 28
+A2APOL = "a2apol_7b1e" + "0" * 28
+BRANCH_KEY = "9f3c" + "0" * 60
+SANDBOX_IMAGE: Row = {
+    "id": "naos-sandbox",
+    "version": "0.1.0",
+    "digest": "sha256:" + "c" * 64,
+    "url": "https://images.example.com/s.qcow2",
+    "name": "sandbox",
+    "size_bytes": 1_073_741_824,
+    "built_at": NOW - 86400,
+    "created_at": NOW - 9000,
+    "runs_open": 0,
+    "runs_total": 0,
+    "checkpoint": False,
+    "agents": None,
+    "tags": ["sandbox"],
+}
+A2A_POLICY: Row = {
+    "id": A2APOL,
+    "kind": "a2a",
+    "name": "a2a_beta",
+    "digest": "7" * 64,
+    "document": {
+        "peers": [{"name": "sandbox", "sandbox": "beta", "skills": ["exec", "read_file"]}],
+        "max_tasks": 4,
+    },
+    "created_at": NOW - 9000,
+    "profiles": [],
+    "runs_open": 0,
+    "runs_total": 0,
+}
+RECIPE = "apt-get install -y docker.io\necho ready > /etc/naos-branch\n"
+SANDBOX_PROFILES: list[Row] = [
+    {
+        "id": SBXPROF,
+        "name": "beta",
+        "spec": {
+            "image": {"id": "naos-sandbox", "digest": "sha256:" + "c" * 64},
+            "recipe": "sha256:9f3c" + "0" * 56 + "a1e2",
+            "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 10},
+            "network": {"build": {"policy": NETPOL}, "run": {"policy": None}},
+            "limits": {"job_timeout_seconds": 3600, "max_jobs": 4, "output_bytes": 262144},
+        },
+        "digest": "8" * 64,
+        "recipe": RECIPE,
+        "policies": [A2APOL],
+        "created_at": NOW - 9000,
+        "updated_at": NOW - 9000,
+    }
+]
+BRANCHES: list[Row] = [
+    {
+        "runner_id": "rnr_8c1f42aa",
+        "key": BRANCH_KEY,
+        "profile_id": SBXPROF,
+        "profile_name": "beta",
+        "image_id": "naos-sandbox",
+        "image_digest": "sha256:" + "c" * 64,
+        "recipe_digest": "sha256:9f3c" + "0" * 56 + "a1e2",
+        "status": "ready",
+        "size_bytes": 1_288_490_188,
+        "exit_code": 0,
+        "log_tail": "+ echo ready",
+        "built_at": NOW - 3 * 3600,
+        "used_at": NOW - 240,
+        "created_at": NOW - 3 * 3600,
+        "updated_at": NOW - 240,
+    },
+    {
+        "runner_id": "rnr_8c1f42aa",
+        "key": "5be0" + "0" * 60,
+        "profile_id": SBXPROF,
+        "profile_name": "beta",
+        "image_id": "naos-sandbox",
+        "image_digest": "sha256:" + "c" * 64,
+        "recipe_digest": None,
+        "status": "failed",
+        "size_bytes": None,
+        "exit_code": 1,
+        "log_tail": "E: Unable to locate package docker.io",
+        "built_at": None,
+        "used_at": None,
+        "created_at": NOW - 7200,
+        "updated_at": NOW - 7200,
+    },
+]
+
+
+@stub.get("/api/v1/sandbox-profiles")
+def list_sandbox_profiles() -> list[Row]:
+    return SANDBOX_PROFILES
+
+
+@stub.get("/api/v1/sandbox-profiles/{pid}", response_model=None)
+def get_sandbox_profile(pid: str) -> Row | JSONResponse:
+    found = next((row for row in SANDBOX_PROFILES if row["id"] == pid), None)
+    return found if found else _refused("sandbox_profile_not_found", 404)
+
+
+@stub.post("/api/v1/sandbox-profiles", response_model=None)
+def create_sandbox_profile(body: Row) -> JSONResponse:
+    WRITES.append(("POST", "/sandbox-profiles", body, None))
+    if body["name"] == "beta":
+        return _refused("sandbox_profile_conflict", 409)
+    created = SANDBOX_PROFILES[0] | {"id": "sbxprof_" + "1" * 32, "name": body["name"]}
+    return JSONResponse(created | {"policies": []}, 201)
+
+
+@stub.put("/api/v1/sandbox-profiles/{pid}", response_model=None)
+def update_sandbox_profile(pid: str, body: Row) -> Row | JSONResponse:
+    WRITES.append(("PUT", f"/sandbox-profiles/{pid}", body, None))
+    found = next((row for row in SANDBOX_PROFILES if row["id"] == pid), None)
+    return found if found else _refused("sandbox_profile_not_found", 404)
+
+
+@stub.delete("/api/v1/sandbox-profiles/{pid}", response_model=None)
+def delete_sandbox_profile(pid: str) -> Response:
+    WRITES.append(("DELETE", f"/sandbox-profiles/{pid}", {}, None))
+    found = next(row for row in SANDBOX_PROFILES if row["id"] == pid)
+    if found["policies"]:
+        return _refused("sandbox_profile_named", 409)
+    return Response(status_code=204)
+
+
+@stub.get("/api/v1/sandbox-branches")
+def list_sandbox_branches() -> list[Row]:
+    return BRANCHES
+
+
+@stub.delete("/api/v1/sandbox-branches/{runner_id}/{key}", response_model=None)
+def delete_sandbox_branch(runner_id: str, key: str) -> Response:
+    WRITES.append(("DELETE", f"/sandbox-branches/{runner_id}/{key}", {}, None))
+    if not any(row["runner_id"] == runner_id and row["key"] == key for row in BRANCHES):
+        return _refused("sandbox_branch_not_found", 404)
     return Response(status_code=204)
 
 

@@ -1,0 +1,38 @@
+{% from "components.html" import closer, scrim with context %}
+{% set path = "/sandboxes/branches/" ~ branch.runner_id ~ "/" ~ branch.key ~ "/delete" %}
+{{ scrim("/sandboxes") }}
+<section class="panel panel--dialog panel--delete"
+         role="dialog"
+         aria-label="Delete branch {{ branch.profile }} on {{ branch.runner }}">
+    <header class="panel__header">
+        <div class="panel__title">
+            <h2 class="panel__name">Delete branch {{ branch.profile }} on {{ branch.runner }}?</h2>
+            {{ closer("/sandboxes") }}
+        </div>
+        <p class="panel__facts">
+            Branch {{ branch.short_key }} · {{ branch.status }} · {{ branch.status_note }} · {{ branch.recipe }}
+        </p>
+    </header>
+    <form class="dialog"
+          method="post"
+          action="{{ path }}"
+          hx-post="{{ path }}"
+          hx-target="#overlay">
+        <div class="dialog__body">
+            <p class="confirm__question">
+                The runner drops this branch from its cache. A Run that holds it keeps its copy until it ends; the next Run with this profile builds the branch again.
+            </p>
+            {% if log_tail %}
+                <h3 class="run__card-title profile__section">LOG TAIL · WHAT THE RUNNER REPORTED</h3>
+                <pre class="sandbox__recipe sandbox__recipe--form">{{ log_tail }}</pre>
+            {% endif %}
+            {% if notice %}<p class="dialog__error">{{ notice }}</p>{% endif %}
+        </div>
+        <footer class="dialog__footer dialog__footer--end">
+            <div class="dialog__actions">
+                {{ closer("/sandboxes", label="No", klass="button button--outline") }}
+                <button class="button button--danger" type="submit">Yes</button>
+            </div>
+        </footer>
+    </form>
+</section>

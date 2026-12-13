@@ -16,6 +16,7 @@ POLICY_KINDS = (
     ("shell", "shell"),
     ("mcp", "mcp"),
     ("model", "model"),
+    ("a2a", "a2a"),
 )
 MERGE_NOTES = {
     "never": "never: changes are kept out of the workspace",
@@ -34,6 +35,7 @@ NEW_PROFILE: dict[str, str] = {
     "shell": "",
     "mcp": "",
     "model": "",
+    "a2a": "",
 }
 FIELDS = tuple(NEW_PROFILE)
 NUMBERS = {"cpu": "vCPU", "memory_mib": "MiB", "disk_gib": "GiB", "timeout": "s"}
@@ -49,12 +51,19 @@ LABELS = {
     "shell": "Shell",
     "mcp": "MCP",
     "model": "Model",
+    "a2a": "A2A",
 }
 REQUIRED = {"model": "required · a run needs a model policy"}
 
 
 class FormError(ValueError):
     """The form carries a value the dialog cannot turn into a spec."""
+
+
+# The api leaves an unset a2a policy out of a spec, so the older five read alike.
+def policy_ref(spec: Row, name: str) -> str | None:
+    ref: str | None = spec.get(name, {}).get("policy")
+    return ref
 
 
 def values_of(spec: Row) -> dict[str, str]:
@@ -68,7 +77,7 @@ def values_of(spec: Row) -> dict[str, str]:
         "merge": str(spec["merge"]["policy"]),
     }
     for name, _ in POLICY_KINDS:
-        values[name] = spec[name]["policy"] or ""
+        values[name] = policy_ref(spec, name) or ""
     return values
 
 

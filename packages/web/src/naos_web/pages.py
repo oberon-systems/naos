@@ -95,6 +95,21 @@ NAV: tuple[ListPage, ...] = (
         chip=Chip("a Run copies, never references", "grey"),
     ),
     ListPage(
+        key="sandboxes",
+        title="Sandboxes",
+        href="/sandboxes",
+        tiles=(
+            Tile("profiles", "Sandbox profiles", "blue"),
+            Tile("ready", "Branches ready", "green"),
+            Tile("failed", "Failed builds", "amber"),
+            Tile("cache", "Cache size", "grey"),
+        ),
+        action=Action(
+            "New sandbox profile", "/sandboxes/new", overlay=True, feature="profiles.write"
+        ),
+        chip=Chip("branches stay cached on their runner", "blue"),
+    ),
+    ListPage(
         key="policies",
         title="Policies",
         href="/policies",
@@ -104,6 +119,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("shell", "Shell", "amber"),
             Tile("mcp", "MCP", "grey"),
             Tile("model", "Model", "violet"),
+            Tile("a2a", "A2A", "blue"),
         ),
         action=Action("New policy", "/policies/new", overlay=True, feature="policies.write"),
         chip=Chip("immutable \u00b7 a new document is a new id", "blue"),
@@ -288,6 +304,7 @@ POLICY_FILTERS: tuple[SearchFilter, ...] = (
     SearchFilter("shell", "Shell", "/policies", "kind"),
     SearchFilter("mcp", "MCP", "/policies", "kind"),
     SearchFilter("model", "Model", "/policies", "kind"),
+    SearchFilter("a2a", "A2A", "/policies", "kind"),
 )
 POLICY_COLUMNS = ("POLICY", "KIND", "DOCUMENT", "USED BY", "CREATED", "")
 POLICY_NOTE = (
@@ -408,6 +425,8 @@ POLICY_FORM_HINTS = {
     "never match is refused.",
     "model": "Credential is the name of a secret, never its value. A model belongs to one "
     "provider. The budget is for one whole Run.",
+    "a2a": "One peer for now: a Run holds at most one sandbox. The MCP policy still decides "
+    "which a2a tools the agent may call.",
 }
 PLAIN_NOTE = (
     "The credential and every call travel unencrypted. {address} is off loopback: the runner "
@@ -458,7 +477,61 @@ FORM_NOTE = (
 )
 GATES_NOTE = (
     "Every gate starts closed: none allows nothing until you pick a policy. "
-    "An MCP or a model policy names its secrets; their values never reach this form."
+    "An MCP or a model policy names its secrets; their values never reach this form. "
+    "An A2A policy names the sandbox profile a Run may start."
+)
+SANDBOX_FILTERS: tuple[SearchFilter, ...] = (
+    SearchFilter("all", "All", "/sandboxes"),
+    SearchFilter("used", "Used", "/sandboxes"),
+    SearchFilter("unused", "Unused", "/sandboxes"),
+)
+SANDBOX_COLUMNS = ("PROFILE", "IMAGE", "RECIPE", "NETWORK", "RUNTIME", "BRANCHES", "")
+SANDBOX_NOTE = (
+    "A branch is the sandbox image after its recipe ran as root. The runner keeps it in its "
+    "cache, so the next Run with the same image, recipe and build network starts at once."
+)
+BRANCH_FILTERS: tuple[SearchFilter, ...] = (
+    SearchFilter("all", "All", "/sandboxes", "branches"),
+    SearchFilter("ready", "Ready", "/sandboxes", "branches"),
+    SearchFilter("building", "Building", "/sandboxes", "branches"),
+    SearchFilter("failed", "Failed", "/sandboxes", "branches"),
+)
+BRANCH_COLUMNS = (
+    "BRANCH",
+    "RUNNER",
+    "IMAGE \u00b7 RECIPE",
+    "STATUS",
+    "SIZE",
+    "BUILT \u00b7 USED",
+    "",
+)
+BRANCH_NOTE = (
+    "Runners report their branches. Deleting one tells its runner to drop it from the cache; "
+    "a Run that holds it keeps its copy, and the next Run builds it again."
+)
+SANDBOX_FORM_NOTE = (
+    "A Run takes these values when it starts its sandbox. A changed image, recipe or build "
+    "network makes a new branch; the old one stays until deleted."
+)
+SANDBOX_NETWORK_NOTE = (
+    "The build network is what the recipe reaches while a branch is prepared; the run network "
+    "is what the sandbox reaches during a Run, through the runner's proxy. None allows nothing."
+)
+SANDBOX_COPY_NOTE = (
+    "A Run takes these values when its sandbox starts. A changed image, recipe, build network "
+    "or disk makes a new branch."
+)
+RECIPE_NOTE = (
+    "Runs as root on a copy of the image while a branch is built. Its log tail stays with "
+    "the branch. Editing the recipe builds a new branch; the old one stays until deleted."
+)
+NAMED_BY_NOTE = (
+    "A Run whose profile names one of these policies may start this sandbox. Delete is "
+    "refused while a policy names it."
+)
+BRANCHES_NOTE = (
+    "Each runner builds its own branch the first time a Run needs it. Delete a branch from "
+    "the Sandboxes list."
 )
 
 

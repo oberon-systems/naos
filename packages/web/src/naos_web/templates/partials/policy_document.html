@@ -54,11 +54,11 @@
                     The agent's tmux session starts here. A host path outside the allowed mount roots is refused when the policy is created.
                 </p>
             </section>
-        {% elif policy.kind == "shell" %}
+        {% elif policy.kind in ("shell", "a2a") %}
             <section class="card run__card">
                 <div class="run__card-header">
                     <h3 class="run__card-title">
-                        CAPABILITIES · {{ policy.capabilities | selectattr("granted") | list | length }} OF {{ policy.capabilities | length }}
+                        {{ policy.peer ~ " · " if policy.peer }}{{ "SKILLS" if policy.kind == "a2a" else "CAPABILITIES" }} · {{ policy.capabilities | selectattr("granted") | list | length }} OF {{ policy.capabilities | length }}
                     </h3>
                 </div>
                 <ul class="policy__capabilities">
@@ -71,7 +71,11 @@
                     {% endfor %}
                 </ul>
                 <p class="image__hint table__secondary">
-                    A shell policy grants capabilities and nothing else; limits are constants of the gate.
+                    {% if policy.kind == "a2a" %}
+                        The agent reaches the peer through the a2a tools of the MCP gate; the MCP policy decides which of them it may call. What the sandbox answers is untrusted data.
+                    {% else %}
+                        A shell policy grants capabilities and nothing else; limits are constants of the gate.
+                    {% endif %}
                 </p>
             </section>
         {% elif policy.kind == "mcp" %}

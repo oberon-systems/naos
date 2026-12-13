@@ -601,6 +601,33 @@ class ApiClient:
         row: Row = await self._call("PUT", f"/profiles/{profile_id}", json={"spec": spec})
         return row
 
+    async def sandbox_profiles(self) -> list[Row]:
+        rows: list[Row] = await self._call("GET", "/sandbox-profiles")
+        return rows
+
+    async def sandbox_profile(self, profile_id: str) -> Row:
+        row: Row = await self._call("GET", f"/sandbox-profiles/{profile_id}")
+        return row
+
+    async def create_sandbox_profile(self, name: str, spec: Row) -> Row:
+        body = {"name": name, "spec": spec}
+        row: Row = await self._call("POST", "/sandbox-profiles", json=body)
+        return row
+
+    async def update_sandbox_profile(self, profile_id: str, spec: Row) -> Row:
+        row: Row = await self._call("PUT", f"/sandbox-profiles/{profile_id}", json={"spec": spec})
+        return row
+
+    async def delete_sandbox_profile(self, profile_id: str) -> None:
+        await self._request("DELETE", f"/sandbox-profiles/{profile_id}")
+
+    async def sandbox_branches(self) -> list[Row]:
+        rows: list[Row] = await self._call("GET", "/sandbox-branches")
+        return rows
+
+    async def delete_sandbox_branch(self, runner_id: str, key: str) -> None:
+        await self._request("DELETE", f"/sandbox-branches/{runner_id}/{key}")
+
     async def delete_image(self, image_id: str) -> None:
         await self._request("DELETE", f"/images/{image_id}")
 

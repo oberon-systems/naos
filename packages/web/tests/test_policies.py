@@ -28,11 +28,12 @@ def writes() -> Iterator[list[Any]]:
     WRITES.clear()
 
 
-def test_the_nav_places_policies_between_profiles_and_mcp(client: TestClient) -> None:
+def test_the_nav_places_policies_between_sandboxes_and_mcp(client: TestClient) -> None:
     body = client.get("/policies").text
 
-    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-6:] == [
+    assert re.findall(r'class="nav__item[^"]*"\s+href="(/[a-z]+)"', body)[-7:] == [
         "/profiles",
+        "/sandboxes",
         "/policies",
         "/mcp",
         "/secrets",
@@ -44,7 +45,7 @@ def test_the_nav_places_policies_between_profiles_and_mcp(client: TestClient) ->
 def test_the_tiles_count_each_kind(client: TestClient) -> None:
     body = client.get("/policies", params={"kind": "shell"}).text
 
-    assert re.findall(r'class="tile__number">([^<]+)<', body) == ["1", "1", "1", "1", "1"]
+    assert re.findall(r'class="tile__number">([^<]+)<', body) == ["1", "1", "1", "1", "1", "0"]
     assert "5 policies \u00b7 5 kinds \u00b7 4 in use" in body
     assert "1 secret named, never shown" in body
     assert "1 provider, keys never shown" in body
@@ -68,9 +69,9 @@ def test_a_row_shows_document_usage_and_created(client: TestClient) -> None:
 
 
 def test_a_kind_the_web_cannot_draw_yet_is_left_out() -> None:
-    a2a = policy_row(NETPOL) | {"id": "a2apol_" + "a" * 32, "kind": "a2a", "document": {}}
+    later = policy_row(NETPOL) | {"id": "browserpol_" + "a" * 32, "kind": "browser"}
 
-    rows = policy_rows([policy_row(NETPOL), a2a], policy_row(NETPOL)["created_at"])
+    rows = policy_rows([policy_row(NETPOL), later], policy_row(NETPOL)["created_at"])
 
     assert [row.id for row in rows] == [NETPOL]
 

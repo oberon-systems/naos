@@ -1,0 +1,99 @@
+{% from "components.html" import closer, pill, scrim with context %}
+{{ scrim("/sandboxes") }}
+<section class="panel panel--run panel--runner"
+         role="dialog"
+         aria-label="Sandbox profile {{ sandbox.name }}">
+    <header class="panel__header run__header">
+        <div class="panel__title">
+            <span class="dot dot--lg tone-{{ sandbox.tone }}"></span>
+            <h2 class="panel__name">{{ sandbox.name }}</h2>
+            {{ pill(sandbox.pill, sandbox.pill_tone) }}
+            <span class="table__id">{{ sandbox.id }}</span>
+            <div class="run__actions">
+                {% if can("profiles.write") %}
+                    {% for label, act, klass in (("Edit", "edit", "button--outline"), ("Delete", "delete", "button--outline-danger")) %}
+                        <a class="button {{ klass }}"
+                           href="/sandboxes/{{ sandbox.id }}/{{ act }}"
+                           hx-get="/sandboxes/{{ sandbox.id }}/{{ act }}"
+                           hx-target="#overlay">{{ label }}</a>
+                    {% endfor %}
+                {% endif %}
+                {{ closer("/sandboxes") }}
+            </div>
+        </div>
+        <p class="panel__facts">
+            {% for part in sandbox.meta %}
+                {% if not loop.first %}<span class="run__sep">·</span>{% endif %}
+                <span>{{ part }}</span>
+            {% endfor %}
+        </p>
+    </header>
+    <div class="run__body run__body--runner">
+        <div class="run__column">
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">SANDBOX</h3>
+                </div>
+                <dl class="run__facts">
+                    {% for fact in sandbox.facts %}
+                        <dt>{{ fact.label }}</dt>
+                        <dd class="{{ "run__mono" if fact.mono }}">
+                            {{ fact.value }}
+                        </dd>
+                    {% endfor %}
+                </dl>
+                <p class="image__hint table__secondary">{{ copy_note }}</p>
+            </section>
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">RECIPE · {{ sandbox.recipe_digest }}</h3>
+                </div>
+                {% if sandbox.recipe %}
+                    <pre class="sandbox__recipe">{{ sandbox.recipe }}</pre>
+                {% else %}
+                    <p class="policy__empty table__secondary">no recipe · the sandbox starts from the image as is</p>
+                {% endif %}
+                <p class="image__hint table__secondary">{{ recipe_note }}</p>
+            </section>
+        </div>
+        <div class="run__column">
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">NAMED BY · A2A POLICIES</h3>
+                </div>
+                <ul class="panel__list">
+                    {% for policy in sandbox.named %}
+                        <li class="panel__run runner__run"
+                            tabindex="0"
+                            hx-get="/policies/{{ policy.id }}"
+                            hx-target="#overlay"
+                            hx-trigger="click, keyup[key=='Enter']">
+                            <span class="run__strong">{{ policy.name }}</span>
+                            <span class="table__secondary">{{ policy.skills }}</span>
+                        </li>
+                    {% else %}
+                        <li class="panel__run table__secondary">no a2a policy names this profile</li>
+                    {% endfor %}
+                </ul>
+                <p class="image__hint table__secondary">{{ named_note }}</p>
+            </section>
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">BRANCHES · ON RUNNERS</h3>
+                </div>
+                <ul class="panel__list">
+                    {% for branch in sandbox.branches %}
+                        <li class="panel__run runner__run">
+                            <span class="run__strong">{{ branch.runner }}</span>
+                            <span class="table__secondary">{{ branch.size }} · {{ branch.used }}</span>
+                            {{ pill(branch.status, branch.status_tone) }}
+                        </li>
+                    {% else %}
+                        <li class="panel__run table__secondary">no runner holds a branch yet</li>
+                    {% endfor %}
+                </ul>
+                <p class="image__hint table__secondary">{{ branches_note }}</p>
+            </section>
+        </div>
+    </div>
+</section>

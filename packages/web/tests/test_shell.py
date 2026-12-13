@@ -11,7 +11,18 @@ STATIC = Path(__file__).parents[1] / "src/naos_web/static"
 
 PATHS = [page.href for page in NAV]
 # The pages not built yet are still the bare shell 10a built; those tiles stay empty.
-BUILT = {"runs", "runners", "images", "profiles", "policies", "mcp", "secrets", "audit", "users"}
+BUILT = {
+    "runs",
+    "runners",
+    "images",
+    "profiles",
+    "sandboxes",
+    "policies",
+    "mcp",
+    "secrets",
+    "audit",
+    "users",
+}
 UNFILLED = [page.href for page in NAV if page.key not in BUILT]
 
 
@@ -44,7 +55,7 @@ def test_active_nav_item_is_the_current_page(client: TestClient, page) -> None: 
 @pytest.mark.parametrize("page", NAV, ids=[page.key for page in NAV])
 def test_every_list_page_shows_its_tiles(client: TestClient, page) -> None:  # type: ignore[no-untyped-def]
     body = client.get(page.href).text
-    count = 5 if page.key == "policies" else 4
+    count = 6 if page.key == "policies" else 4
     assert len(page.tiles) == count
     assert body.count('class="tile"') == count
     for tile in page.tiles:
