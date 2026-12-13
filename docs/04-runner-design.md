@@ -19,9 +19,16 @@ shell-gate
 gate-manager
 console-server
 diff-manager
+sandbox-host
+a2a-gate
 reconciler
 audit-log
 ```
+
+`sandbox-host` keeps the branch cache, the sandbox image cache and the
+running sandboxes of every Run, and starts each apart from the call that
+asked for it. `a2a-gate` is the per-Run `a2a` server the MCP broker serves
+([08](08-mcp-gate.md#a2a)). Both are described in [15](15-sandbox.md).
 
 ## Responsibilities
 
@@ -127,6 +134,11 @@ because a PENDING Run can still change and a claimed one cannot. When the
 desired state cannot be fetched, no VM is touched. A start that fails reports FAILED
 `vm start failed` and removes whatever it created.
 
+Each cycle also hands the sandbox host the `branches` of the desired state,
+and it drops every other branch no sandbox holds. A Run that ends, or is
+destroyed as an orphan, stops its sandbox first ([15](15-sandbox.md)), and
+at start the runner removes the sandboxes a stopped runner left.
+
 A VM is running while a process of the agent's own user carries
 `-name naos-<vm_id>` on its command line; a VM directory without one is dead.
 Matching the name rather than a stored pid survives agent restarts and pid
@@ -138,13 +150,13 @@ The QEMU runtime turns one desired Run into one VM. Starting a Run takes these
 steps, and any failure stops it, removes the VM directory and drops the gates
 registered for the Run:
 
-1. build the network, shell, MCP and model gates from the policy snapshots
+1. build the network, shell, MCP, model and a2a gates from the policy snapshots
    and register them against the Run, then refuse the Run when it grants a
    policy kind the runtime does not know; every reconcile hands the kept MCP
    gate the mcp document and the credentials of the latest desired state, and
    the gate swaps its policy when the document changed
-   ([08](08-mcp-gate.md#live-changes)); the kept network, shell and model
-   gates take their documents the same way
+   ([08](08-mcp-gate.md#live-changes)); the kept network, shell, model and
+   a2a gates take their documents the same way
    ([06](06-network-gate.md#live-changes),
    [07](07-shell-gate.md#live-changes),
    [12](12-model-gateway.md#live-changes));

@@ -79,6 +79,11 @@ describe, so a change and its event land or fail together.
 | `policy_named` | operator | `policy_id`, `kind`, `name` |
 | `policy_changed` | operator | `kind`, the policy ids `from` and `to` of a STARTED Run, null for none or for a temporary document, and the `digest` of the new document |
 | `image_registered` | operator | `image_id`, `version`, `digest` |
+| `sandbox_profile_created` | operator | `profile_id`, `name` |
+| `sandbox_profile_updated` | operator | `profile_id`, `name` |
+| `sandbox_profile_deleted` | operator | `profile_id`, `name` |
+| `sandbox_branch_reported` | runner | `key`, `status`, `profile`, `exit_code`, when a branch changes status |
+| `sandbox_branch_deleted` | operator | `key`, `profile` |
 | `secret_created` | operator | `name` only |
 | `secret_rotated` | operator | `name` only |
 | `secret_expiry_changed` | operator | `name`, `from` and `to` expiry, null for never |
@@ -119,6 +124,9 @@ a checkpoint on the runner ([09](09-overlay-and-merge.md#checkpoints)).
 `grant_requested` carries an agent's request, its `grant_id`, `kind`, target
 and `reason`, and `grant_used` says a `once` grant spent its call
 ([08](08-mcp-gate.md#grants)); the API acts on both as it stores them.
+`a2a_policy_configured`, `a2a_task_sent`, `a2a_task_ended`,
+`sandbox_started`, `sandbox_stopped` and `sandbox_failed` follow the
+sandbox of a Run ([15](15-sandbox.md#audit)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails

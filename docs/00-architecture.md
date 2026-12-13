@@ -24,6 +24,8 @@ Each Run gets:
 - disposable writable overlay;
 - explicit mounts;
 - explicit network/shell/MCP capabilities;
+- optionally a disposable sandbox VM it hands tasks to over A2A
+  ([15](15-sandbox.md));
 - console;
 - audit trail.
 
@@ -57,6 +59,8 @@ shell:
   policy: shellpol_...
 mcp:
   policy: mcppol_...
+a2a:
+  policy: a2apol_...
 merge:
   policy: ask
 timeout: 7200

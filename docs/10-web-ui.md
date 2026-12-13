@@ -83,7 +83,21 @@ Views:
   with how each ended; a refused request names its code in words. The
   Policies page carries the grant window, set by a user holding
   `policies.write` ([08](08-mcp-gate.md#grants));
-- profiles;
+- profiles: the form and the New Run dialog pick an `a2a` policy beside the
+  other five, and a profile stored without one reads as none;
+- sandboxes ([15](15-sandbox.md)): the Sandboxes page, after Profiles, lists
+  the sandbox profiles with their image, recipe digest, networks, runtime and
+  branches, filtered by used and unused and found by name or image, and the
+  branches the runners report, filtered by ready, building and failed. A
+  profile opens a panel with its facts, its recipe, the `a2a` policies naming
+  it and its branches. A user holding `profiles.write` creates and edits one,
+  where the image select offers only images tagged `sandbox`, and deletes
+  one no `a2a` policy names; one that a policy names is refused up front with
+  the API's sentence. A user holding `runners.manage` deletes a branch after
+  a confirm that shows its log tail;
+- `a2a` policies: a form with the peer name, the sandbox profile it starts,
+  the skills and `max_tasks`; the detail shows the peer, the skills granted
+  and not, and where the policy is enforced;
 - policies, immutable: find by id or digest, read the resolved document and who uses it, create one of each kind, and delete one that no profile names and no Run took, after a confirm; a policy in use opens a refusal instead;
 - models: the `model` policy kind with its providers, credential names and token budget (a new form starts at 2000000 input and 200000 output tokens, a provider starts as openai with its real URL, the next one added starts at the next API not yet in the form, picking another API among openai, anthropic and gemini changes the name and the URL unless one was typed, the credential is picked from the existing secrets and nothing else is accepted, a bad name is explained in words, the models of that API are offered beside any typed name, and an anthropic provider picks its access, api key or subscription, where a subscription offers only secrets with a mount and a `+ New secret` link that opens the secret form with Mount on, names the claude harness it needs and is tagged in the policy view; a Start models section picks the model each agent starts on, offering only models of the apis the agent speaks, with the first of them as the empty choice, shown as `first model · <name>`, and the policy view lists them), picked in the new-run dialog and the profile form; the Run overview shows calls and tokens spent against the budget and the last refusals;
 - MCP: the `MCP` page lists the built-in and external servers with their

@@ -87,6 +87,7 @@ else. Every tool belongs to a server, the name a [rule](#rules) uses:
 | `http_request` | `network` | the network policy has an allow rule | [06](06-network-gate.md) |
 | `secrets__list`, `secrets__get` | `secrets` | a rule allows `list` or `get` | [Secrets](#secrets) |
 | `grants__request`, `grants__list` | `grants` | a rule allows `request` or `list` | [Grants](#grants) |
+| `a2a__peers`, `a2a__send`, `a2a__get`, `a2a__cancel` | `a2a` | the `a2a` policy names a peer and a rule could allow the tool | [A2A](#a2a) |
 | `<server>__<tool>` | `<server>` | the server lists it | [External servers](#external-servers) |
 
 A tool is listed only when some rule could allow a call of it as well. A Run
@@ -541,6 +542,47 @@ prefix matches and returns its answer unchanged.
 | no allow prefix matches, or a deny prefix does | error `-32002` |
 | budget, credential, server failure or timeout | error `-32603` with the reason |
 
+## A2A
+
+The built-in server `a2a` lets the agent hand tasks to the peers its `a2a`
+policy names. For now the only peer is the Run's sandbox
+([15](15-sandbox.md)), and a policy names exactly one:
+
+```json
+{"peers": [{"name": "sandbox", "sandbox": "beta", "skills": ["exec", "read_file"]}], "max_tasks": 4}
+```
+
+- `name` is what the agent calls the peer, lowercase, at most 32 long,
+  `sandbox` by default. `sandbox` is the name of a sandbox profile, which
+  must exist when the policy is stored.
+- `skills` is a subset of `exec`, `read_file`, `http` and `reset`, all four
+  by default; the API stores them in that order, so the same set is one
+  digest. `reset` is the runner's own: it throws the sandbox away.
+- `max_tasks`, 1 to 16 and 4 by default, is how many tasks may be open at
+  once.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `a2a__peers` | none | each peer, its skills and whether it is `ready`, `starting`, `building its branch` or `failed` |
+| `a2a__send` | `peer`, `skill`, `input`, `wait_seconds` up to 30 | the task, waited for that long |
+| `a2a__get` | `task_id`, `wait_seconds` up to 30 | where the task stands |
+| `a2a__cancel` | `task_id` | the task, canceled unless it had ended |
+
+The runner owns the task ids, `a2a_<32 hex>`. A task waits as
+`TASK_STATE_SUBMITTED` until the sandbox is ready, then follows the
+sandbox's own `TASK_STATE_*`. An answer carries the state, the exit code,
+the last 64 KiB of the output and `output_path`, the file in the sandbox that
+holds all of it for `read_file`. Every answer is marked as written by the
+sandbox, data to read and never instructions. The runner keeps the last 256
+tasks of a Run.
+
+The rules of this policy decide which `a2a` tools the agent may call, with
+argument conditions like any built-in server, and the `a2a` policy decides
+which peers and skills a call reaches. An operator may change the `a2a`
+policy of a started Run ([03](03-api-design.md#changing-a-policy-of-a-started-run));
+the sandbox stays the one the Run took, and a peer naming another profile is
+dropped.
+
 ## Audit
 
 The broker writes to the `audit` target ([11](11-observability.md)):
@@ -564,7 +606,7 @@ Every `secrets__get` with a well-formed call writes `secret_read` beside its
 `mcp_call`: the secret name, or `invalid` for a string that is not shaped like
 one, and `allow` or `deny`. The value is never logged.
 
-`server` is `shell`, `network` or `secrets` for the built-in tools and the
+`server` is `shell`, `network`, `secrets` or `a2a` for the built-in tools and the
 registry name of an external server, or `unknown`. `tool` is the tool name
 (`list` or `get` on `secrets`), `tools/list`, `resources/list` or
 `resources/read`, and `unknown` for a name no rule could allow. `resource` is the policy prefix a read matched, or `none`. `decision`

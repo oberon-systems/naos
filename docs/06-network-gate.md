@@ -91,7 +91,18 @@ Run a fresh request budget on every tick.
 The gate owns the HTTP client and never hands one out. A caller submits a
 `GateRequest` and receives a `GateResponse`, so an authorization can never be
 reused for a second destination, and no call can escape the limits below. The
-per-Run MCP broker ([08](08-mcp-gate.md)) is the only caller.
+per-Run MCP broker ([08](08-mcp-gate.md)) is its caller for the agent.
+
+### Sandbox egress
+
+A sandbox ([15](15-sandbox.md#egress)) has no network device either, and
+reaches out through the runner's proxy over vsock. Each sandbox, and each
+branch build, gets a gate of its own from its profile's run or build network
+policy, audited under the Run. The proxy asks `NetworkGate::tunnel` for one
+connection: the gate spends the request budget, resolves the host and applies
+the rules and the address checks of a request, and answers the addresses the
+proxy may open. The proxy then relays a stream the gate never reads, so an
+https tunnel is decided by its host and port alone.
 
 ## Decision order
 

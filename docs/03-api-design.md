@@ -562,7 +562,7 @@ curl -fsS "$api/api/v1/policies" -d '{"kind": "network", "document": {"allow": [
 
 The API resolves the document into its canonical form before storing it, so
 equivalent documents share one digest and therefore one id. Ids carry the kind:
-`mntpol_`, `netpol_`, `shellpol_`, `mcppol_`, `modelpol_`.
+`mntpol_`, `netpol_`, `shellpol_`, `mcppol_`, `modelpol_`, `a2apol_`.
 
 A policy may carry a `name`, lowercase letters, digits, `.`, `_` and `-`, at
 most 64 characters and unique within its kind. Nothing overwrites a stored
@@ -572,7 +572,9 @@ document that already has one. An unnamed policy takes the name of a later
 `POST` with the same document, and `policy_named` records it.
 
 A Run names a policy per kind under `spec.mounts`, `spec.network`, `spec.shell`,
-`spec.mcp` and `spec.model`, and the spec never changes after that.
+`spec.mcp`, `spec.model` and `spec.a2a`, and the spec never changes after that.
+An unset `a2a` is left out of the stored spec and of every answer, so a spec
+stored before the kind keeps its digest.
 `spec.model` is required: a VM gets its model gateway only when it boots
 ([12](12-model-gateway.md#transport)), so a Run without one could never take
 a model later, and `POST /runs` answers 422. A profile may leave it out, but a
@@ -582,13 +584,19 @@ the id. For `mcp` that snapshot is the Run's own, taken when the Run is
 created ([MCP servers](#mcp-servers)) and again when an operator changes the
 policy ([Changing a policy of a started Run](#changing-a-policy-of-a-started-run)). The network document is described in [06](06-network-gate.md), the
 shell document in [07](07-shell-gate.md), the MCP document in
-[08](08-mcp-gate.md), the model document in [12](12-model-gateway.md).
+[08](08-mcp-gate.md), the model document in [12](12-model-gateway.md), the
+a2a document in [08](08-mcp-gate.md#a2a). A Run with an `a2a` policy takes
+the sandbox profile its peer names as it stands then
+([Sandbox profiles](#sandbox-profiles)), and a name no profile holds answers
+422 `sandbox_profile_not_found`.
 
 `GET /policies` lists the policies newest first, `limit` (1 to 100, default
 100) at a time from `offset`; `kind` narrows it to one kind, and `q` to the
 policies whose id, digest or name holds the substring, ignoring case. Each policy, here and in `GET /policies/{policy_id}`, carries
 `profiles`, the ids of the profiles naming it now, and `runs_open` and
-`runs_total`, the Runs that hold it now, not terminal and ever.
+`runs_total`, the Runs that hold it now, not terminal and ever. A network
+policy a sandbox profile names cannot be deleted either, and the 409 names
+the profile.
 `GET /profiles?policy=` and `GET /runs?policy=` list those profiles and Runs.
 The web form reads the list to offer a policy per kind.
 
@@ -714,7 +722,7 @@ with it.
 ## Profiles
 
 A profile is a named, reusable Run spec without `image` and `runner`: the
-`harness`, the `runtime`, the five policy references, `merge` and `timeout`. A
+`harness`, the `runtime`, the six policy references, `merge` and `timeout`. A
 Run copies the profile and never references it, so a later update reaches no
 started Run.
 
@@ -752,6 +760,45 @@ the runner and the image together.
 
 A Run spec may name a `runner` id. The Run is then offered to that runner only;
 unset lets any runner claim it. An unknown or revoked runner returns 422.
+
+## Sandbox profiles
+
+A sandbox profile is the preset of a Run's sandbox
+([15](15-sandbox.md#sandbox-profiles)): an image tagged `sandbox`, a recipe,
+the runtime, a build and a run network policy and the limits. Ids are
+`sbxprof_<32 hex>`, names follow the profile rule, and writes need
+`profiles.write`.
+
+- `POST /sandbox-profiles` takes `name` and `spec`, with the recipe as text
+  of at most 64 KiB. It answers 201, or 200 with the stored profile when the
+  name already holds the same spec; another spec under that name is 409
+  `sandbox_profile_conflict`. An image without the `sandbox` tag is 422
+  `sandbox_image_not_sandbox`, and a network policy that does not exist 422.
+- The stored spec names the recipe by its digest, and
+  `GET /sandbox-recipes/{digest}` reads the text back.
+- `GET /sandbox-profiles` lists by name with `q`, `limit` and `offset`; a
+  profile here and in `GET /sandbox-profiles/{profile_id}` carries `digest`,
+  `recipe`, the text, and `policies`, the ids of the `a2a` policies naming
+  it.
+- `PUT /sandbox-profiles/{profile_id}` takes a new `spec`. A Run keeps the
+  profile as it was taken, so an update never waits for one.
+- `DELETE /sandbox-profiles/{profile_id}` answers 204, and 409
+  `sandbox_profile_named` while an `a2a` policy names the profile.
+
+Runners report the branches they build ([Runner interface](#runner-interface)),
+and the API keeps one row per runner and key:
+
+- `GET /sandbox-branches` lists them newest first, narrowed by `runner` and
+  `profile`, with the profile, the image and recipe digests, `status`
+  (`building`, `ready` or `failed`), `size_bytes`, `exit_code`, the last
+  8 KiB of the log in `log_tail`, `built_at` and `used_at`.
+- `DELETE /sandbox-branches/{runner_id}/{key}` needs `runners.manage` and
+  answers 204, or 404 `sandbox_branch_not_found`. The runner drops the file
+  once no sandbox holds it, and the next Run that needs it builds it again.
+
+The API records `sandbox_profile_created`, `sandbox_profile_updated`,
+`sandbox_profile_deleted`, `sandbox_branch_reported` when a branch changes
+status, and `sandbox_branch_deleted`.
 
 ## MCP servers
 
@@ -1102,6 +1149,7 @@ POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/diff        run
 POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/merge       runner token
 POST /api/v1/runners/{runner_id}/runs/{run_id}/checkpoints/{seq}/fail        runner token
 POST /api/v1/runners/{runner_id}/events                      runner token
+PUT  /api/v1/runners/{runner_id}/branches/{key}               runner token
 WS   /api/v1/runners/{runner_id}/content                     runner token
 WS   /api/v1/runners/{runner_id}/wake                        runner token
 ```
@@ -1141,6 +1189,14 @@ WS   /api/v1/runners/{runner_id}/wake                        runner token
   WAITING_MERGE Run or null, `checkpoint`, the open checkpoint of the Run
   with its `seq`, `status` and `decision`, or null, and `images`, the digest of every registered
   image, so the runner can drop the cached images that are no longer listed.
+- A Run with an `a2a` policy also carries `sandbox`: the sandbox profile as
+  the Run took it, with the image and its url, the recipe text, the network
+  documents, the limits and the `branch_key`. `branches` lists the keys the
+  runner keeps: those it reported and those its Runs are about to build. It
+  drops every other branch no sandbox holds.
+- `PUT .../branches/{key}` reports one branch: the profile, the image and
+  recipe digests, `status`, `size_bytes`, `exit_code`, `log_tail`,
+  `built_at` and `used_at`.
 - `credentials` maps each secret the Run's MCP snapshot and model policy name to `value` and
   `expires_at`, only for PENDING, STARTING and STARTED Runs, so the start that
   follows a claim already has them. `secrets` does the same for the secrets

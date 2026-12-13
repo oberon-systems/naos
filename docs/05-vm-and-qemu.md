@@ -356,6 +356,7 @@ Acceptance tests must verify:
 | the workspace is read-only on the host | `a_workspace_is_shared_read_only_and_released_when_qemu_fails`, `a_workspace_needs_a_virtiofsd_that_can_refuse_writes`; the probe remounts the share rw and fails if a write gets through, and in `rw` mode fails unless a write by `naos` lands in the overlay only; the boot and smoke tests compare the host workspace before and after |
 | Runs cannot access one another | the boot test checks that no QEMU command line names another VM directory; `runs_sharing_a_guest_path_read_only_their_own_mounts` |
 | runner APIs are unreachable | `vm_has_no_network_no_defaults_and_a_sandbox`; the probe fails on any interface but `lo` and on any virtio device but the disks, the serial ports and, with a workspace, the share |
+| a sandbox builds its branch and sees the workspace without writing to it | `real_sandbox_builds_its_branch_and_runs_over_the_workspace`, `real_sandbox_host_fetches_its_image_and_runs_a_task`, run by `make smoke-sandbox` ([15](15-sandbox.md#acceptance)) |
 
 The probe runs inside every booted guest, and both the boot test and the smoke
 test fail on `naos-probe fail`:
@@ -364,7 +365,11 @@ test fail on `naos-probe fail`:
 make test
 make test-image
 make smoke
+make smoke-sandbox
 ```
+
+A sandbox VM ([15](15-sandbox.md#sandbox-vm)) boots with the same command
+line as a Run's VM, from its branch, under `<vm_dir>/sandboxes/`.
 
 ## Hardening backlog
 
