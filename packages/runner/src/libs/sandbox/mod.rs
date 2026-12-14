@@ -115,6 +115,8 @@ fn new_id() -> Result<String, AgentError> {
 }
 
 /// The QEMU of one sandbox, found by its `-name` like the VMs of Runs.
+pub const BOOT_TIMEOUT: Duration = Duration::from_secs(300);
+
 pub fn find_pid(id: &str) -> Option<i32> {
     let name = format!("{PROCESS_PREFIX}{id}").into_bytes();
     own_processes()

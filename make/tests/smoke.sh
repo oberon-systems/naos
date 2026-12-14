@@ -2508,7 +2508,7 @@ EOF
     # tmux may wrap the long answer, so each part is looked for on its own.
     for seen in TASK_STATE_COMPLETED branch-built beta-host agent-42 'response 403' allowed-200 compose-42; do
         grep -q -- "$seen" "$TEMP_DIR/a2a.log" ||
-            fail "the sandbox task did not show $seen: $(acurl -fsS "$api/api/v1/sandbox-branches?profile=$profile")"
+            fail "the sandbox task did not show $seen: $(grep -a 'A2A-' "$TEMP_DIR/a2a.log" | tail -c 2000)"
     done
     grep -q 'A2A-CANCEL .*denied by rule' "$TEMP_DIR/a2a.log" ||
         fail "a2a__cancel passed though a rule denies it"

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::client::{self, Client, Vsock, COMPLETED};
 use super::egress::{self, Bounds};
-use super::{find_pid, is_key, new_id, terminate, wait_gone, Host, Snapshot};
+use super::{find_pid, is_key, new_id, terminate, wait_gone, Host, Snapshot, BOOT_TIMEOUT};
 use crate::libs::api::BranchReport;
 use crate::libs::config::prepare_private_dir;
 use crate::libs::error::AgentError;
@@ -27,7 +27,6 @@ use crate::libs::runtime::{
     GIB,
 };
 
-const BOOT_TIMEOUT: Duration = Duration::from_secs(300);
 const POWERDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(120);
 // Past the job's own timeout, so sandboxd ends the recipe and says why.

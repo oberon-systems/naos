@@ -14,7 +14,7 @@ use tokio::task::AbortHandle;
 use super::branch::Held;
 use super::client::{Client, Vsock};
 use super::egress::{self, Bounds};
-use super::{is_sandbox_id, new_id, terminate, Host, Snapshot};
+use super::{find_pid, is_sandbox_id, new_id, terminate, Host, Snapshot, BOOT_TIMEOUT};
 use crate::libs::checkpoint;
 use crate::libs::config::prepare_private_dir;
 use crate::libs::error::AgentError;
@@ -186,7 +186,14 @@ async fn launch(
         false,
         snapshot.image.console,
     );
-    if let Err(err) = boot(&host.qemu, args, paths).await {
+    // A task handed over before the agent listens would fail, so the sandbox is ready only once it answers.
+    let booted = async {
+        boot(&host.qemu, args, paths).await?;
+        Client::new(Vsock(cid))
+            .ready(BOOT_TIMEOUT, || find_pid(id).is_some())
+            .await
+    };
+    if let Err(err) = booted.await {
         proxy.abort();
         return Err(err);
     }
