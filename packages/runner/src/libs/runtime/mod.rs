@@ -310,7 +310,12 @@ impl QemuRuntime {
             )?,
             mcp: McpGate::reaching(&run.id, policy("mcp"), Arc::clone(&self.unsecured))?,
             model: ModelGate::from_snapshot(&run.id, policy("model"))?,
-            a2a: A2aGate::from_snapshot(&run.id, policy("a2a"), self.wanted(run)?)?,
+            a2a: A2aGate::from_snapshot(
+                &run.id,
+                policy("a2a"),
+                self.wanted(run)?,
+                Arc::clone(&self.unsecured),
+            )?,
         };
         let granted: Vec<&str> = run
             .granted_policies()
@@ -366,6 +371,7 @@ impl QemuRuntime {
             Err(err) => {
                 if let Some(kept) = &held {
                     kept.mcp.refresh(&BTreeMap::new(), &BTreeMap::new());
+                    kept.a2a.refresh(&BTreeMap::new());
                 }
                 self.share_values(run);
                 return Err(err);
@@ -384,6 +390,7 @@ impl QemuRuntime {
         kept.mcp.answered(&run.grants);
         kept.mcp.refresh(&run.credentials, &run.secrets);
         kept.model.refresh(&run.credentials);
+        kept.a2a.refresh(&run.credentials);
         self.share_values(run);
         Ok(())
     }
@@ -429,6 +436,7 @@ impl QemuRuntime {
         if let Some(gates) = gates {
             gates.mcp.close();
             gates.model.refresh(&BTreeMap::new());
+            gates.a2a.refresh(&BTreeMap::new());
         }
     }
 

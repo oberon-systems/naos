@@ -279,14 +279,7 @@ impl McpGate {
         document: Option<&Value>,
         unsecured: Arc<Unsecured>,
     ) -> Result<Self, AgentError> {
-        let gate = move |run_id: &str, url: &Url| match url.scheme() {
-            "https" => {
-                let host = url.host_str().unwrap_or_default();
-                let policy = json!({ "allow": [{ "protocol": "https", "host": host }] });
-                NetworkGate::from_snapshot(run_id, Some(&policy))
-            }
-            _ => NetworkGate::unsecured(run_id, url, Arc::clone(&unsecured)),
-        };
+        let gate = move |run_id: &str, url: &Url| gate_for(run_id, url, &unsecured);
         Self::build(run_id, document, Box::new(gate))
     }
 
@@ -878,7 +871,23 @@ fn answers(reply: &Value, id: u64) -> bool {
         && (reply.get("result").is_some() || reply.get("error").is_some())
 }
 
-fn redact(value: &mut Value, secret: &str) {
+/// https to the url's host only, or plain http to its literal address when this runner allows it.
+pub fn gate_for(
+    run_id: &str,
+    url: &Url,
+    unsecured: &Arc<Unsecured>,
+) -> Result<NetworkGate, AgentError> {
+    match url.scheme() {
+        "https" => {
+            let host = url.host_str().unwrap_or_default();
+            let policy = json!({ "allow": [{ "protocol": "https", "host": host }] });
+            NetworkGate::from_snapshot(run_id, Some(&policy))
+        }
+        _ => NetworkGate::unsecured(run_id, url, Arc::clone(unsecured)),
+    }
+}
+
+pub fn redact(value: &mut Value, secret: &str) {
     match value {
         Value::String(text) if text.contains(secret) => *text = text.replace(secret, REDACTED),
         Value::Array(items) => items.iter_mut().for_each(|item| redact(item, secret)),

@@ -39,7 +39,7 @@ fn open_mcp() -> McpGate {
 }
 
 fn no_a2a() -> A2aGate {
-    A2aGate::from_snapshot("run_a", None, None).expect("policy")
+    A2aGate::from_snapshot("run_a", None, None, Arc::default()).expect("policy")
 }
 
 fn no_model() -> ModelGate {

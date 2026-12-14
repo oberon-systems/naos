@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::*;
 use crate::libs::testing::ScriptedAgent;
@@ -244,4 +246,338 @@ async fn peers_lists_the_policy_with_the_sandbox_state() {
     assert_eq!(peers[0]["skills"], json!(["exec", "reset"]));
     assert_eq!(peers[0]["state"], "building its branch");
     assert!(gate.call("peers", json!({"x": 1})).await.is_err());
+}
+
+type Seen = Arc<Mutex<Vec<(String, Value, Option<String>)>>>;
+
+/// A remote A2A agent on loopback: its card at /card, JSON-RPC at /a2a answered by `answer`.
+async fn remote_agent(
+    answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+    interface: Option<&str>,
+) -> (MockServer, Value, Seen) {
+    let server = MockServer::start().await;
+    let url = interface.map_or_else(|| format!("{}/a2a", server.uri()), str::to_owned);
+    let card = json!({
+        "name": "Beta",
+        "description": "Finds things.",
+        "version": "1",
+        "supportedInterfaces": [{"url": url, "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+        "skills": [{"id": "search", "name": "Search", "description": "Searches.", "tags": []}],
+    });
+    Mock::given(method("GET"))
+        .and(path("/card"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(card.clone()))
+        .mount(&server)
+        .await;
+    let seen: Seen = Arc::default();
+    let held = Arc::clone(&seen);
+    Mock::given(method("POST"))
+        .and(path("/a2a"))
+        .respond_with(move |request: &Request| {
+            let message: Value = serde_json::from_slice(&request.body).expect("json");
+            let name = message["method"].as_str().expect("method").to_owned();
+            let credential = request
+                .headers
+                .get("authorization")
+                .or_else(|| request.headers.get("x-api-key"))
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let result = answer(&name, &message["params"]);
+            held.lock()
+                .expect("seen")
+                .push((name, message["params"].clone(), credential));
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}))
+        })
+        .mount(&server)
+        .await;
+    (server, card, seen)
+}
+
+fn agent_policy(server: &MockServer, card: &Value, auth: &str, header: Option<&str>) -> Value {
+    json!({"peers": [{
+        "name": "beta",
+        "agent": "beta",
+        "card_url": format!("{}/card", server.uri()),
+        "card_digest": remote::digest(card),
+        "interface_url": format!("{}/a2a", server.uri()),
+        "credential": "beta-token",
+        "auth": auth,
+        "header": header,
+        "timeout_seconds": 5,
+        "max_calls_per_minute": 600,
+        "max_input_bytes": 1024,
+    }], "max_tasks": 2})
+}
+
+fn agent_gate(policy: &Value) -> A2aGate {
+    let gate = A2aGate::with_backend("run_a", Some(policy), None).expect("policy");
+    let credential = RunCredential {
+        value: "beta-secret\n".into(),
+        expires_at: u64::MAX,
+    };
+    gate.refresh(&BTreeMap::from([("beta-token".to_owned(), credential)]));
+    gate
+}
+
+async fn send_to(gate: &A2aGate, arguments: Value) -> Value {
+    let text = gate.call("send", arguments).await.expect("send");
+    serde_json::from_str(&text).expect("json")
+}
+
+fn task_view(state: &str) -> Value {
+    json!({"id": "t1", "contextId": "c1", "status": {"state": state}})
+}
+
+#[tokio::test]
+async fn a_remote_agent_answers_a_task_and_its_words_are_marked() {
+    let (server, card, seen) = remote_agent(
+        |name, _| match name {
+            "SendMessage" => json!({"task": task_view("TASK_STATE_WORKING")}),
+            _ => json!({
+                "id": "t1",
+                "status": {"state": "TASK_STATE_COMPLETED"},
+                "artifacts": [{"artifactId": "a", "parts": [
+                    {"text": "found beta-secret"},
+                    {"data": {"n": 1}},
+                    {"filename": "x.txt", "mediaType": "text/plain", "url": "https://example.com/x"},
+                ]}],
+            }),
+        },
+        None,
+    )
+    .await;
+    let gate = agent_gate(&agent_policy(&server, &card, "bearer", None));
+
+    let task = send_to(
+        &gate,
+        json!({"peer": "beta", "text": "find", "wait_seconds": 5}),
+    )
+    .await;
+
+    assert_eq!(task["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(task["output"], "found <redacted>");
+    assert_eq!(task["data"], json!([{"n": 1}]));
+    assert_eq!(
+        task["files"],
+        json!([{"name": "x.txt", "media_type": "text/plain"}])
+    );
+    assert!(task["untrusted"]
+        .as_str()
+        .expect("marked")
+        .contains("remote agent beta"));
+    assert!(task.get("skill").is_none());
+    let seen = seen.lock().expect("seen").clone();
+    assert_eq!(seen[0].0, "SendMessage");
+    assert_eq!(seen[0].1["message"]["parts"], json!([{"text": "find"}]));
+    assert_eq!(seen[0].2.as_deref(), Some("Bearer beta-secret"));
+    assert_eq!(seen[1].0, "GetTask");
+    assert_eq!(seen[1].1, json!({"id": "t1"}));
+}
+
+#[tokio::test]
+async fn a_card_changed_since_it_was_pinned_refuses_the_agent() {
+    let (server, card, seen) = remote_agent(|_, _| json!({}), None).await;
+    let mut policy = agent_policy(&server, &card, "bearer", None);
+    policy["peers"][0]["card_digest"] = json!(remote::digest(&json!({"name": "Other"})));
+    let gate = agent_gate(&policy);
+
+    let task = send_to(&gate, json!({"peer": "beta", "text": "find"})).await;
+
+    assert_eq!(task["state"], "TASK_STATE_FAILED");
+    assert!(task["note"]
+        .as_str()
+        .expect("note")
+        .contains("changed since an operator pinned it"));
+    assert!(seen.lock().expect("seen").is_empty());
+}
+
+#[tokio::test]
+async fn a_task_waiting_for_input_takes_the_answer() {
+    let (server, card, seen) = remote_agent(
+        |name, params| match (name, params["message"].get("taskId")) {
+            ("SendMessage", None) => json!({"task": task_view("TASK_STATE_INPUT_REQUIRED")}),
+            ("SendMessage", Some(_)) => json!({"task": task_view("TASK_STATE_COMPLETED")}),
+            _ => task_view("TASK_STATE_INPUT_REQUIRED"),
+        },
+        None,
+    )
+    .await;
+    let gate = agent_gate(&agent_policy(&server, &card, "bearer", None));
+
+    let asked = send_to(
+        &gate,
+        json!({"peer": "beta", "text": "book", "wait_seconds": 5}),
+    )
+    .await;
+    let task_id = asked["task_id"].as_str().expect("id").to_owned();
+    let answered = send_to(
+        &gate,
+        json!({"peer": "beta", "text": "tuesday", "task_id": task_id}),
+    )
+    .await;
+
+    assert_eq!(asked["state"], "TASK_STATE_INPUT_REQUIRED");
+    assert_eq!(answered["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(answered["task_id"], json!(task_id));
+    let seen = seen.lock().expect("seen").clone();
+    let message = &seen.last().expect("answer").1["message"];
+    assert_eq!(
+        (message["taskId"].clone(), message["contextId"].clone()),
+        (json!("t1"), json!("c1"))
+    );
+    let again = gate
+        .call(
+            "send",
+            json!({"peer": "beta", "text": "x", "task_id": task_id}),
+        )
+        .await;
+    assert!(again.is_err());
+}
+
+#[tokio::test]
+async fn an_agent_asking_for_credentials_fails_the_task() {
+    let (server, card, _) = remote_agent(
+        |_, _| json!({"task": task_view("TASK_STATE_AUTH_REQUIRED")}),
+        None,
+    )
+    .await;
+    let gate = agent_gate(&agent_policy(&server, &card, "bearer", None));
+
+    let task = send_to(&gate, json!({"peer": "beta", "text": "find"})).await;
+
+    assert_eq!(task["state"], "TASK_STATE_FAILED");
+    assert!(task["note"]
+        .as_str()
+        .expect("note")
+        .contains("naos passes none"));
+}
+
+#[tokio::test]
+async fn a_message_over_the_agent_limit_is_not_sent() {
+    let (server, card, seen) = remote_agent(|_, _| json!({}), None).await;
+    let gate = agent_gate(&agent_policy(&server, &card, "bearer", None));
+
+    let task = send_to(&gate, json!({"peer": "beta", "text": "x".repeat(2000)})).await;
+    let skill = gate
+        .call(
+            "send",
+            json!({"peer": "beta", "skill": "exec", "text": "x"}),
+        )
+        .await;
+
+    assert_eq!(task["state"], "TASK_STATE_FAILED");
+    assert!(task["note"].as_str().expect("note").contains("1024 bytes"));
+    assert!(seen.lock().expect("seen").is_empty());
+    assert!(skill.is_err());
+}
+
+#[tokio::test]
+async fn a_header_credential_is_sent_in_its_header_and_an_answer_with_no_task_completes() {
+    let (server, card, seen) = remote_agent(
+        |_, _| json!({"message": {"role": "ROLE_AGENT", "parts": [{"text": "hello"}]}}),
+        None,
+    )
+    .await;
+    let gate = agent_gate(&agent_policy(&server, &card, "header", Some("X-Api-Key")));
+
+    let task = send_to(&gate, json!({"peer": "beta", "input": {"q": 1}})).await;
+
+    assert_eq!(task["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(task["output"], "hello");
+    let seen = seen.lock().expect("seen").clone();
+    assert_eq!(seen[0].1["message"]["parts"], json!([{"data": {"q": 1}}]));
+    assert_eq!(seen[0].2.as_deref(), Some("beta-secret"));
+}
+
+#[tokio::test]
+async fn the_peers_describe_a_remote_agent_from_its_card() {
+    let (server, card, _) = remote_agent(|_, _| json!({}), None).await;
+    let gate = agent_gate(&agent_policy(&server, &card, "bearer", None));
+
+    let peers: Value =
+        serde_json::from_str(&gate.call("peers", json!({})).await.expect("peers")).expect("json");
+
+    assert_eq!(peers[0]["state"], "ready");
+    assert_eq!(peers[0]["description"], "Finds things.");
+    assert_eq!(peers[0]["skills"][0]["id"], "search");
+    assert!(peers[0]["untrusted"].is_string());
+}
+
+#[tokio::test]
+async fn an_agent_without_its_credential_is_unavailable() {
+    let (server, card, _) = remote_agent(|_, _| json!({}), None).await;
+    let gate = A2aGate::with_backend(
+        "run_a",
+        Some(&agent_policy(&server, &card, "bearer", None)),
+        None,
+    )
+    .expect("policy");
+
+    let peers: Value =
+        serde_json::from_str(&gate.call("peers", json!({})).await.expect("peers")).expect("json");
+
+    assert_eq!(
+        peers[0]["state"],
+        "unavailable: the agent's credential is unavailable"
+    );
+}
+
+#[test]
+fn a_card_digest_ignores_key_order_and_whitespace() {
+    let one: Value = serde_json::from_str(r#"{"b": 1, "a": {"d": [2, {"f": 1, "e": 0}], "c": 3}}"#)
+        .expect("json");
+    let two: Value =
+        serde_json::from_str(r#"{"a":{"c":3,"d":[2,{"e":0,"f":1}]},"b":1}"#).expect("json");
+
+    assert_eq!(remote::digest(&one), remote::digest(&two));
+    assert_ne!(remote::digest(&one), remote::digest(&json!({"b": 2})));
+    assert!(remote::digest(&one).starts_with("sha256:"));
+}
+
+#[tokio::test]
+async fn the_operator_reads_a_card_with_its_digest_and_interface() {
+    let (server, card, _) = remote_agent(|_, _| json!({}), None).await;
+    let (elsewhere, _, _) =
+        remote_agent(|_, _| json!({}), Some("https://beta.example.com/a2a")).await;
+
+    let read = remote::card_for_operator(
+        &json!({"card_url": format!("{}/card", server.uri()), "timeout_seconds": 5}),
+        None,
+        Arc::default(),
+    )
+    .await
+    .expect("card");
+    let off = remote::card_for_operator(
+        &json!({"card_url": format!("{}/card", elsewhere.uri())}),
+        None,
+        Arc::default(),
+    )
+    .await
+    .expect("card");
+
+    assert_eq!(read["digest"], json!(remote::digest(&card)));
+    assert_eq!(
+        read["interface_url"],
+        json!(format!("{}/a2a", server.uri()))
+    );
+    assert!(read["problem"].is_null());
+    assert!(off["interface_url"].is_null());
+    assert_eq!(
+        off["problem"],
+        "the card's JSON-RPC interface is on another host"
+    );
+}
+
+#[test]
+fn an_agent_whose_interface_is_off_its_card_host_is_refused() {
+    let policy = json!({"peers": [{
+        "name": "beta", "agent": "beta",
+        "card_url": "https://beta.example.com/card", "card_digest": "sha256:00",
+        "interface_url": "https://gamma.example.com/a2a", "credential": null,
+        "auth": "bearer", "header": null, "timeout_seconds": 5,
+        "max_calls_per_minute": 60, "max_input_bytes": 1024,
+    }]});
+
+    assert!(A2aGate::with_backend("run_a", Some(&policy), None).is_err());
 }

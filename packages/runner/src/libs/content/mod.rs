@@ -19,6 +19,7 @@ fn socket_config() -> WebSocketConfig {
 }
 use url::Url;
 
+use crate::libs::a2a::remote;
 use crate::libs::api::safe_segment;
 use crate::libs::console::live::socket_base;
 use crate::libs::credentials::{CredentialStore, Credentials};
@@ -62,23 +63,47 @@ struct ToolsOf {
 
 async fn tools_reply(ask: ToolsAsk, unsecured: Arc<Unsecured>) -> Message {
     match server_tools(ask.tools.server, ask.tools.credential, unsecured).await {
-        Ok(tools) => {
-            let data = Value::Array(tools).to_string().into_bytes();
-            let mut frame = ask.id.to_be_bytes().to_vec();
-            frame.extend_from_slice(&(data.len() as u64).to_be_bytes());
-            frame.extend_from_slice(&data);
-            Message::Binary(frame.into())
-        }
-        Err(err) => {
-            let error_id = random_hex(8).unwrap_or_default();
-            tracing::warn!(error_id, error = %err, "listing the tools of a server failed");
-            Message::Text(
-                json!({"id": ask.id, "error": "tools_failed", "error_id": error_id})
-                    .to_string()
-                    .into(),
-            )
-        }
+        Ok(tools) => piece(ask.id, &Value::Array(tools)),
+        Err(err) => failed(ask.id, "tools_failed", &err),
     }
+}
+
+/// The card of one registry agent, as an operator asks for it before pinning.
+#[derive(Deserialize)]
+struct CardAsk {
+    id: u64,
+    a2a_card: CardOf,
+}
+
+#[derive(Deserialize)]
+struct CardOf {
+    agent: Value,
+    credential: Option<String>,
+}
+
+async fn card_reply(ask: CardAsk, unsecured: Arc<Unsecured>) -> Message {
+    match remote::card_for_operator(&ask.a2a_card.agent, ask.a2a_card.credential, unsecured).await {
+        Ok(card) => piece(ask.id, &card),
+        Err(err) => failed(ask.id, "card_failed", &err),
+    }
+}
+
+fn piece(id: u64, value: &Value) -> Message {
+    let data = value.to_string().into_bytes();
+    let mut frame = id.to_be_bytes().to_vec();
+    frame.extend_from_slice(&(data.len() as u64).to_be_bytes());
+    frame.extend_from_slice(&data);
+    Message::Binary(frame.into())
+}
+
+fn failed(id: u64, error: &str, err: &AgentError) -> Message {
+    let error_id = random_hex(8).unwrap_or_default();
+    tracing::warn!(error_id, error = %err, "{error} on the content socket");
+    Message::Text(
+        json!({"id": id, "error": error, "error_id": error_id})
+            .to_string()
+            .into(),
+    )
 }
 
 /// The collected changes of the Run asked last; a viewer asks many ranges of the same Run.
@@ -155,6 +180,11 @@ async fn session(
         };
         if let Ok(ask) = serde_json::from_str::<ToolsAsk>(&text) {
             let reply = tools_reply(ask, Arc::clone(unsecured)).await;
+            socket.send(reply).await.map_err(runtime)?;
+            continue;
+        }
+        if let Ok(ask) = serde_json::from_str::<CardAsk>(&text) {
+            let reply = card_reply(ask, Arc::clone(unsecured)).await;
             socket.send(reply).await.map_err(runtime)?;
             continue;
         }

@@ -21,7 +21,7 @@ use crate::libs::shell::{ShellRequest, ShellResponse};
 mod rules;
 mod upstream;
 use rules::{Rules, Verdict};
-pub use upstream::{server_tools, McpGate};
+pub use upstream::{gate_for, redact, server_tools, McpGate};
 use upstream::{Failure, Policy, Upstream};
 
 const MAX_LINE: usize = 1024 * 1024;
