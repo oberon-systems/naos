@@ -286,6 +286,21 @@ API: dict[str, Schema] = {
     "mcp_tools_listed": Schema(
         SERVER | {"tools": _count}, _data(lambda d: _joined(d["name"], _plural(d["tools"], "tool")))
     ),
+    "a2a_agent_registered": Schema(SERVER, _data(lambda d: str(d["name"]))),
+    "a2a_agent_updated": Schema(
+        SERVER | {"fields": _names}, _data(lambda d: _joined(d["name"], ", ".join(d["fields"])))
+    ),
+    "a2a_agent_disabled": Schema(
+        SERVER | {"runs": _count},
+        _data(lambda d: _joined(d["name"], f"taken from {_plural(d['runs'], 'pending run')}")),
+    ),
+    "a2a_agent_enabled": Schema(SERVER, _data(lambda d: str(d["name"]))),
+    "a2a_agent_card_fetched": Schema(
+        SERVER | {"digest": _text}, _data(lambda d: _joined(d["name"], str(d["digest"])[:19]))
+    ),
+    "a2a_agent_card_pinned": Schema(
+        SERVER | {"digest": _text}, _data(lambda d: _joined(d["name"], str(d["digest"])[:19]))
+    ),
     "operator_credential_issued": Schema(
         {"expires_at": _count}, _data(lambda d: f"until {_until(d['expires_at'])}")
     ),

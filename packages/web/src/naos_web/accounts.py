@@ -36,6 +36,7 @@ FEATURES: dict[str, str] = {
     "images.write": "register and delete images",
     "secrets.write": "create, rotate and delete secrets",
     "mcp_servers.write": "register, change, disable and enable MCP servers",
+    "a2a_agents.write": "register, change, disable, enable and pin remote A2A agents",
     "runners.manage": "drain and revoke runners",
     "users.manage": "users, groups and their features",
 }

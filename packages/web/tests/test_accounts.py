@@ -151,7 +151,7 @@ def test_a_new_group_is_created_with_its_features(client: TestClient) -> None:
         headers=HX,
     )
 
-    assert dialog.count('type="checkbox"') == 10
+    assert dialog.count('type="checkbox"') == 11
     assert "group-members" not in dialog
     assert answer.headers["hx-redirect"] == "/groups/grp_" + "e" * 32
     assert ACCOUNT_WRITES == [
