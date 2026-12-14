@@ -554,7 +554,9 @@ def _credentials(
 ) -> tuple[dict[str, IssuedCredential], dict[str, IssuedCredential], dict[str, str]]:
     if run.status not in CREDENTIAL_BOUND:
         return {}, {}, {}
-    names = runs.credential_names(policies[PolicyKind.MCP], policies[PolicyKind.MODEL])
+    names = runs.credential_names(
+        policies[PolicyKind.MCP], policies[PolicyKind.MODEL], policies[PolicyKind.A2A]
+    )
     subscriptions = runs.subscription_names(policies[PolicyKind.MODEL])
     # The token of a subscription is mounted by its secret alone, with no grant of the mcp policy.
     granted = set((policies[PolicyKind.MCP] or {}).get("secrets", [])) - (names - subscriptions)

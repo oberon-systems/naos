@@ -215,13 +215,14 @@ def test_a_bad_a2a_policy_is_refused(
     assert refused.json().get("error") == code
 
 
-def test_an_a2a_policy_names_one_peer(client: TestClient, image: dict[str, str]) -> None:
+def test_an_a2a_policy_names_at_most_one_sandbox(client: TestClient, image: dict[str, str]) -> None:
     _profile(client, **_spec(image))
     peers = [{"sandbox": "alpha"}, {"name": "beta", "sandbox": "alpha"}]
 
     refused = client.post("/api/v1/policies", json={"kind": "a2a", "document": {"peers": peers}})
 
     assert refused.status_code == 422
+    assert refused.json()["error"] == "a2a_sandbox_repeated"
 
 
 def test_a_profile_named_by_an_a2a_policy_is_not_deleted(

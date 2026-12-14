@@ -405,6 +405,50 @@ class RunSandbox(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# The a2a document a Run holds, remote agents copied from the registry; no policy for an edit.
+class RunA2a(SQLModel, table=True):
+    __tablename__ = "run_a2a"
+
+    run_id: str = Field(primary_key=True)
+    policy_id: str | None = None
+    document: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    created_at: int = Field(default_factory=now_ts)
+
+
+# A remote A2A agent; a Run reaches it only through the card an operator pinned.
+class A2aAgent(SQLModel, table=True):
+    __tablename__ = "a2a_agents"
+
+    id: str = Field(primary_key=True)
+    name: str = Field(unique=True)
+    card_url: str
+    credential: str | None = None
+    auth: str = "bearer"
+    header: str | None = None
+    timeout_seconds: int
+    max_calls_per_minute: int
+    max_input_bytes: int
+    card_digest: str | None = None
+    interface_url: str | None = None
+    pinned_at: int | None = None
+    disabled_at: int | None = None
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+
+
+# The card a runner last fetched for an agent, kept for the operator to read and pin.
+class A2aAgentCard(SQLModel, table=True):
+    __tablename__ = "a2a_agent_cards"
+
+    agent: str = Field(primary_key=True)
+    card: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    digest: str
+    interface_url: str | None = None
+    problem: str | None = None
+    runner_id: str
+    fetched_at: int
+
+
 # The tools a registered MCP server listed when a runner last asked it for the policy editor.
 class McpServerTools(SQLModel, table=True):
     __tablename__ = "mcp_server_tools"

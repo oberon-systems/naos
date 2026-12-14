@@ -5,13 +5,13 @@ from uuid import uuid4
 
 from sqlmodel import Session, case, col, delete, func, or_, select
 
-from naos_api import audit, mcp_servers, sandboxes
-from naos_api.a2a import A2aPolicyIn, resolve_a2a_policy
+from naos_api import a2a_agents, audit, mcp_servers, sandboxes
+from naos_api.a2a import A2aPolicyIn, A2aSandboxPeer, resolve_a2a_policy
 from naos_api.errors import NotFoundError, PolicyBusyError, PolicyError, PolicyNameError
 from naos_api.lifecycle import TERMINAL
 from naos_api.mcp import McpPolicyIn, external_servers, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
-from naos_api.models import Policy, Profile, Run, RunPolicy, RunSandbox, Secret
+from naos_api.models import Policy, Profile, Run, RunA2a, RunPolicy, Secret
 from naos_api.mounts import MountPolicyIn, resolve_mount_policy
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
 from naos_api.shell import ShellPolicyIn, resolve_shell_policy
@@ -131,12 +131,16 @@ def create_a2a_policy(
 ) -> tuple[Policy, bool]:
     resolved = resolve_a2a_policy(policy)
     for peer in resolved.peers:
+        if not isinstance(peer, A2aSandboxPeer):
+            continue
         if sandboxes.profile_by_name(session, peer.sandbox, lock=True) is None:
             raise PolicyError(
                 f"a2a peer {peer.name} names sandbox profile {peer.sandbox}, which does not exist",
                 code="sandbox_profile_not_found",
             )
-    return _store(session, PolicyKind.A2A, resolved.model_dump(mode="json"), name)
+    document = resolved.model_dump(mode="json")
+    a2a_agents.check_agents(session, document)
+    return _store(session, PolicyKind.A2A, document, name)
 
 
 def list_policies(
@@ -181,8 +185,8 @@ RUN_COLUMNS = {
 def held_document(session: Session, run: Run, kind: PolicyKind) -> dict[str, Any] | None:
     """The document of a kind a Run holds now: its latest change, else the policy it names."""
     if kind == PolicyKind.A2A:
-        sandbox = session.get(RunSandbox, run.id)
-        return sandbox.document["a2a"] if sandbox else None
+        held = session.get(RunA2a, run.id)
+        return held.document if held else None
     changes = select(RunPolicy).where(col(RunPolicy.run_id) == run.id, col(RunPolicy.kind) == kind)
     change = session.exec(changes.order_by(col(RunPolicy.seq).desc())).first()
     if change is not None:
@@ -201,10 +205,9 @@ class PolicyView:
 
 
 def names_policy(policy_id: str) -> Any:
-    sandboxed = select(RunSandbox.run_id).where(col(RunSandbox.policy_id) == policy_id)
+    held = select(RunA2a.run_id).where(col(RunA2a.policy_id) == policy_id)
     return or_(
-        *(col(column) == policy_id for column in RUN_COLUMNS.values()),
-        col(Run.id).in_(sandboxed),
+        *(col(column) == policy_id for column in RUN_COLUMNS.values()), col(Run.id).in_(held)
     )
 
 
@@ -241,10 +244,10 @@ def view_policies(session: Session, policies: Sequence[Policy]) -> list[PolicyVi
     a2a = [policy.id for policy in policies if policy.kind == PolicyKind.A2A]
     if a2a:
         for policy_id, total, opened in session.exec(
-            select(RunSandbox.policy_id, func.count(), func.sum(open_run))
-            .join(Run, col(Run.id) == col(RunSandbox.run_id))
-            .where(col(RunSandbox.policy_id).in_(a2a))
-            .group_by(col(RunSandbox.policy_id))
+            select(RunA2a.policy_id, func.count(), func.sum(open_run))
+            .join(Run, col(Run.id) == col(RunA2a.run_id))
+            .where(col(RunA2a.policy_id).in_(a2a))
+            .group_by(col(RunA2a.policy_id))
         ).all():
             counts[str(policy_id)] = (int(total), int(opened or 0))
     return [

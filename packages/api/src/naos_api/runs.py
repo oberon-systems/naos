@@ -6,8 +6,8 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import audit, mcp_servers, sandboxes
-from naos_api.a2a import sandbox_names
+from naos_api import a2a_agents, audit, mcp_servers, sandboxes
+from naos_api.a2a import A2aPolicyIn, resolve_a2a_policy, sandbox_names
 from naos_api.audit import Actor
 from naos_api.clock import now_ts
 from naos_api.errors import (
@@ -40,6 +40,7 @@ from naos_api.models import (
     Policy,
     Profile,
     Run,
+    RunA2a,
     RunCheckpoint,
     RunGrant,
     Runner,
@@ -50,6 +51,7 @@ from naos_api.models import (
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
 from naos_api.policies import (
     check_refs,
+    create_a2a_policy,
     create_mcp_policy,
     create_model_policy,
     create_network_policy,
@@ -75,7 +77,7 @@ STATES: dict[RunState, frozenset[RunStatus]] = {
     "failed": frozenset({RunStatus.FAILED}),
 }
 
-Edited = McpPolicyIn | NetworkPolicyIn | ShellPolicyIn | ModelPolicyIn
+Edited = McpPolicyIn | NetworkPolicyIn | ShellPolicyIn | ModelPolicyIn | A2aPolicyIn
 
 _STOP_TARGETS = {
     RunStatus.PENDING: RunStatus.CANCELLED,
@@ -146,10 +148,13 @@ def _waiting(session: Session, pinned: str | None) -> int:
     return int(session.exec(statement).one())
 
 
-def credential_names(mcp: dict[str, Any] | None, model: dict[str, Any] | None) -> set[str]:
+def credential_names(
+    mcp: dict[str, Any] | None, model: dict[str, Any] | None, a2a: dict[str, Any] | None = None
+) -> set[str]:
     names = {
         server["credential"] for server in (mcp or {}).get("servers", []) if server["credential"]
     }
+    names |= a2a_agents.credential_names(a2a)
     return names | {provider["credential"] for provider in (model or {}).get("providers", [])}
 
 
@@ -160,13 +165,16 @@ def subscription_names(model: dict[str, Any] | None) -> set[str]:
 
 
 def check_grants(
-    mcp: dict[str, Any] | None, model: dict[str, Any] | None, harness: str | None
+    mcp: dict[str, Any] | None,
+    model: dict[str, Any] | None,
+    harness: str | None,
+    a2a: dict[str, Any] | None = None,
 ) -> None:
     """A secret naos uses itself is never also handed to the agent, but for a subscription,
     whose token the agent holds through its secret's mount rather than an mcp grant."""
     granted = set((mcp or {}).get("secrets", []))
     subscriptions = subscription_names(model)
-    shared = sorted(granted & (credential_names(mcp, model) - subscriptions))
+    shared = sorted(granted & (credential_names(mcp, model, a2a) - subscriptions))
     if shared:
         raise CredentialGrantError(f"the mcp policy grants {shared[0]}, a credential naos uses")
     if subscriptions and harness != "claude":
@@ -219,7 +227,9 @@ def create_run(
     mcp = session.get(Policy, refs[PolicyKind.MCP]) if refs[PolicyKind.MCP] else None
     mcp_document = mcp_servers.snapshot(session, mcp.document) if mcp else None
     model = session.get(Policy, refs[PolicyKind.MODEL])
-    check_grants(mcp_document, model.document if model else None, spec.harness)
+    a2a = session.get(Policy, refs[PolicyKind.A2A]) if refs[PolicyKind.A2A] else None
+    a2a_document = a2a_agents.snapshot(session, a2a.document) if a2a else None
+    check_grants(mcp_document, model.document if model else None, spec.harness, a2a_document)
     check_agent(session, spec.image.id, spec.harness, model.document if model else None)
     subscriptions = subscription_names(model.document if model else None)
     if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
@@ -251,6 +261,8 @@ def create_run(
         session.add(run)
         if sandbox is not None:
             session.add(RunSandbox(run_id=run.id, **sandbox))
+        if a2a is not None and a2a_document is not None:
+            session.add(RunA2a(run_id=run.id, policy_id=a2a.id, document=a2a_document))
         audit.record(session, "run_created", actor="operator", run_id=run.id, **created)
         if queued:
             audit.record(session, "run_queued", actor="operator", run_id=run.id, position=position)
@@ -499,6 +511,7 @@ def cancel_checkpoints(
 RUN_DEPENDENTS = (
     RunPolicy,
     RunSandbox,
+    RunA2a,
     Merge,
     RunCheckpoint,
     RunGrant,
@@ -566,6 +579,8 @@ def _edited(kind: PolicyKind, edited: Edited) -> dict[str, Any]:
         return resolve_shell_policy(edited).model_dump(mode="json")
     if kind is PolicyKind.MODEL and isinstance(edited, ModelPolicyIn):
         return resolve_model_policy(edited).model_dump(mode="json")
+    if kind is PolicyKind.A2A and isinstance(edited, A2aPolicyIn):
+        return resolve_a2a_policy(edited).model_dump(mode="json")
     raise PolicyError(f"the document is not a {kind} policy", code="policy_kind_mismatch")
 
 
@@ -576,6 +591,8 @@ def _saved(session: Session, edited: Edited, name: str | None) -> str:
         return create_network_policy(session, edited, name)[0].id
     if isinstance(edited, ModelPolicyIn):
         return create_model_policy(session, edited, name)[0].id
+    if isinstance(edited, A2aPolicyIn):
+        return create_a2a_policy(session, edited, name)[0].id
     return create_shell_policy(session, edited, name)[0].id
 
 
@@ -610,20 +627,33 @@ def change_policy(
     harness = run.spec.get("harness", DEFAULT_HARNESS)
     # Only the mcp document is kept on the Run; any other kind is read back from its history.
     values: dict[str, Any] = {f"{kind}_policy_id": policy_id}
+    model = held_document(session, run, PolicyKind.MODEL)
+    a2a = session.get(RunA2a, run_id)
     if kind is PolicyKind.MCP:
         document = mcp_servers.snapshot(session, rules)
         current = run.mcp_document
         values["mcp_document"] = document
-        check_grants(document, held_document(session, run, PolicyKind.MODEL), harness)
+        check_grants(document, model, harness, a2a.document if a2a else None)
+    elif kind is PolicyKind.A2A:
+        # The Run has no a2a column: its document and policy live in run_a2a.
+        document = a2a_agents.snapshot(session, rules)
+        current = a2a.document if a2a else None
+        values = {}
+        check_grants(run.mcp_document, model, harness, document)
     else:
         document = rules
         current = held_document(session, run, kind)
         if kind is PolicyKind.MODEL:
-            check_grants(run.mcp_document, document, harness)
+            check_grants(run.mcp_document, document, harness, a2a.document if a2a else None)
             check_agent(session, run.spec["image"]["id"], harness, document)
-    previous = getattr(run, f"{kind}_policy_id")
+    if kind is PolicyKind.A2A:
+        previous = a2a.policy_id if a2a else None
+    else:
+        previous = getattr(run, f"{kind}_policy_id")
     if edited is not None and save:
-        policy_id = values[f"{kind}_policy_id"] = _saved(session, edited, save_as)
+        policy_id = _saved(session, edited, save_as)
+        if kind is not PolicyKind.A2A:
+            values[f"{kind}_policy_id"] = policy_id
     if previous == policy_id and current == document:
         return run
     result = session.exec(
@@ -634,6 +664,10 @@ def change_policy(
     if result.rowcount != 1:
         session.rollback()
         raise stale
+    if kind is PolicyKind.A2A:
+        held_a2a = a2a or RunA2a(run_id=run_id, policy_id=policy_id, document=document)
+        held_a2a.policy_id, held_a2a.document = policy_id, document
+        session.add(held_a2a)
     held = select(func.coalesce(func.max(RunPolicy.seq), 0)).where(col(RunPolicy.run_id) == run_id)
     session.add(
         RunPolicy(

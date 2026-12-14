@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from naos_api.routes.a2a_agents import router as _a2a_agents_router
 from naos_api.routes.audit import router as _audit_router
 from naos_api.routes.checkpoints import router as _checkpoints_router
 from naos_api.routes.console import router as console_router
@@ -38,6 +39,7 @@ api_router.include_router(_sandboxes_router)
 api_router.include_router(_images_router)
 api_router.include_router(_secrets_router)
 api_router.include_router(_mcp_servers_router)
+api_router.include_router(_a2a_agents_router)
 api_router.include_router(_audit_router)
 api_router.include_router(_users_router)
 

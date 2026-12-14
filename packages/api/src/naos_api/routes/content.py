@@ -27,6 +27,7 @@ SIZE_BYTES = 8
 RUNNER_ERRORS = {
     "read_failed": "the runner could not read this range",
     "tools_failed": "the server did not list its tools",
+    "card_failed": "the runner could not fetch the agent's card",
 }
 
 log = logging.getLogger(__name__)

@@ -159,3 +159,21 @@ def test_stored_secrets_are_not_mounted_after_the_upgrade(engine: Engine) -> Non
         kept = connection.execute(text("SELECT id, value FROM secrets")).all()
     assert [tuple(found) for found in kept] == [("sec_1", "v1.x.y")]
     assert "mount" not in {column["name"] for column in inspect(engine).get_columns("secrets")}
+
+
+def test_the_a2a_document_of_a_sandboxed_run_moves_to_run_a2a(engine: Engine) -> None:
+    document = '{"a2a": {"peers": [{"name": "sandbox", "sandbox": "alpha"}]}, "sandbox": {}}'
+    row = text(
+        "INSERT INTO run_sandboxes (run_id, policy_id, profile_id, image_id, branch_key, "
+        "document, created_at) VALUES ('run_1', 'a2apol_1', 'sbx_1', 'img_1', 'k', :document, 7)"
+    )
+    upgrade_to(engine, "0016")
+    with engine.begin() as connection:
+        connection.execute(row, {"document": document})
+
+    upgrade_to(engine, "0017")
+
+    with engine.connect() as connection:
+        moved = connection.execute(text("SELECT run_id, policy_id, document FROM run_a2a")).all()
+    assert [tuple(found)[:2] for found in moved] == [("run_1", "a2apol_1")]
+    assert "sandbox" in str(moved[0][2]) and '"a2a"' not in str(moved[0][2])

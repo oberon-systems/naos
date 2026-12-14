@@ -10,6 +10,7 @@ class Feature(StrEnum):
     IMAGES_WRITE = "images.write"
     SECRETS_WRITE = "secrets.write"
     MCP_SERVERS_WRITE = "mcp_servers.write"
+    A2A_AGENTS_WRITE = "a2a_agents.write"
     RUNNERS_MANAGE = "runners.manage"
     USERS_MANAGE = "users.manage"
 
