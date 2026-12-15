@@ -2443,6 +2443,16 @@ second() {
     ready
     call "$(rpc 2 send "$(exec_in 30 'cat /etc/naos-branch')")" 33 | sed 's/^/A2A-AGAIN /'
 }
+# A remote agent: an answer waits for input and goes on, a slow task is canceled.
+remote() {
+    call "$(rpc 2 send '{"peer":"remote","text":"ask","wait_seconds":5}')" 8 >/tmp/ask.out
+    sed 's/^/REMOTE-ASK /' /tmp/ask.out
+    id="$(grep -o 'a2a_[0-9a-f]\{32\}' /tmp/ask.out | head -n 1)"
+    call "$(rpc 3 send "{\"peer\":\"remote\",\"text\":\"42\",\"task_id\":\"$id\",\"wait_seconds\":5}")" 8 |
+        sed 's/^/REMOTE-REPLY /'
+    id="$(call "$(rpc 4 send '{"peer":"remote","text":"slow","wait_seconds":1}')" 4 | grep -o 'a2a_[0-9a-f]\{32\}' | head -n 1)"
+    call "$(rpc 5 cancel "{\"task_id\":\"$id\"}")" 4 | sed 's/^/REMOTE-STOP /'
+}
 "$1"
 echo "A2A-$((6 * 7))-DONE"
 SH
@@ -2479,6 +2489,60 @@ a2a_guest() {
     wait_for 1200 a2a_done
     kill_tree "$typing"
     wait "$typing" 2>/dev/null || true
+}
+
+# A remote agent on the runner's loopback: the runner reads its card, the web pins it, and an agent
+# in a Run sends it tasks with the credential on the host only. A changed card shows in the web.
+check_remote_a2a() {
+    local port token stub version a2a gates mounts run_id pinned
+    port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    token="$(token)"
+    version="$TEMP_DIR/a2a-card-version"
+    echo 1 >"$version"
+    A2A_TOKEN="$token" A2A_CARD_VERSION="$version" \
+        "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" a2a "$port" >>"$TEMP_DIR/stub-a2a.log" 2>&1 &
+    stub=$!
+    acurl -fsS "$api/api/v1/secrets" -o /dev/null -d @- <<EOF
+{"name": "remote-token", "value": "$token"}
+EOF
+    acurl -fsS "$api/api/v1/a2a-agents" -o /dev/null -d @- <<EOF
+{"name": "remote", "card_url": "http://127.0.0.1:$port/.well-known/agent-card.json",
+ "credential": "remote-token", "max_input_bytes": 4096}
+EOF
+    curl -fsS -X POST "$web/a2a/remote/card" >"$TEMP_DIR/a2a-read.html"
+    grep -qF 'Remote Stub' "$TEMP_DIR/a2a-read.html" || fail "the runner did not read the agent's card"
+    pinned="$(sed -n 's/.*name="digest" value="\(sha256:[0-9a-f]*\)".*/\1/p' "$TEMP_DIR/a2a-read.html")"
+    [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/a2a/remote/pin" --data "digest=$pinned")" = \
+        "$web/a2a/remote" ] || fail "the web did not pin the card"
+    [ "$(acurl -fsS "$api/api/v1/a2a-agents/remote" | field card_digest)" = "$pinned" ] ||
+        fail "the pinned digest is not the one read"
+    a2a="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "a2a", "document": {"peers": [{"name": "remote", "agent": "remote"}]}}' | field id)"
+    gates="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "mcp", "document": {"rules": [{"server": "a2a", "tool": "*", "effect": "allow"}]}}' | field id)"
+    mounts="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$TEMP_DIR/workspaces/beta", "mode": "rw"}}}
+EOF
+    )"
+    run_id="$(a2a_run remote "$gates" "$mounts" "$a2a")"
+    wait_for 300 side_booted "$run_id"
+    a2a_guest "$run_id" remote
+    grep -q 'REMOTE-ASK .*TASK_STATE_INPUT_REQUIRED' "$TEMP_DIR/a2a.log" ||
+        fail "the remote task did not wait for input: $(grep -a 'REMOTE-' "$TEMP_DIR/a2a.log" | tail -c 2000)"
+    grep -q 'REMOTE-REPLY .*remote-42' "$TEMP_DIR/a2a.log" || fail "the remote task did not go on with the input"
+    grep -q 'REMOTE-STOP .*TASK_STATE_CANCELED' "$TEMP_DIR/a2a.log" || fail "the remote task was not canceled"
+    ! grep -qF "$token" "$TEMP_DIR/a2a.log" || fail "the agent's credential reached the Run"
+    ! grep -q 'a2a auth bad' "$TEMP_DIR/stub-a2a.log" || fail "the runner called the agent without its credential"
+    grep -q 'a2a call CancelTask' "$TEMP_DIR/stub-a2a.log" || fail "the agent was never asked to cancel"
+    for event in a2a_task_sent a2a_task_ended; do
+        [ "$(run_events_of "$run_id" "$event")" -ge 2 ] || fail "$event of the remote agent is missing"
+    done
+    stop_agents "$run_id"
+    echo 2 >"$version"
+    curl -fsS -X POST "$web/a2a/remote/card" | grep -qF 'differs' || fail "the web did not read the changed card"
+    curl -fsS "$web/a2a" | grep -qF '>CARD CHANGED<' || fail "the a2a page does not show the changed card"
+    kill "$stub" 2>/dev/null || true
 }
 
 # The agent hands tasks to the sandbox of its a2a policy. The sandbox runs over a branch its
@@ -3165,6 +3229,8 @@ echo "starting two runs side by side, each with its own mcp policy and secret...
 check_isolation
 echo "handing tasks to a sandbox over a2a..."
 check_a2a
+echo "handing tasks to a remote agent over a2a..."
+check_remote_a2a
 echo "starting a run with each agent and sending messages through them..."
 check_agents
 echo "merging part of a run while it keeps writing..."

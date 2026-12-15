@@ -1,4 +1,5 @@
-"""Stubs for the smoke test, over https: a model provider of every dialect and a local image."""
+"""Stubs for the smoke test: a model provider of every dialect, a local image, an MCP server and
+an A2A agent."""
 
 import json
 import os
@@ -230,9 +231,102 @@ class Mcp(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class Agent(BaseHTTPRequestHandler):
+    """A remote A2A 1.0 agent over plain http: "ask" waits for input, "slow" works until canceled.
+
+    The card's version follows the file named by A2A_CARD_VERSION, so the smoke can change it.
+    """
+
+    tasks: dict[str, dict[str, object]] = {}
+
+    def _reply(self, code: int, value: object) -> None:
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorized(self) -> bool:
+        sent = self.headers.get("authorization") == f"Bearer {os.environ['A2A_TOKEN']}"
+        print("a2a auth " + ("ok" if sent else "bad"), self.path, flush=True)
+        return sent
+
+    def do_GET(self) -> None:
+        if self.path != "/.well-known/agent-card.json" or not self._authorized():
+            self._reply(401 if self.path.endswith(".json") else 404, {})
+            return
+        with open(os.environ["A2A_CARD_VERSION"]) as version:
+            current = version.read().strip()
+        port = self.headers.get("host", "").rsplit(":", 1)[-1]
+        self._reply(
+            200,
+            {
+                "name": "Remote Stub",
+                "description": "answers a smoke test",
+                "version": current,
+                "supportedInterfaces": [
+                    {
+                        "url": f"http://127.0.0.1:{port}/a2a",
+                        "protocolBinding": "JSONRPC",
+                        "protocolVersion": "1.0",
+                    }
+                ],
+                "capabilities": {},
+                "defaultInputModes": ["text/plain"],
+                "defaultOutputModes": ["text/plain"],
+                "skills": [{"id": "echo", "name": "echo", "description": "answers", "tags": []}],
+            },
+        )
+
+    def _task(self, task_id: str, state: str, text: str) -> dict[str, object]:
+        message = {"role": "ROLE_AGENT", "messageId": f"m-{task_id}", "parts": [{"text": text}]}
+        task: dict[str, object] = {
+            "id": task_id,
+            "contextId": "ctx-1",
+            "status": {"state": state, "message": message},
+        }
+        self.tasks[task_id] = task
+        return task
+
+    def _send(self, message: dict[str, object]) -> dict[str, object]:
+        parts = message.get("parts") or [{}]
+        text = str(parts[0].get("text", "")) if isinstance(parts, list) else ""
+        held = self.tasks.get(str(message.get("taskId", "")))
+        if held is not None:
+            return self._task(str(held["id"]), "TASK_STATE_COMPLETED", f"remote-{text}")
+        task_id = f"t{len(self.tasks) + 1}"
+        if text == "ask":
+            return self._task(task_id, "TASK_STATE_INPUT_REQUIRED", "which number?")
+        if text == "slow":
+            return self._task(task_id, "TASK_STATE_WORKING", "working")
+        return self._task(task_id, "TASK_STATE_COMPLETED", f"remote-{text}")
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length", "0"))
+        request = json.loads(self.rfile.read(length) or b"{}")
+        if self.path != "/a2a" or not self._authorized():
+            self._reply(401, {})
+            return
+        params = request.get("params") or {}
+        method = request.get("method")
+        if method == "SendMessage":
+            result: object = {"task": self._send(params["message"])}
+        elif method == "CancelTask":
+            held = self.tasks[params["id"]]
+            result = self._task(str(held["id"]), "TASK_STATE_CANCELED", "canceled")
+        else:
+            result = self.tasks[params["id"]]
+        print("a2a call", method, flush=True)
+        self._reply(200, {"jsonrpc": "2.0", "id": request.get("id"), "result": result})
+
+
 def main() -> None:
     if sys.argv[1] == "mcp":
         ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Mcp).serve_forever()
+        return
+    if sys.argv[1] == "a2a":
+        ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Agent).serve_forever()
         return
     port, cert, key = int(sys.argv[1]), sys.argv[2], sys.argv[3]
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
