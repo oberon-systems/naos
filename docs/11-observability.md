@@ -95,6 +95,12 @@ describe, so a change and its event land or fail together.
 | `mcp_server_disabled` | operator | `name` and `runs`, the PENDING Runs it was taken out of |
 | `mcp_server_enabled` | operator | `name` only |
 | `mcp_tools_listed` | operator | `name`, the count of `tools` and the `runner_id` that listed them |
+| `a2a_agent_registered` | operator | `name` only |
+| `a2a_agent_updated` | operator | `name` and the names of the changed `fields`, never a value |
+| `a2a_agent_disabled` | operator | `name` and `runs`, the count of PENDING Runs it was taken out of |
+| `a2a_agent_enabled` | operator | `name` only |
+| `a2a_agent_card_fetched` | operator | `name`, the `digest` of the card read and the `runner_id` that read it |
+| `a2a_agent_card_pinned` | operator | `name` and the pinned `digest` |
 | `console_attached` | operator | none; the Run is `run_id` |
 | `grant_refused` | runner | `grant_id` and the `code` a request was refused with on arrival |
 | `grant_allowed` | operator | `grant_id`, `kind`, `mode` and `expires_at`, null unless timed |
@@ -126,7 +132,9 @@ and `reason`, and `grant_used` says a `once` grant spent its call
 ([08](08-mcp-gate.md#grants)); the API acts on both as it stores them.
 `a2a_policy_configured`, `a2a_task_sent`, `a2a_task_ended`,
 `sandbox_started`, `sandbox_stopped` and `sandbox_failed` follow the
-sandbox of a Run ([15](15-sandbox.md#audit)).
+sandbox of a Run ([15](15-sandbox.md#audit)); the two task events also follow
+the tasks of remote agents, with `skill` `message`
+([16](16-a2a-agents.md#audit)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails

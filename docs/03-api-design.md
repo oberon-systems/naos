@@ -588,7 +588,8 @@ shell document in [07](07-shell-gate.md), the MCP document in
 a2a document in [08](08-mcp-gate.md#a2a). A Run with an `a2a` policy takes
 the sandbox profile its peer names as it stands then
 ([Sandbox profiles](#sandbox-profiles)), and a name no profile holds answers
-422 `sandbox_profile_not_found`.
+422 `sandbox_profile_not_found`; its remote peers take their registry entries
+([A2A agents](#a2a-agents)).
 
 `GET /policies` lists the policies newest first, `limit` (1 to 100, default
 100) at a time from `offset`; `kind` narrows it to one kind, and `q` to the
@@ -864,6 +865,53 @@ claim is always in effect.
 `credential` is a secret name and never a value. It is naos's own access to
 that server: the runner gets the value with the Run's credentials, and the
 agent never lists or receives it.
+
+## A2A agents
+
+The registry of remote A2A agents an `a2a` policy may name as peers
+([16](16-a2a-agents.md)). Writing needs the feature `a2a_agents.write`.
+
+- `POST /api/v1/a2a-agents` registers one: `name`, `card_url`, optional
+  `credential`, `auth` (`bearer` or `header`), `header`, `timeout_seconds`,
+  `max_calls_per_minute` and `max_input_bytes`
+  ([16](16-a2a-agents.md#registry)). It answers 201, 409
+  `a2a_agent_name_taken`, and 422 for a field out of range, a header auth
+  without a header or a credential (`a2a_header_missing`), a bearer auth with
+  a header (`a2a_header_unused`) and a header the runner sets itself
+  (`a2a_header_reserved`). The card url follows the url rules of MCP
+  servers ([MCP servers](#mcp-servers)).
+- `GET /api/v1/a2a-agents` pages with `limit` and `offset`, newest first.
+  `GET /api/v1/a2a-agents/{name}` answers one or 404
+  `a2a_agent_not_found`.
+- `PATCH /api/v1/a2a-agents/{name}` takes any field but the name;
+  `credential` and `header` may be null, the others may not. A new
+  `card_url` drops the pinned card and the card read. An empty body gets 422
+  `a2a_agent_change_empty`.
+- `POST .../disable` sets `disabled_at` and takes the agent out of every
+  PENDING Run; `POST .../enable` clears it. Both are no-ops when nothing
+  changes.
+- `POST .../card` asks a connected runner to read the card over the content
+  socket ([04](04-runner-design.md#content)) and keeps it; with no runner
+  answering it returns the card kept before, `live` false and the
+  `failure`. `GET .../card` returns the kept card. Both answer `agent`,
+  `card`, `digest`, `interface_url`, `problem`, `runner_id`, `fetched_at`
+  and `pinned_digest`.
+- `POST .../pin` with `digest` pins the card read last
+  ([16](16-a2a-agents.md#cards-and-pinning)); 422 `a2a_card_missing`,
+  `a2a_card_changed` or `a2a_card_unusable` otherwise.
+
+Each agent carries its fields, `card_digest`, `interface_url`, `pinned_at`,
+`disabled_at`, `created_at`, `updated_at`, `policies`, the ids of the `a2a`
+policies naming it, and `runs`, the open Runs holding it with `run_id`,
+`seq`, `status` and `current`, as for MCP servers.
+
+`POST /policies` refuses an `a2a` document naming an agent the registry does
+not hold (`a2a_agent_unknown`). `POST /runs` copies each remote peer's entry
+and pinned digest into the table `run_a2a`, and refuses a disabled agent
+(`a2a_agent_disabled`) or one without a pinned card
+(`a2a_agent_unpinned`). The desired state carries the copy as the Run's
+`a2a` document, and the credentials it names among the Run's
+`credentials`.
 
 ## Secrets
 

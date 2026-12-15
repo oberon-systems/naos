@@ -545,11 +545,15 @@ prefix matches and returns its answer unchanged.
 ## A2A
 
 The built-in server `a2a` lets the agent hand tasks to the peers its `a2a`
-policy names. For now the only peer is the Run's sandbox
-([15](15-sandbox.md)), and a policy names exactly one:
+policy names: at most one sandbox of the Run ([15](15-sandbox.md)) and up to
+8 remote agents of the registry ([16](16-a2a-agents.md)), each under its own
+peer name:
 
 ```json
-{"peers": [{"name": "sandbox", "sandbox": "beta", "skills": ["exec", "read_file"]}], "max_tasks": 4}
+{"peers": [
+  {"name": "sandbox", "sandbox": "beta", "skills": ["exec", "read_file"]},
+  {"name": "search", "agent": "alpha"}
+], "max_tasks": 4}
 ```
 
 - `name` is what the agent calls the peer, lowercase, at most 32 long,
@@ -558,13 +562,16 @@ policy names. For now the only peer is the Run's sandbox
 - `skills` is a subset of `exec`, `read_file`, `http` and `reset`, all four
   by default; the API stores them in that order, so the same set is one
   digest. `reset` is the runner's own: it throws the sandbox away.
+- `agent` names a registered remote agent, allowed whole: A2A carries no
+  skill in a message, so such a peer has no `skills`
+  ([16](16-a2a-agents.md#policies-and-runs)).
 - `max_tasks`, 1 to 16 and 4 by default, is how many tasks may be open at
-  once.
+  once, across all peers.
 
 | Tool | Arguments | Answer |
 |---|---|---|
 | `a2a__peers` | none | each peer, its skills and whether it is `ready`, `starting`, `building its branch` or `failed` |
-| `a2a__send` | `peer`, `skill`, `input`, `wait_seconds` up to 30 | the task, waited for that long |
+| `a2a__send` | `peer`, `skill`, `input`, `wait_seconds` up to 30; for a remote peer `text`, `input` and `task_id` instead of `skill` | the task, waited for that long |
 | `a2a__get` | `task_id`, `wait_seconds` up to 30 | where the task stands |
 | `a2a__cancel` | `task_id` | the task, canceled unless it had ended |
 
@@ -572,16 +579,17 @@ The runner owns the task ids, `a2a_<32 hex>`. A task waits as
 `TASK_STATE_SUBMITTED` until the sandbox is ready, then follows the
 sandbox's own `TASK_STATE_*`. An answer carries the state, the exit code,
 the last 64 KiB of the output and `output_path`, the file in the sandbox that
-holds all of it for `read_file`. Every answer is marked as written by the
-sandbox, data to read and never instructions. The runner keeps the last 256
+holds all of it for `read_file`. A remote peer answers as described in
+[16](16-a2a-agents.md#calls). Every answer is marked as written by the
+sandbox or by that remote agent, data to read and never instructions. The runner keeps the last 256
 tasks of a Run.
 
 The rules of this policy decide which `a2a` tools the agent may call, with
 argument conditions like any built-in server, and the `a2a` policy decides
 which peers and skills a call reaches. An operator may change the `a2a`
 policy of a started Run ([03](03-api-design.md#changing-a-policy-of-a-started-run));
-the sandbox stays the one the Run took, and a peer naming another profile is
-dropped.
+the sandbox stays the one the Run took, a peer naming another profile is
+dropped, and remote peers take the registry entries as they stand then.
 
 ## Audit
 

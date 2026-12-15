@@ -26,6 +26,8 @@ Each Run gets:
 - explicit network/shell/MCP capabilities;
 - optionally a disposable sandbox VM it hands tasks to over A2A
   ([15](15-sandbox.md));
+- optionally remote A2A agents of the registry as peers, reached from the
+  host with a pinned card ([16](16-a2a-agents.md));
 - console;
 - audit trail.
 

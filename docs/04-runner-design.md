@@ -28,7 +28,9 @@ audit-log
 `sandbox-host` keeps the branch cache, the sandbox image cache and the
 running sandboxes of every Run, and starts each apart from the call that
 asked for it. `a2a-gate` is the per-Run `a2a` server the MCP broker serves
-([08](08-mcp-gate.md#a2a)). Both are described in [15](15-sandbox.md).
+([08](08-mcp-gate.md#a2a)). Both are described in [15](15-sandbox.md); the
+remote agents `a2a-gate` also reaches, one network gate each, are in
+[16](16-a2a-agents.md).
 
 ## Responsibilities
 
@@ -398,6 +400,14 @@ A text frame `{"id", "tools": {"server", "credential"}}` asks instead for the
 tools a registry server lists ([08](08-mcp-gate.md#listing-the-tools-of-a-server)).
 The answer is the same binary frame around a JSON list of `name` and
 `description`, or `{"id", "error": "tools_failed", "error_id"}`.
+
+A text frame `{"id", "a2a_card": {"agent", "credential"}}` asks for the card
+of a registered A2A agent, `agent` being its registry entry and `credential`
+the value issued for the read ([16](16-a2a-agents.md#cards-and-pinning)). The
+runner reads it through a network gate of its own under the rules of plain
+http, and answers the same binary frame around `card`, `digest`,
+`interface_url` and `problem`, or `{"id", "error": "card_failed",
+"error_id"}`. The credential is never part of the answer.
 
 ## Lease fencing
 

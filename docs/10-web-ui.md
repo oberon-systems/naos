@@ -95,9 +95,22 @@ Views:
   one no `a2a` policy names; one that a policy names is refused up front with
   the API's sentence. A user holding `runners.manage` deletes a branch after
   a confirm that shows its log tail;
-- `a2a` policies: a form with the peer name, the sandbox profile it starts,
-  the skills and `max_tasks`; the detail shows the peer, the skills granted
+- `a2a` policies: a form with an optional sandbox peer (its name, the
+  sandbox profile it starts and the skills), up to 8 remote agent peers added
+  with `+ Add remote agent`, each a peer name and an enabled agent of the
+  registry, and `max_tasks`; the detail shows the peers, the skills granted
   and not, and where the policy is enforced;
+- A2A ([16](16-a2a-agents.md)): the `A2A` page, after MCP, lists the
+  registered remote agents with their card state (`PINNED`, `CARD CHANGED`,
+  `DISABLED`, `NOT PINNED`), card url, credential name, limits, the policies
+  naming them and the Runs holding them, filtered by pinned, not pinned,
+  disabled and unused and found by name, url, secret or policy. An agent
+  opens a popup with its entry, policies, Runs and card: `Read card` asks a
+  runner for it and shows it in full with its digest and whether it matches,
+  and `Pin card` pins the digest read. A user holding `a2a_agents.write`
+  registers and edits an agent (credential by name, Bearer or a named
+  header, timeout, calls per minute and message limit), disables it after a
+  confirm that names the Runs it leaves, and enables it again;
 - policies, immutable: find by id or digest, read the resolved document and who uses it, create one of each kind, and delete one that no profile names and no Run took, after a confirm; a policy in use opens a refusal instead;
 - models: the `model` policy kind with its providers, credential names and token budget (a new form starts at 2000000 input and 200000 output tokens, a provider starts as openai with its real URL, the next one added starts at the next API not yet in the form, picking another API among openai, anthropic and gemini changes the name and the URL unless one was typed, the credential is picked from the existing secrets and nothing else is accepted, a bad name is explained in words, the models of that API are offered beside any typed name, and an anthropic provider picks its access, api key or subscription, where a subscription offers only secrets with a mount and a `+ New secret` link that opens the secret form with Mount on, names the claude harness it needs and is tagged in the policy view; a Start models section picks the model each agent starts on, offering only models of the apis the agent speaks, with the first of them as the empty choice, shown as `first model · <name>`, and the policy view lists them), picked in the new-run dialog and the profile form; the Run overview shows calls and tokens spent against the budget and the last refusals;
 - MCP: the `MCP` page lists the built-in and external servers with their

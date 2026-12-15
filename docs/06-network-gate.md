@@ -104,6 +104,16 @@ the rules and the address checks of a request, and answers the addresses the
 proxy may open. The proxy then relays a stream the gate never reads, so an
 https tunnel is decided by its host and port alone.
 
+### Remote agents
+
+Each remote A2A peer of a Run ([16](16-a2a-agents.md)) gets a gate of its own,
+built like the gate of an external MCP server: it reaches the origin of the
+pinned card and nothing else, follows no redirect, ignores the environment's
+proxy, and decides plain http by the rules of local servers
+([08](08-mcp-gate.md#local-servers)). The runner adds the agent's credential
+to each request on the host, and the agent's `network` policy never applies:
+the VM sends no byte to the remote agent itself.
+
 ## Decision order
 
 `send` spends a request from the budget, authorizes the destination, then issues

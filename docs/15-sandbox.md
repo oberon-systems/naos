@@ -26,16 +26,17 @@ agent VM --mcp a2a__send--> runner A2A gate --vsock 5000--> naos-sandboxd (sandb
 sandbox VM --127.0.0.1:3128--> naos-egress --vsock <cid>--> runner proxy --network gate--> host
 ```
 
-- An `a2a` policy ([08](08-mcp-gate.md#a2a)) names one peer and the sandbox
-  profile that peer starts, by name.
+- An `a2a` policy ([08](08-mcp-gate.md#a2a)) names at most one sandbox peer
+  and the sandbox profile that peer starts, by name.
 - A sandbox profile names a sandbox image, a recipe, the runtime, a build and
   a run network policy, and the limits of the agent inside.
 - A branch is the image with the recipe run once, cached on the runner.
 - The sandbox VM boots an overlay on that branch for one Run, and is thrown
   away at the end of the Run or on `reset`.
 
-One peer is all a policy holds for now, so a Run has at most one sandbox.
-Remote A2A agents are not part of this design.
+A policy holds at most one sandbox peer, so a Run has at most one sandbox.
+Remote A2A agents, the other kind of peer, are described in
+[16](16-a2a-agents.md).
 
 ## Sandbox image
 
