@@ -571,6 +571,25 @@ for name, texts in wanted.items():
 PY
 }
 
+# An agent is registered through the A2A page; it stays unpinned until its card is read and pinned.
+check_a2a_page() {
+    [ "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$web/a2a/_new" \
+        --data-urlencode "name=zeta" --data-urlencode "card_url=https://example.com/zeta" \
+        --data-urlencode "credential=" --data-urlencode "auth=bearer" --data-urlencode "timeout=20" \
+        --data-urlencode "calls=30" --data-urlencode "kib=16")" = "$web/a2a/zeta" ] ||
+        fail "registering an a2a agent through the web did not open it"
+    acurl -fsS "$api/api/v1/a2a-agents/zeta" | "$VENV/bin/python" -c '
+import json, sys
+row = json.load(sys.stdin)
+got = (row["card_url"], row["timeout_seconds"], row["max_input_bytes"], row["card_digest"])
+if got != ("https://example.com/zeta", 20, 16384, None):
+    sys.exit(f"the web registered another agent: {row}")
+'
+    curl -fsS "$web/a2a" | grep -qF '>NOT PINNED<' || fail "the a2a page does not list zeta unpinned"
+    curl -fsS "$web/a2a/zeta" | grep -qF 'not pinned</span>' || fail "the a2a panel is wrong"
+    curl -fsS "$web/a2a/zeta/disable" | grep -qF 'Disable zeta?' || fail "the a2a disable ask is wrong"
+}
+
 # The server added to the started Run was routed to, and is unknown once it was taken away.
 check_live_policy() {
     grep -q NAOS-SMOKE-DETACHED "$TEMP_DIR/console.log" || fail "the guest did not call the removed server"
@@ -2968,6 +2987,7 @@ web_change_mcp "$(mcp_dialog_fields "rules.$held_rules.effect=allow" \
     "rules.$held_rules.server=delta" "rules.$held_rules.target=search")" "The agent can call delta"
 echo "registering a server and reading the mcp screens through the web..."
 check_mcp_page
+check_a2a_page
 echo "editing the workspace and calling the gates from the console..."
 # shellcheck disable=SC2016  # the guest shell expands these, not this one
 guest \
