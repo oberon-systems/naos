@@ -514,6 +514,38 @@ class ApiClient:
         row: Row = await self._call("POST", f"/mcp-servers/{name}/{act}")
         return row
 
+    async def a2a_agents(self) -> list[Row]:
+        rows: list[Row] = await self._call("GET", "/a2a-agents")
+        return rows
+
+    async def a2a_agent(self, name: str) -> Row:
+        row: Row = await self._call("GET", f"/a2a-agents/{name}")
+        return row
+
+    async def register_agent(self, body: Row) -> Row:
+        row: Row = await self._call("POST", "/a2a-agents", json=body)
+        return row
+
+    async def patch_agent(self, name: str, body: Row) -> Row:
+        row: Row = await self._call("PATCH", f"/a2a-agents/{name}", json=body)
+        return row
+
+    async def switch_agent(self, name: str, act: str) -> Row:
+        row: Row = await self._call("POST", f"/a2a-agents/{name}/{act}")
+        return row
+
+    async def agent_card(self, name: str) -> Row:
+        row: Row = await self._call("GET", f"/a2a-agents/{name}/card")
+        return row
+
+    async def read_card(self, name: str) -> Row:
+        row: Row = await self._call("POST", f"/a2a-agents/{name}/card")
+        return row
+
+    async def pin_card(self, name: str, digest: str) -> Row:
+        row: Row = await self._call("POST", f"/a2a-agents/{name}/pin", json={"digest": digest})
+        return row
+
     # An mcp policy names its servers only; what the registry holds for them rides beside it.
     async def _registered(self, policies: list[Row]) -> list[Row]:
         named = [policy for policy in policies if policy["kind"] == "mcp"]

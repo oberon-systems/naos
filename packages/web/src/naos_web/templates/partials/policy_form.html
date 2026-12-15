@@ -152,27 +152,26 @@
                         {% endfor %}
                     </div>
                 {% elif form.kind == "a2a" %}
-                    {{ input("peer", form.peer, "Peer name", "sandbox", mono=true, error="required · a peer name") }}
+                    <h3 class="run__card-title profile__section">SANDBOX PEER</h3>
+                    {{ input("peer", form.peer, "Peer name", "sandbox", mono=true) }}
                     <span class="field__hint">the name the agent calls it by in a2a__send</span>
                     <label class="field">
                         <span class="field__label">Sandbox profile</span>
                         <select class="field__box field__select"
                                 name="sandbox"
-                                aria-label="Sandbox profile"
-                                required>
-                            {% if form.sandbox not in sandboxes %}
-                                <option value="" selected>{{ "pick a sandbox profile" if sandboxes else "no sandbox profile yet" }}</option>
-                            {% endif %}
+                                aria-label="Sandbox profile">
+                            <option value="" {% if form.sandbox not in sandboxes %}selected{% endif %}>
+                                {{ "no sandbox · remote agents only" if sandboxes else "no sandbox profile yet" }}
+                            </option>
                             {% for name, note in sandboxes.items() %}
                                 <option value="{{ name }}"
                                         {% if name == form.sandbox %}selected{% endif %}>{{ name }} · {{ note }}</option>
                             {% endfor %}
                         </select>
-                        <span class="field__error">required · a sandbox profile from the list</span>
                         {% if not sandboxes %}<a class="card__link"
                                                  href="/sandboxes">Add a sandbox profile</a>{% endif %}
                     </label>
-                    <span class="field__hint">the sandbox a Run with this policy may start</span>
+                    <span class="field__hint">the sandbox a Run with this policy may start · Sandboxes lists them</span>
                     <h3 class="run__card-title profile__section">SKILLS · {{ form.skills | length }} SELECTED</h3>
                     <div class="policy__capabilities">
                         {% for name, note in skills.items() %}
@@ -185,6 +184,38 @@
                             </label>
                         {% endfor %}
                     </div>
+                    {% set items = form.items("agents") %}
+                    <h3 class="run__card-title profile__section">REMOTE AGENTS · {{ items | length }} OF {{ limits.agents }}</h3>
+                    {% for item in items %}
+                        {% set at = "agents." ~ loop.index0 ~ "." %}
+                        <div class="policy__server-form">
+                            <div class="policy__server-head">
+                                <strong>Peer {{ item.name or loop.index }} · remote agent</strong>
+                                {{ step("drop:agents:" ~ loop.index0, "Remove", "policy__remove") }}
+                            </div>
+                            <div class="dialog__grid">
+                                {{ input(at ~ "name", item.name, "Peer name", "search", mono=true, error="required · a peer name") }}
+                                <label class="field">
+                                    <span class="field__label">Agent</span>
+                                    <select class="field__box field__select"
+                                            name="{{ at }}agent"
+                                            aria-label="Agent"
+                                            required>
+                                        {% if item.agent not in remote_agents %}
+                                            <option value="" selected>{{ "pick an agent" if remote_agents else "no agent registered yet" }}</option>
+                                        {% endif %}
+                                        {% for name, note in remote_agents.items() %}
+                                            <option value="{{ name }}"
+                                                    {% if name == item.agent %}selected{% endif %}>{{ name }} · {{ note }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <span class="field__error">required · an agent from the list</span>
+                                </label>
+                            </div>
+                        </div>
+                    {% endfor %}
+                    <span class="field__hint">Allowed whole: A2A carries no skill in a message, so a remote agent gets no skill list. A2A lists the registered agents.</span>
+                    {% if not form.full("agents") %}{{ step('add:agents', '+ Add remote agent') }}{% endif %}
                     {{ input("max_tasks", form.max_tasks, "Max tasks", "4", mono=true, error="required · 1 to 16") }}
                     <span class="field__hint">tasks open at once; one more is refused until a task ends</span>
                 {% elif form.kind == "model" %}

@@ -1,0 +1,174 @@
+{% from "components.html" import closer, pill, scrim with context %}
+{{ scrim("/a2a") }}
+<section class="panel panel--run panel--runner"
+         role="dialog"
+         aria-label="A2A agent {{ agent.name }}">
+    <header class="panel__header run__header">
+        <div class="panel__title">
+            {{ closer("/a2a", label="←", klass="panel__close policy__back") }}
+            <span class="dot dot--lg tone-{{ agent.tone }}"></span>
+            <h2 class="panel__name">{{ agent.name }}</h2>
+            {{ pill(agent.pill, agent.pill_tone) }}
+            <span class="profile__tag">{{ agent.digest }}</span>
+            {% if agent.plain %}<span class="profile__tag profile__tag--danger">plain http</span>{% endif %}
+            <span class="table__secondary">{{ agent.state }}</span>
+            <div class="run__actions">
+                {% if can("a2a_agents.write") %}
+                    <a class="button button--outline"
+                       href="/a2a/{{ agent.name }}/edit"
+                       hx-get="/a2a/{{ agent.name }}/edit"
+                       hx-target="#overlay">Edit</a>
+                    {% if agent.disabled %}
+                        <form method="post"
+                              action="/a2a/{{ agent.name }}/enable"
+                              hx-post="/a2a/{{ agent.name }}/enable"
+                              hx-target="#overlay">
+                            <button class="button button--outline" type="submit">Enable</button>
+                        </form>
+                    {% else %}
+                        <a class="button button--outline-danger"
+                           href="/a2a/{{ agent.name }}/disable"
+                           hx-get="/a2a/{{ agent.name }}/disable"
+                           hx-target="#overlay">Disable</a>
+                    {% endif %}
+                {% endif %}
+                {{ closer("/a2a") }}
+            </div>
+        </div>
+        <p class="panel__facts">
+            {% for part in agent.meta %}
+                {% if not loop.first %}<span class="run__sep">·</span>{% endif %}
+                <span>{{ part }}</span>
+            {% endfor %}
+        </p>
+    </header>
+    <div class="run__body run__body--runner">
+        <div class="run__column">
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">ENTRY</h3>
+                </div>
+                <dl class="run__facts">
+                    {% for fact in agent.entry %}
+                        <dt>{{ fact.label }}</dt>
+                        <dd class="{{ "run__mono" if fact.mono }}">
+                            {{ fact.value }}
+                        </dd>
+                        {% if loop.first and agent.plain_note %}<dd class="mcp__danger mcp__danger--fact">{{ agent.plain_note }}</dd>{% endif %}
+                        {% if loop.first %}
+                            <dt>Credential</dt>
+                            <dd>
+                                {% if agent.credential %}
+                                    <a class="profile__tag"
+                                       href="/secrets/{{ agent.credential }}"
+                                       hx-get="/secrets/{{ agent.credential }}"
+                                       hx-target="#overlay">{{ agent.credential }}</a>
+                                    <span class="table__secondary">{{ agent.credential_note }}</span>
+                                {% else %}
+                                    none · calls go without a header
+                                {% endif %}
+                            </dd>
+                        {% endif %}
+                    {% endfor %}
+                </dl>
+                <p class="image__hint table__secondary">{{ entry_note }}</p>
+            </section>
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">POLICIES · {{ agent.policies | length }}</h3>
+                </div>
+                <ul class="panel__list">
+                    {% for item in agent.policies %}
+                        <li class="panel__run mcp__item"
+                            tabindex="0"
+                            hx-get="/policies/{{ item.id }}"
+                            hx-target="#overlay"
+                            hx-trigger="click, keyup[key=='Enter']">
+                            <div class="run__strong">{{ item.label }}</div>
+                            <span class="table__secondary">{{ item.line }}</span>
+                        </li>
+                    {% else %}
+                        <li class="panel__run table__secondary">no a2a policy names {{ agent.name }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="image__hint table__secondary">{{ naming_note }}</p>
+            </section>
+        </div>
+        <div class="run__column">
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">RUNS · {{ agent.runs | length }}</h3>
+                </div>
+                <ul class="panel__list">
+                    {% for run in agent.runs %}
+                        <li class="panel__run mcp__item"
+                            tabindex="0"
+                            hx-get="/runs/{{ run.id }}"
+                            hx-target="#overlay"
+                            hx-trigger="click, keyup[key=='Enter']">
+                            <div>
+                                <span class="run__strong">#{{ run.seq }}</span>
+                                {{ pill(run.status, run.tone) }}
+                            </div>
+                            <span class="mcp__item-note">
+                                <span>{{ run.line }}</span>
+                                <span class="table__secondary">{{ run.note }}</span>
+                            </span>
+                        </li>
+                    {% else %}
+                        <li class="panel__run table__secondary">no open run holds {{ agent.name }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="image__hint table__secondary">{{ holding_note }}</p>
+            </section>
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">CARD</h3>
+                </div>
+                <dl class="run__facts">
+                    {% for fact in agent.card.facts %}
+                        <dt>{{ fact.label }}</dt>
+                        <dd class="{{ "run__mono" if fact.mono }}{{ " mcp__danger" if fact.label == "Read" and agent.card.changed }}">
+                            {{ fact.value }}
+                        </dd>
+                        {% if loop.index == 2 and agent.card.skills %}
+                            <dt>Skills</dt>
+                            <dd>
+                                {% for skill in agent.card.skills %}<code class="profile__tag">{{ skill }}</code>{% endfor %}
+                            </dd>
+                        {% endif %}
+                    {% endfor %}
+                </dl>
+                {% if agent.card.problem %}<p class="mcp__danger">{{ agent.card.problem }}</p>{% endif %}
+                {% if agent.card.failure %}<p class="mcp__danger">{{ agent.card.failure }}</p>{% endif %}
+                {% if notice %}<p class="dialog__error">{{ notice }}</p>{% endif %}
+                <p class="image__hint table__secondary">{{ card_note }}</p>
+                {% if agent.card.text %}
+                    <details class="a2a__card">
+                        <summary class="card__link">Card as read</summary>
+                        <pre class="run__mono">{{ agent.card.text }}</pre>
+                    </details>
+                {% endif %}
+                {% if can("a2a_agents.write") %}
+                    <div class="run__actions a2a__card-actions">
+                        <form method="post"
+                              action="/a2a/{{ agent.name }}/card"
+                              hx-post="/a2a/{{ agent.name }}/card"
+                              hx-target="#overlay">
+                            <button class="button button--outline" type="submit">Read card</button>
+                        </form>
+                        <form method="post"
+                              action="/a2a/{{ agent.name }}/pin"
+                              hx-post="/a2a/{{ agent.name }}/pin"
+                              hx-target="#overlay">
+                            <input type="hidden" name="digest" value="{{ agent.card.digest }}">
+                            <button class="button{{ " button--outline" if not agent.card.pinnable }}"
+                                    type="submit"
+                                    {% if not agent.card.pinnable %}disabled{% endif %}>Pin card</button>
+                        </form>
+                    </div>
+                {% endif %}
+            </section>
+        </div>
+    </div>
+</section>

@@ -339,6 +339,7 @@ stub = FastAPI()
 
 
 EVERY = [
+    "a2a_agents.write",
     "images.write",
     "mcp_servers.write",
     "policies.write",
@@ -2656,3 +2657,143 @@ def delete_policy(policy_id: str) -> Response:
 def create_run(body: Row, idempotency_key: str = Header()) -> Row:
     WRITES.append(("POST", "/runs", body, idempotency_key))
     return run(129, "run_a0c311", "PENDING", created=NOW)
+
+
+A2AAGT = "a2aagt_7c2e" + "0" * 28
+AGENT_POLICY_ID = "a2apol_9d40" + "0" * 28
+PINNED = "sha256:" + "4f1c" + "0" * 56 + "9a2e"
+CHANGED = "sha256:" + "b07d" + "0" * 56 + "31c4"
+AGENT_POLICY: Row = {
+    "id": AGENT_POLICY_ID,
+    "kind": "a2a",
+    "name": "a2a_alpha",
+    "digest": "6" * 64,
+    "document": {
+        "peers": [
+            {"name": "sandbox", "sandbox": "beta", "skills": ["exec"]},
+            {"name": "search", "agent": "alpha"},
+        ],
+        "max_tasks": 4,
+    },
+    "created_at": NOW - 9000,
+    "profiles": [],
+    "runs_open": 0,
+    "runs_total": 0,
+}
+
+
+def _agent(name: str, **extra: Any) -> Row:
+    return {
+        "id": A2AAGT,
+        "name": name,
+        "card_url": f"https://{name}.example.com/card",
+        "credential": None,
+        "auth": "bearer",
+        "header": None,
+        "timeout_seconds": 30,
+        "max_calls_per_minute": 60,
+        "max_input_bytes": 65536,
+        "card_digest": PINNED,
+        "interface_url": f"https://{name}.example.com/a2a",
+        "pinned_at": NOW - 7200,
+        "disabled_at": None,
+        "created_at": NOW - 9000,
+        "updated_at": NOW - 9000,
+        "policies": [],
+        "runs": [],
+    } | extra
+
+
+def _agents() -> list[Row]:
+    return [
+        _agent(
+            "alpha",
+            credential="alpha-token",
+            policies=[AGENT_POLICY_ID],
+            runs=[HELD, PENDING],
+            updated_at=NOW - 600,
+        ),
+        _agent("beta", auth="header", header="X-Api-Key", credential="alpha-token"),
+        _agent("gamma", disabled_at=NOW - 7200),
+        _agent(
+            "delta",
+            card_url="http://192.0.2.20:8080/card",
+            card_digest=None,
+            interface_url=None,
+            pinned_at=None,
+        ),
+    ]
+
+
+def _card(name: str, digest: str | None) -> Row:
+    document = {
+        "name": f"{name.title()} Search",
+        "version": "1.4",
+        "skills": [{"id": "search"}, {"id": "summarize"}],
+    }
+    return {
+        "agent": name,
+        "card": document if digest else None,
+        "digest": digest,
+        "interface_url": f"https://{name}.example.com/a2a" if digest else None,
+        "problem": None,
+        "runner_id": "rnr_alpha" if digest else None,
+        "fetched_at": NOW - 120 if digest else None,
+        "pinned_digest": PINNED,
+        "live": False,
+    }
+
+
+@stub.get("/api/v1/a2a-agents")
+def list_a2a_agents() -> list[Row]:
+    return _agents()
+
+
+@stub.get("/api/v1/a2a-agents/{name}", response_model=None)
+def get_a2a_agent(name: str) -> Row | JSONResponse:
+    found = next((row for row in _agents() if row["name"] == name), None)
+    return found if found else _refused("a2a_agent_not_found", 404)
+
+
+@stub.post("/api/v1/a2a-agents", response_model=None)
+def register_a2a_agent(body: Row) -> JSONResponse:
+    WRITES.append(("POST", "/a2a-agents", body, None))
+    if any(row["name"] == body["name"] for row in _agents()):
+        return _refused("a2a_agent_name_taken", 409)
+    return JSONResponse(_agent(body["name"]) | body, 201)
+
+
+@stub.patch("/api/v1/a2a-agents/{name}", response_model=None)
+def patch_a2a_agent(name: str, body: Row) -> Row | JSONResponse:
+    WRITES.append(("PATCH", f"/a2a-agents/{name}", body, None))
+    found = next((row for row in _agents() if row["name"] == name), None)
+    return found | body if found else _refused("a2a_agent_not_found", 404)
+
+
+@stub.get("/api/v1/a2a-agents/{name}/card")
+def kept_a2a_card(name: str) -> Row:
+    return _card(name, CHANGED if name == "beta" else (None if name == "delta" else PINNED))
+
+
+@stub.post("/api/v1/a2a-agents/{name}/card")
+def read_a2a_card(name: str) -> Row:
+    WRITES.append(("POST", f"/a2a-agents/{name}/card", {}, None))
+    if name == "delta":
+        return _card(name, None) | {"failure": "runner rnr_alpha: the card is unreachable"}
+    return _card(name, CHANGED) | {"live": True}
+
+
+@stub.post("/api/v1/a2a-agents/{name}/pin", response_model=None)
+def pin_a2a_card(name: str, body: Row) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/a2a-agents/{name}/pin", body, None))
+    if body["digest"] != CHANGED:
+        return _refused("a2a_card_changed", 422)
+    found = next(row for row in _agents() if row["name"] == name)
+    return found | {"card_digest": body["digest"]}
+
+
+@stub.post("/api/v1/a2a-agents/{name}/{act}", response_model=None)
+def switch_a2a_agent(name: str, act: str) -> Row | JSONResponse:
+    WRITES.append(("POST", f"/a2a-agents/{name}/{act}", {}, None))
+    found = next((row for row in _agents() if row["name"] == name), None)
+    return found if found else _refused("a2a_agent_not_found", 404)

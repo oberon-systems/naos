@@ -207,7 +207,7 @@ def test_an_a2a_policy_needs_a_sandbox_and_a_peer_name(
     unpicked = client.post("/policies/new", data=fields, headers=HX).text
     misnamed = client.post("/policies/new", data=fields | {"sandbox": "beta"}, headers=HX).text
 
-    assert "pick the sandbox profile the peer starts" in unpicked
+    assert "pick a sandbox profile or add a remote agent" in unpicked
     assert "a peer name is 1-32 lowercase letters" in misnamed
     assert catalog == []
 

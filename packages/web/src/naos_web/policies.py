@@ -7,7 +7,7 @@ from typing import Literal
 from naos_web import format
 from naos_web.client import Row
 from naos_web.harness import APIS, HARNESSES
-from naos_web.new_run import FormError, policy_name, short
+from naos_web.new_run import FormError, peer_target, policy_name, short
 from naos_web.pages import Summary, TileValue, Tone
 from naos_web.profiles import ProfileRow, holders, profile_rows, summary_of
 from naos_web.rows import Fact, RunRow, run_rows
@@ -56,6 +56,7 @@ SKILLS: dict[str, str] = {
 PEER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 PEER_RULE = "a peer name is 1-32 lowercase letters, digits and dashes, starting with a letter"
 MAX_TASKS = "4"
+MAX_AGENT_PEERS = 8
 PROTOCOLS = ("any", "http", "https")
 MODES = ("ro", "rw")
 DIALECTS = ("openai", "anthropic", "gemini")
@@ -173,7 +174,7 @@ def shelf(policies: list[Row]) -> Summary:
             "model": TileValue(
                 str(count["model"]), f"{_plural(providers, 'provider')}, keys never shown"
             ),
-            "a2a": TileValue(str(count["a2a"]), "sandbox peers"),
+            "a2a": TileValue(str(count["a2a"]), "sandbox and remote agent peers"),
         },
     )
 
@@ -285,13 +286,15 @@ def _capabilities(policy: Row) -> list[Capability]:
             Capability(name, note, name in document["allow"]) for name, note in CAPABILITIES.items()
         ]
     if kind == "a2a":
-        granted = {skill for peer in document["peers"] for skill in peer["skills"]}
+        granted = {skill for peer in document["peers"] for skill in peer.get("skills", [])}
         return [Capability(name, note, name in granted) for name, note in SKILLS.items()]
     return []
 
 
 def _peer(document: Row) -> str:
-    return ", ".join(f"PEER {peer['name']} \u2192 {peer['sandbox']}" for peer in document["peers"])
+    return ", ".join(
+        f"PEER {peer['name']} \u2192 {peer_target(peer)}" for peer in document["peers"]
+    )
 
 
 @dataclass(frozen=True)
@@ -607,15 +610,18 @@ def _enforcement(policy: Row) -> tuple[list[Fact], str]:
             Fact("Reaches the runner", "as a snapshot"),
         ], "A capability the policy does not grant is refused and audited."
     if kind == "a2a":
-        sandboxes = ", ".join(peer["sandbox"] for peer in document["peers"])
+        peers = document["peers"]
+        sandboxes = ", ".join(peer["sandbox"] for peer in peers if "sandbox" in peer)
+        agents = ", ".join(peer["agent"] for peer in peers if "agent" in peer)
         return [
             Fact("Gate", "a2a gate"),
-            Fact("Sandbox", sandboxes),
+            Fact("Sandbox", sandboxes or "none"),
+            Fact("Remote agents", agents or "none"),
             Fact("Max tasks", f"{document['max_tasks']} open at once"),
-            Fact("Reaches the runner", "with its sandbox profile"),
+            Fact("Reaches the runner", "with its sandbox profile and agent entries"),
         ], (
-            "A Run takes this policy and its sandbox profile as they stand when it is created. "
-            "A task beyond max tasks is refused until one ends."
+            "A Run takes this policy, its sandbox profile and the pinned entries of its agents as "
+            "they stand when it is created. A task beyond max tasks is refused until one ends."
         )
     return [], ""
 
@@ -742,7 +748,7 @@ LISTS: dict[Kind, dict[str, tuple[str, ...]]] = {
         "deny": ("protocol", "host", "ip"),
     },
     "shell": {},
-    "a2a": {},
+    "a2a": {"agents": ("name", "agent")},
     "mcp": {
         "rules": ("effect", "server", "target", "arguments", "per_minute", "per_run"),
         "grants": ("name", "reads"),
@@ -768,6 +774,7 @@ LIMITS = {
     "rules": MAX_MCP_RULES,
     "grants": MAX_GRANTS,
     "providers": MAX_PROVIDERS,
+    "agents": MAX_AGENT_PEERS,
 }
 BLANK: dict[str, dict[str, str]] = {
     "home": {"host_path": "", "guest_path": "", "mode": "ro"},
@@ -782,6 +789,7 @@ BLANK: dict[str, dict[str, str]] = {
         "per_run": "",
     },
     "grants": {"name": "", "reads": ""},
+    "agents": {"name": "", "agent": ""},
     "providers": {
         "name": "openai",
         "api": "openai",
@@ -916,14 +924,24 @@ class PolicyForm:
         if self.kind == "shell":
             return {"allow": [name for name in CAPABILITIES if name in self.allow]}
         if self.kind == "a2a":
-            if not self.sandbox:
-                raise FormError("pick the sandbox profile the peer starts")
-            peer = {
-                "name": _named(self.peer, PEER_NAME, PEER_RULE),
-                "sandbox": self.sandbox,
-                "skills": [name for name in SKILLS if name in self.skills],
-            }
-            return {"peers": [peer], "max_tasks": _whole(self.max_tasks, "max tasks")}
+            peers: list[Row] = []
+            if self.sandbox:
+                peers.append(
+                    {
+                        "name": _named(self.peer, PEER_NAME, PEER_RULE),
+                        "sandbox": self.sandbox,
+                        "skills": [name for name in SKILLS if name in self.skills],
+                    }
+                )
+            for item in self.items("agents"):
+                if not item["agent"]:
+                    raise FormError("pick the remote agent each peer names")
+                peers.append(
+                    {"name": _named(item["name"], PEER_NAME, PEER_RULE), "agent": item["agent"]}
+                )
+            if not peers:
+                raise FormError("pick a sandbox profile or add a remote agent")
+            return {"peers": peers, "max_tasks": _whole(self.max_tasks, "max tasks")}
         if self.kind == "model":
             providers = [item for item in self.items("providers") if item["name"] or item["url"]]
             document: Row = {
@@ -1199,12 +1217,18 @@ def from_document(policy: Row) -> PolicyForm:
     if kind == "shell":
         return PolicyForm("shell", allow=tuple(document["allow"]))
     if kind == "a2a":
-        peer = document["peers"][0]
+        sandbox = next((peer for peer in document["peers"] if "sandbox" in peer), None)
+        agents = [
+            {"name": peer["name"], "agent": peer["agent"]}
+            for peer in document["peers"]
+            if "agent" in peer
+        ]
         return PolicyForm(
             "a2a",
-            peer=peer["name"],
-            sandbox=peer["sandbox"],
-            skills=tuple(peer["skills"]),
+            {"agents": agents},
+            peer=sandbox["name"] if sandbox else "sandbox",
+            sandbox=sandbox["sandbox"] if sandbox else "",
+            skills=tuple(sandbox["skills"]) if sandbox else tuple(SKILLS),
             max_tasks=str(document["max_tasks"]),
         )
     if kind == "model":

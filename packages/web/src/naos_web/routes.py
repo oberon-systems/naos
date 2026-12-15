@@ -14,8 +14,8 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, WebSocket, s
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from naos_web import audit as trail
 from naos_web import (
+    agents,
     changes,
     checkpoints,
     confirm,
@@ -28,6 +28,7 @@ from naos_web import (
     sandboxes,
     terminal,
 )
+from naos_web import audit as trail
 from naos_web import grants as grant_views
 from naos_web import policies as documents
 from naos_web import secrets as vault
@@ -38,12 +39,23 @@ from naos_web.format import ago
 from naos_web.harness import harness_name
 from naos_web.pages import (
     ACCESS_HINT,
+    AGENT_COLUMNS,
+    AGENT_CREDENTIAL_NOTE,
+    AGENT_DISABLE_NOTE,
+    AGENT_EDIT_NOTE,
+    AGENT_ENTRY_NOTE,
+    AGENT_FILTERS,
+    AGENT_HOLDING_NOTE,
+    AGENT_NAMING_NOTE,
+    AGENT_REGISTER_NOTE,
+    AGENTS_NOTE,
     BRANCH_COLUMNS,
     BRANCH_FILTERS,
     BRANCH_NOTE,
     BRANCHES_NOTE,
     BUDGET_NOTE,
     CALLS_NOTE,
+    CARD_NOTE,
     COPY_NOTE,
     CREDENTIAL_NOTE,
     DISABLE_NOTE,
@@ -2374,8 +2386,13 @@ async def _policy_form(
         if form.kind in ("mcp", "model"):
             choices = await _mcp_choices(request.app.state.api, now)
         elif form.kind == "a2a":
-            found = await request.app.state.api.sandbox_profiles()
-            choices = {"sandboxes": sandboxes.choices(found)}
+            found, registered = await asyncio.gather(
+                request.app.state.api.sandbox_profiles(), request.app.state.api.a2a_agents()
+            )
+            choices = {
+                "sandboxes": sandboxes.choices(found),
+                "remote_agents": agents.choices(registered),
+            }
     except ApiError as err:
         return failed_overlay(request, PAGES["policies"], err)
     return await _policy_overlay(
@@ -2958,7 +2975,8 @@ async def _server_form(
 
 @router.post("/mcp/_plain", response_class=HTMLResponse)
 async def plain_warning(request: Request) -> HTMLResponse:
-    url = (await _form(request)).get("url", "")
+    fields = await _form(request)
+    url = fields.get("url") or fields.get("card_url", "")
     templates: Jinja2Templates = request.app.state.templates
     return templates.TemplateResponse(
         request, "partials/mcp_plain.html", {"plain_warning": mcp_servers.plain_note(url)}
@@ -3075,6 +3093,223 @@ async def switch_server(request: Request, name: ServerName, act: ServerAct) -> R
     except ApiError as err:
         return failed_overlay(request, PAGES["mcp"], err)
     return _moved(request, f"/mcp/{name}")
+
+
+AgentName = Annotated[str, Path(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
+AgentQuery = Annotated[agents.State, Query()]
+AgentAct = Literal["disable", "enable"]
+# No agent name starts with an underscore, so the dialog cannot shadow one.
+AGENT_NEW = "/a2a/_new"
+
+
+@dataclass(frozen=True)
+class Agents:
+    agents: list[Row]
+    cards: dict[str, Row]
+    policies: dict[str, Row]
+    secrets: dict[str, Row]
+
+
+# The list names no read card, so each agent's kept card tells a changed one apart.
+async def _agents(api: ApiClient) -> Agents:
+    found, policies, secrets = await asyncio.gather(
+        api.a2a_agents(), api.policies("a2a"), api.secrets()
+    )
+    pinned = [agent["name"] for agent in found if agent.get("card_digest")]
+    cards = await asyncio.gather(*(api.agent_card(name) for name in pinned))
+    return Agents(
+        found,
+        dict(zip(pinned, cards, strict=True)),
+        {policy["id"]: policy for policy in policies},
+        {secret["name"]: secret for secret in secrets},
+    )
+
+
+def _agent_list(
+    held: Agents, now: int, state: agents.State = "all", query: str = ""
+) -> dict[str, object]:
+    names = {key: policy.get("name") or "" for key, policy in held.policies.items()}
+    shown = agents.pick(held.agents, state, query, names)
+    return {
+        "agents": agents.agent_rows(shown, held.cards, held.policies, held.secrets, now),
+        "agent_filters": AGENT_FILTERS,
+        "agent_columns": AGENT_COLUMNS,
+        "agent_note": AGENTS_NOTE,
+        "state": state,
+        "query": query,
+    }
+
+
+@router.get("/a2a", response_class=HTMLResponse)
+async def agent_shelf(
+    request: Request, now: NowDep, state: AgentQuery = "all", q: SearchQuery = ""
+) -> HTMLResponse:
+    try:
+        held = await _agents(request.app.state.api)
+    except ApiError as err:
+        return failed(request, PAGES["a2a"], err)
+    return render(
+        request,
+        PAGES["a2a"],
+        agents.shelf(held.agents),
+        template="partials/a2a_body.html" if wants_fragment(request) else "a2a.html",
+        **_agent_list(held, now, state, q),
+    )
+
+
+def _agent_overlay(
+    request: Request, held: Agents, now: int, partial: str, **context: object
+) -> HTMLResponse:
+    return render(
+        request,
+        PAGES["a2a"],
+        agents.shelf(held.agents),
+        template="a2a_overlay.html" if wants_fragment(request) else "a2a_overlay_page.html",
+        **_agent_list(held, now),
+        partial=f"partials/{partial}",
+        **context,
+    )
+
+
+async def _agent_form(
+    request: Request, now: int, form: agents.AgentForm, editing: bool, notice: str = ""
+) -> HTMLResponse:
+    try:
+        held = await _agents(request.app.state.api)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["a2a"], err)
+    secrets = list(held.secrets.values())
+    return _agent_overlay(
+        request,
+        held,
+        now,
+        "a2a_form.html",
+        form=form,
+        editing=editing,
+        credentials=mcp_servers.credentials(secrets, form.credential, now),
+        form_note=AGENT_EDIT_NOTE if editing else AGENT_REGISTER_NOTE,
+        credential_note=AGENT_CREDENTIAL_NOTE,
+        notice=notice,
+    )
+
+
+@router.get(AGENT_NEW, response_class=HTMLResponse)
+async def new_agent(request: Request, now: NowDep) -> HTMLResponse:
+    return await _agent_form(request, now, agents.AgentForm(), editing=False)
+
+
+@router.post(AGENT_NEW, response_class=HTMLResponse)
+async def register_agent(request: Request, now: NowDep) -> Response:
+    form = agents.read_form(await _form(request))
+    try:
+        created = await request.app.state.api.register_agent(form.body())
+    except (ApiError, new_run.FormError) as err:
+        return await _agent_form(request, now, form, editing=False, notice=str(err))
+    return _moved(request, f"/a2a/{created['name']}")
+
+
+async def _agent_changed(api: ApiClient, name: str) -> Row | None:
+    params = {"event": "a2a_agent_updated", "limit": 100, "order": "desc"}
+    rows = await api.trail(params)
+    return next((row for row in rows if row["data"].get("name") == name), None)
+
+
+async def _agent_panel(
+    request: Request, name: str, now: int, card: Row | None = None, notice: str = ""
+) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        held, found, change, kept = await asyncio.gather(
+            _agents(api), api.a2a_agent(name), _agent_changed(api, name), api.agent_card(name)
+        )
+    except ApiError as err:
+        return failed_overlay(request, PAGES["a2a"], err)
+    return _agent_overlay(
+        request,
+        held,
+        now,
+        "a2a_panel.html",
+        agent=agents.agent_detail(found, card or kept, held.policies, held.secrets, change, now),
+        entry_note=AGENT_ENTRY_NOTE,
+        naming_note=AGENT_NAMING_NOTE.format(name=name),
+        holding_note=AGENT_HOLDING_NOTE.format(name=name),
+        card_note=CARD_NOTE,
+        notice=notice,
+    )
+
+
+@router.get("/a2a/{name}", response_class=HTMLResponse)
+async def agent(request: Request, name: AgentName, now: NowDep) -> HTMLResponse:
+    return await _agent_panel(request, name, now)
+
+
+# The answer carries why no runner read it, which the kept card cannot.
+@router.post("/a2a/{name}/card", response_class=HTMLResponse)
+async def read_card(request: Request, name: AgentName, now: NowDep) -> HTMLResponse:
+    try:
+        card = await request.app.state.api.read_card(name)
+    except ApiError as err:
+        return await _agent_panel(request, name, now, notice=str(err))
+    return await _agent_panel(request, name, now, card)
+
+
+@router.post("/a2a/{name}/pin", response_class=HTMLResponse)
+async def pin_card(request: Request, name: AgentName, now: NowDep) -> Response:
+    digest = (await _form(request)).get("digest", "")
+    try:
+        await request.app.state.api.pin_card(name, digest)
+    except ApiError as err:
+        return await _agent_panel(request, name, now, notice=str(err))
+    return _moved(request, f"/a2a/{name}")
+
+
+@router.get("/a2a/{name}/edit", response_class=HTMLResponse)
+async def edit_agent(request: Request, name: AgentName, now: NowDep) -> HTMLResponse:
+    try:
+        found = await request.app.state.api.a2a_agent(name)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["a2a"], err)
+    return await _agent_form(request, now, agents.from_agent(found), editing=True)
+
+
+@router.post("/a2a/{name}/edit", response_class=HTMLResponse)
+async def update_agent(request: Request, name: AgentName, now: NowDep) -> Response:
+    api: ApiClient = request.app.state.api
+    form = replace(agents.read_form(await _form(request)), name=name)
+    try:
+        changed = form.patch(await api.a2a_agent(name))
+        if changed:
+            await api.patch_agent(name, changed)
+    except (ApiError, new_run.FormError) as err:
+        return await _agent_form(request, now, form, editing=True, notice=str(err))
+    return _moved(request, f"/a2a/{name}")
+
+
+@router.get("/a2a/{name}/disable", response_class=HTMLResponse)
+async def disable_agent_confirm(request: Request, name: AgentName, now: NowDep) -> HTMLResponse:
+    api: ApiClient = request.app.state.api
+    try:
+        held, found = await asyncio.gather(_agents(api), api.a2a_agent(name))
+    except ApiError as err:
+        return failed_overlay(request, PAGES["a2a"], err)
+    return _agent_overlay(
+        request,
+        held,
+        now,
+        "a2a_disable.html",
+        name=name,
+        change=agents.disable(found, held.policies),
+        disable_note=AGENT_DISABLE_NOTE.format(name=name),
+    )
+
+
+@router.post("/a2a/{name}/{act}", response_class=HTMLResponse)
+async def switch_agent(request: Request, name: AgentName, act: AgentAct) -> Response:
+    try:
+        await request.app.state.api.switch_agent(name, act)
+    except ApiError as err:
+        return failed_overlay(request, PAGES["a2a"], err)
+    return _moved(request, f"/a2a/{name}")
 
 
 AuditQuery = Annotated[trail.Category, Query()]

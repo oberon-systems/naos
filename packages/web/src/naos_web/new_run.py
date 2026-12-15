@@ -60,6 +60,10 @@ class FormError(ValueError):
     """The form carries a value the dialog cannot turn into a spec."""
 
 
+def peer_target(peer: Any) -> str:
+    return f"agent {peer['agent']}" if "agent" in peer else str(peer["sandbox"])
+
+
 # The api leaves an unset a2a policy out of a spec, so the older five read alike.
 def policy_ref(spec: Row, name: str) -> str | None:
     ref: str | None = spec.get(name, {}).get("policy")
@@ -203,7 +207,7 @@ def _policy_detail(policy: Row) -> str:
     if kind == "model":
         return ", ".join(model for item in document["providers"] for model in item["models"])
     if kind == "a2a":
-        return ", ".join(f"{peer['name']} \u2192 {peer['sandbox']}" for peer in document["peers"])
+        return ", ".join(f"{peer['name']} \u2192 {peer_target(peer)}" for peer in document["peers"])
     if kind != "mcp":
         return str(kind)
     names = sorted({rule["server"] for rule in document["rules"]})

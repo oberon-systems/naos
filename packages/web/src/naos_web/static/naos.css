@@ -4620,3 +4620,31 @@ form {
   color: var(--soft);
   cursor: pointer;
 }
+
+.dialog__grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.a2a__auth {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.a2a__chip:has(.a2a__auth:checked) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.a2a__card pre {
+  max-height: 320px;
+  margin: 8px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre;
+}
+
+.a2a__card-actions {
+  margin-top: 12px;
+}

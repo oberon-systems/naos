@@ -8,6 +8,7 @@ from naos_web.new_run import (
     NEW_PROFILE,
     POLICY_KINDS,
     Option,
+    peer_target,
     policy_label,
     policy_ref,
     short,
@@ -244,7 +245,8 @@ def summary_of(policy: Row) -> str:
         return f"{model_line(document)} \u00b7 {_bound(document['providers'])}"
     if kind == "a2a":
         return " \u00b7 ".join(
-            f"{peer['name']} \u2192 {peer['sandbox']} \u00b7 {', '.join(peer['skills'])}"
+            f"{peer['name']} \u2192 {peer_target(peer)}"
+            + (f" \u00b7 {', '.join(peer['skills'])}" if "skills" in peer else "")
             for peer in document["peers"]
         )
     return _mcp(policy)

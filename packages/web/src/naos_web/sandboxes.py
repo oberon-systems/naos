@@ -292,7 +292,7 @@ def _pill(held: list[Row]) -> tuple[str, Tone]:
 
 
 def _skills(policy: Row, name: str) -> str:
-    peers = [peer for peer in policy["document"]["peers"] if peer["sandbox"] == name]
+    peers = [peer for peer in policy["document"]["peers"] if peer.get("sandbox") == name]
     skills = {skill for peer in peers for skill in peer["skills"]}
     return _plural(len(skills), "skill")
 

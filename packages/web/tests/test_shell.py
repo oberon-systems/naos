@@ -19,6 +19,7 @@ BUILT = {
     "sandboxes",
     "policies",
     "mcp",
+    "a2a",
     "secrets",
     "audit",
     "users",

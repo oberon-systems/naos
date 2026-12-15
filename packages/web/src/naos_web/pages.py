@@ -139,6 +139,20 @@ NAV: tuple[ListPage, ...] = (
         heading="MCP servers",
     ),
     ListPage(
+        key="a2a",
+        title="A2A",
+        href="/a2a",
+        tiles=(
+            Tile("agents", "Agents", "blue"),
+            Tile("enabled", "Enabled", "green"),
+            Tile("named", "Named by policies", "amber"),
+            Tile("held", "Held by Runs", "grey"),
+        ),
+        action=Action("Register agent", "/a2a/_new", overlay=True, feature="a2a_agents.write"),
+        chip=Chip("cards pinned by digest", "blue"),
+        heading="A2A agents",
+    ),
+    ListPage(
         key="secrets",
         title="Secrets",
         href="/secrets",
@@ -358,6 +372,51 @@ DISABLE_NOTE = (
     "The rules stay as they are, so a call to {name} from a pending Run is denied on the host. "
     "Enable brings the server back for Runs created afterwards."
 )
+AGENT_FILTERS: tuple[SearchFilter, ...] = (
+    SearchFilter("all", "All", "/a2a"),
+    SearchFilter("pinned", "Pinned", "/a2a"),
+    SearchFilter("not-pinned", "Not pinned", "/a2a"),
+    SearchFilter("disabled", "Disabled", "/a2a"),
+    SearchFilter("unused", "Unused", "/a2a"),
+)
+AGENT_COLUMNS = ("AGENT", "CARD", "CARD URL", "CREDENTIAL", "LIMITS", "POLICIES", "RUNS", "")
+AGENTS_NOTE = (
+    "A policy names an agent by its name. A Run copies the entry and its pinned digest when it "
+    "is created; the runner refuses calls once the card no longer matches. Disable takes the "
+    "agent out of every Run that has not started."
+)
+AGENT_REGISTER_NOTE = (
+    "A remote agent joins the registry once. An operator pins its card, policies name it, and "
+    "each Run copies the entry it starts with."
+)
+AGENT_EDIT_NOTE = (
+    "Only what changed is sent. A new card url drops the pinned card, so read and pin it again."
+)
+AGENT_CREDENTIAL_NOTE = (
+    "The credential is naos's access to the agent. The runner sends it from the host in the "
+    "header chosen above; an agent in a Run never lists or receives it."
+)
+AGENT_ENTRY_NOTE = (
+    "The credential is naos's own access to this agent. The runner sends it from the host; no "
+    "agent in a Run reads it, and its value is never shown here."
+)
+AGENT_NAMING_NOTE = (
+    "The a2a policies with a peer on {name}. A policy cannot name an agent the registry does "
+    "not hold."
+)
+AGENT_HOLDING_NOTE = (
+    "A Run holds the entry and digest it was created with. Edit and pin reach new Runs only. "
+    "Disable takes {name} out of a Run that has not started, and never out of one that has."
+)
+CARD_NOTE = (
+    "Read through a runner's gate, as the card a Run checks before each call. What the card "
+    "says reaches agents as untrusted data. naos keeps only the pinned digest, so check the card "
+    "below before you pin it."
+)
+AGENT_DISABLE_NOTE = (
+    "The policies stay as they are, so a2a__send to {name} from a pending Run is refused on the "
+    "host. Enable brings the agent back for Runs created afterwards."
+)
 SECRET_COLUMNS = ("SECRET", "STATE", "EXPIRES", "USED BY", "ROTATED", "HELD BY", "")
 TYPED_ONCE_NOTE = (
     "A value is typed once and never shown again. Rotate keeps the name; the next issue to a "
@@ -425,8 +484,8 @@ POLICY_FORM_HINTS = {
     "never match is refused.",
     "model": "Credential is the name of a secret, never its value. A model belongs to one "
     "provider. The budget is for one whole Run.",
-    "a2a": "One peer for now: a Run holds at most one sandbox. The MCP policy still decides "
-    "which a2a tools the agent may call.",
+    "a2a": "At most one sandbox and 8 remote agents. What a peer answers reaches the agent as "
+    "untrusted data. The MCP policy still decides which a2a tools the agent may call.",
 }
 PLAIN_NOTE = (
     "The credential and every call travel unencrypted. {address} is off loopback: the runner "
