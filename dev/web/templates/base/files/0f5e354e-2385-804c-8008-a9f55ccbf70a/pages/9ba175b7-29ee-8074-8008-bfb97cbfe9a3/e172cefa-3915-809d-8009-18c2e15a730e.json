@@ -1,0 +1,147 @@
+{
+  "id": "e172cefa-3915-809d-8009-18c2e15a730e",
+  "name": "Text",
+  "type": "text",
+  "x": 24,
+  "y": 2280,
+  "width": 116,
+  "height": 31,
+  "rotation": 0,
+  "selrect": {
+    "x": 24,
+    "y": 2280,
+    "width": 116,
+    "height": 31,
+    "x1": 24,
+    "y1": 2280,
+    "x2": 140,
+    "y2": 2311
+  },
+  "points": [
+    {
+      "x": 24,
+      "y": 2280
+    },
+    {
+      "x": 140,
+      "y": 2280
+    },
+    {
+      "x": 140,
+      "y": 2311
+    },
+    {
+      "x": 24,
+      "y": 2311
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "e172cefa-3915-809d-8009-18c2e15a7307",
+  "frameId": "e172cefa-3915-809d-8009-18c2e15a7307",
+  "flipX": null,
+  "flipY": null,
+  "growType": "auto-width",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "22",
+                "fontWeight": "600",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "600",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#101828",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "A2A agents"
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "22",
+            "fontWeight": "600",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "600",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#101828",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "9ba175b7-29ee-8074-8008-bfb97cbfe9a3",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 24,
+      "y": 2308.8000007867813,
+      "width": 115.88750457763672,
+      "height": 27.200000762939453,
+      "x1": 0,
+      "y1": 1.600000023841858,
+      "x2": 115.88750457763672,
+      "y2": 28.80000078678131,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "22px",
+      "fontWeight": "600",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#101828",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "A2A agents"
+    }
+  ]
+}

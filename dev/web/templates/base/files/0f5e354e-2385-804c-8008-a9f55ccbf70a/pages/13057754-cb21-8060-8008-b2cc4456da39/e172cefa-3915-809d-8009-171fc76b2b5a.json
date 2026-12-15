@@ -87,7 +87,7 @@
                   }
                 ],
                 "fontFamily": "Inter Tight",
-                "text": "One peer for now: a Run holds at most one sandbox. What the sandbox answers reaches the agent as untrusted data. The MCP policy still decides which a2a tools the agent may call."
+                "text": "At most one sandbox and 8 remote agents. What a peer answers reaches the agent as untrusted data. The MCP policy still decides which a2a tools the agent may call."
               }
             ],
             "typographyRefId": null,
@@ -121,11 +121,11 @@
     {
       "x": 14324,
       "y": 1805.6000002026558,
-      "width": 576.5,
+      "width": 577.9750366210938,
       "height": 12.800000190734863,
       "x1": 0,
       "y1": 0.800000011920929,
-      "x2": 576.5,
+      "x2": 577.9750366210938,
       "y2": 13.600000202655792,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -141,16 +141,16 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "One peer for now: a Run holds at most one sandbox. What the sandbox answers reaches the agent as untrusted data. The "
+      "text": "At most one sandbox and 8 remote agents. What a peer answers reaches the agent as untrusted data. The MCP policy still "
     },
     {
       "x": 14324,
       "y": 1821,
-      "width": 278.0375061035156,
+      "width": 204.5749969482422,
       "height": 12.799999237060547,
       "x1": 0,
       "y1": 16.200000762939453,
-      "x2": 278.0375061035156,
+      "x2": 204.5749969482422,
       "y2": 29,
       "fontStyle": "normal",
       "textTransform": "none",
@@ -166,7 +166,7 @@
       ],
       "direction": "ltr",
       "fontFamily": "\"Inter Tight\"",
-      "text": "MCP policy still decides which a2a tools the agent may call."
+      "text": "decides which a2a tools the agent may call."
     }
   ]
 }
