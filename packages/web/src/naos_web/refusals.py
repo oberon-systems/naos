@@ -45,6 +45,7 @@ REFUSALS = {
     "runner_draining": "Refused: the pinned runner is draining and takes no new Run.",
     "model_policy_missing": "Refused: a Run needs a model policy.",
     "mount_policy_fixed": "Refused: the mount policy of a running Run cannot change.",
+    "browser_policy_fixed": "Refused: the browser policy of a Run cannot change.",
     "policy_change_ambiguous": "Refused: a change names a policy or carries a document, not both.",
     "subscription_token_not_mounted": (
         "Not started: the subscription token of the model policy has no Mount. Turn its Mount "
@@ -97,6 +98,7 @@ REFUSALS = {
         "Refused: an a2a policy names this sandbox profile. Delete that policy first."
     ),
     "sandbox_image_not_sandbox": "Refused: the image is not tagged sandbox.",
+    "browser_image_not_sandbox": "Refused: a browser boots only an image tagged sandbox.",
     "sandbox_recipe_too_large": "Refused: a recipe holds at most 64 KiB.",
     "sandbox_recipe_not_found": "Not found: no recipe has this digest.",
     "sandbox_branch_not_found": "Not found: the runner keeps no such branch any more.",
