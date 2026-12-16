@@ -1,5 +1,5 @@
 #!/bin/sh
-# The last build step. After it the only way in is the runner's A2A port.
+# The last build step. After it the only ways in are the runner's vsock ports of the role.
 set -eu
 
 rc-update del sshd default

@@ -1,0 +1,24 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# The browser of a browser VM: headless, its profile in memory, its DevTools on loopback.
+
+description="Run the browser"
+command=/usr/bin/chromium-browser
+command_args="--headless --remote-debugging-port=9222 --user-data-dir=/run/naos-browser/profile --proxy-server=http://127.0.0.1:3128 --no-first-run --no-default-browser-check --disable-background-networking --disable-component-update --disable-sync --disable-breakpad --disable-dev-shm-usage --disable-gpu --disable-gpu-sandbox --disable-software-rasterizer --window-size=1280,800 about:blank"
+command_user=browser:browser
+command_background=true
+pidfile=/run/naos-chromium.pid
+output_log=/var/log/naos-chromium.log
+error_log=/var/log/naos-chromium.log
+
+depend() {
+    need localmount naos-egress
+}
+
+start_pre() {
+    checkpath -d -m 0700 -o browser:browser /run/naos-browser /run/naos-browser/profile \
+        /run/naos-browser/output
+    checkpath -f -m 0640 -o browser:browser /var/log/naos-chromium.log
+}

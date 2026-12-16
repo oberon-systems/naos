@@ -1,0 +1,13 @@
+#!/bin/sh
+# One image, two roles: the session names the role, and openrc enters its runlevel over default.
+session_config=/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw
+
+role() {
+    sed -n 's/.*"role": *"\([a-z]*\)".*/\1/p' "$session_config" 2>/dev/null
+}
+
+modprobe qemu_fw_cfg 2>/dev/null || true
+case "$(role)" in
+browser) exec /sbin/openrc browser ;;
+*) exec /sbin/openrc sandbox ;;
+esac

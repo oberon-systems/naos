@@ -1,0 +1,8 @@
+{
+  "name": "naos-browser",
+  "private": true,
+  "description": "Playwright MCP that install.sh puts in the sandbox image with npm ci; dependabot keeps it current.",
+  "dependencies": {
+    "@playwright/mcp": "0.0.87"
+  }
+}

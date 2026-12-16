@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# Playwright MCP on 127.0.0.1:8931, driving the browser over its DevTools.
+
+description="Serve the browser over MCP"
+command=/usr/bin/node
+command_args="/opt/naos-browser/node_modules/@playwright/mcp/cli.js --host 127.0.0.1 --port 8931 --cdp-endpoint http://127.0.0.1:9222 --output-dir /run/naos-browser/output --image-responses allow"
+command_user=browser:browser
+command_background=true
+pidfile=/run/naos-playwright.pid
+output_log=/var/log/naos-playwright.log
+error_log=/var/log/naos-playwright.log
+
+depend() {
+    need naos-chromium
+}
+
+start_pre() {
+    checkpath -f -m 0640 -o browser:browser /var/log/naos-playwright.log
+}

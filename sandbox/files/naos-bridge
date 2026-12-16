@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads these variables itself
+#
+# The runner's ways into a browser VM: vsock 5001 to the MCP server, 5002 to the DevTools.
+
+description="Pipe the browser's MCP server and DevTools to the runner"
+
+depend() {
+    need naos-playwright
+}
+
+bridge() {
+    start-stop-daemon --start --background --make-pidfile --pidfile "/run/naos-bridge-$1.pid" \
+        --user browser --exec /usr/bin/socat -- \
+        "VSOCK-LISTEN:$1,reuseaddr,fork" "TCP:127.0.0.1:$2"
+}
+
+start() {
+    modprobe vmw_vsock_virtio_transport 2> /dev/null || true
+    ebegin "Starting the browser bridges"
+    bridge 5001 8931 && bridge 5002 9222
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping the browser bridges"
+    for port in 5001 5002; do
+        [ -f "/run/naos-bridge-$port.pid" ] || continue
+        start-stop-daemon --stop --pidfile "/run/naos-bridge-$port.pid"
+    done
+    eend 0
+}
