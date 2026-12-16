@@ -53,7 +53,7 @@ repos:
           - alembic==1.20.1
           - cryptography==50.0.2
           - fastapi==0.165.0
-          - httpx==0.28.1
+          - httpx==0.29.0
           - httpx-ws==0.10.0
           - mkdocs==1.6.1
           - pydantic==2.14.4
