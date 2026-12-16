@@ -138,9 +138,18 @@ async fn a_heartbeat_failing_past_the_deadline_fences_at_once() {
 
 #[tokio::test]
 async fn the_wait_between_passes_ends_at_the_deadline() {
-    let fenced = fenced_after(Duration::from_millis(500)).await;
+    let (_dir, mut agent) = setup(FakeRuntime::default());
+    agent.lease.renewed(
+        Instant::now() - Duration::from_millis(5500),
+        Duration::from_secs(6),
+    );
 
-    assert!(fenced < Duration::from_millis(6600), "{fenced:?}");
+    assert_eq!(agent.interval(), Duration::from_secs(2));
+    assert!(
+        agent.pause() <= Duration::from_millis(500),
+        "{:?}",
+        agent.pause()
+    );
 }
 
 #[tokio::test]
