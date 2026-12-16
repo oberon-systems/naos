@@ -25,6 +25,7 @@ class PolicyKind(StrEnum):
     MCP = "mcp"
     MODEL = "model"
     A2A = "a2a"
+    BROWSER = "browser"
 
 
 PolicyId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*_[0-9a-f]{32}$")]
@@ -67,6 +68,7 @@ class ProfileSpec(StrictModel):
     mcp: PolicyRef = PolicyRef()
     model: PolicyRef = PolicyRef()
     a2a: PolicyRef = PolicyRef()
+    browser: PolicyRef = PolicyRef()
     merge: MergeSpec = MergeSpec()
     timeout: Annotated[StrictInt, Field(ge=60, le=86400)]
 
@@ -78,6 +80,8 @@ class ProfileSpec(StrictModel):
             del document["harness"]
         if self.a2a.policy is None:
             del document["a2a"]
+        if self.browser.policy is None:
+            del document["browser"]
         return document
 
     def policy_refs(self) -> dict[PolicyKind, str | None]:
@@ -88,6 +92,7 @@ class ProfileSpec(StrictModel):
             PolicyKind.MCP: self.mcp.policy,
             PolicyKind.MODEL: self.model.policy,
             PolicyKind.A2A: self.a2a.policy,
+            PolicyKind.BROWSER: self.browser.policy,
         }
 
 

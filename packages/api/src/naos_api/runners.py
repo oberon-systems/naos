@@ -18,6 +18,7 @@ from naos_api.models import (
     Merge,
     Policy,
     Run,
+    RunBrowser,
     RunCheckpoint,
     Runner,
     RunSandbox,
@@ -112,6 +113,7 @@ class DesiredRun:
     grants: list[dict[str, Any]]
     suspended: bool
     sandbox: dict[str, Any] | None = None
+    browser: dict[str, Any] | None = None
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -600,6 +602,11 @@ def _sandbox(session: Session, run: Run) -> dict[str, Any] | None:
     return sandbox.document["sandbox"] if sandbox else None
 
 
+def _browser(session: Session, run: Run) -> dict[str, Any] | None:
+    held = session.get(RunBrowser, run.id)
+    return held.document if held else None
+
+
 def kept_branches(session: Session, runner_id: str, desired: Sequence[DesiredRun]) -> list[str]:
     """The branches the runner keeps: those it reported, and those its Runs are about to build."""
     keys = set(sandboxes.kept_branches(session, runner_id))
@@ -643,6 +650,7 @@ def desired_state(
                 grants=grants.wire(grants.list_held(session, run.id)),
                 suspended=run.id in suspended,
                 sandbox=_sandbox(session, run),
+                browser=_browser(session, run),
             )
         )
     session.commit()

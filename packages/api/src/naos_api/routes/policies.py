@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from naos_api import policies
 from naos_api.a2a import A2aPolicyIn
 from naos_api.auth import Requires
+from naos_api.browser import BrowserPolicyIn
 from naos_api.features import Feature
 from naos_api.mcp import McpPolicyIn
 from naos_api.model import ModelPolicyIn
@@ -53,13 +54,20 @@ class A2aPolicyCreate(StrictModel):
     document: A2aPolicyIn
 
 
+class BrowserPolicyCreate(StrictModel):
+    kind: Literal["browser"]
+    name: PolicyName | None = None
+    document: BrowserPolicyIn
+
+
 PolicyCreate = Annotated[
     MountPolicyCreate
     | NetworkPolicyCreate
     | ShellPolicyCreate
     | McpPolicyCreate
     | ModelPolicyCreate
-    | A2aPolicyCreate,
+    | A2aPolicyCreate
+    | BrowserPolicyCreate,
     Field(discriminator="kind"),
 ]
 
@@ -112,8 +120,10 @@ def create_policy(
         policy, created = policies.create_mcp_policy(session, body.document, body.name)
     elif isinstance(body, ModelPolicyCreate):
         policy, created = policies.create_model_policy(session, body.document, body.name)
-    else:
+    elif isinstance(body, A2aPolicyCreate):
         policy, created = policies.create_a2a_policy(session, body.document, body.name)
+    else:
+        policy, created = policies.create_browser_policy(session, body.document, body.name)
     if not created:
         response.status_code = 200
     return _read(session, policy)

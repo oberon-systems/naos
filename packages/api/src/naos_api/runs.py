@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import a2a_agents, audit, mcp_servers, sandboxes
+from naos_api import a2a_agents, audit, browser, mcp_servers, sandboxes
 from naos_api.a2a import A2aPolicyIn, resolve_a2a_policy, sandbox_names
 from naos_api.audit import Actor
 from naos_api.clock import now_ts
@@ -41,6 +41,7 @@ from naos_api.models import (
     Profile,
     Run,
     RunA2a,
+    RunBrowser,
     RunCheckpoint,
     RunGrant,
     Runner,
@@ -235,6 +236,8 @@ def create_run(
     if unmounted := sorted(subscriptions - set(mounts_of(session, subscriptions))):
         raise SubscriptionMountError(f"the secret {unmounted[0]} of the subscription has no mount")
     sandbox = _sandbox(session, refs[PolicyKind.A2A])
+    browsing = session.get(Policy, refs[PolicyKind.BROWSER]) if refs[PolicyKind.BROWSER] else None
+    taken = browser.snapshot(session, browsing) if browsing else None
     profile = session.get(Profile, profile_id) if profile_id else None
     created = {
         "workspace": _workspace(session, refs[PolicyKind.MOUNT]),
@@ -263,6 +266,11 @@ def create_run(
             session.add(RunSandbox(run_id=run.id, **sandbox))
         if a2a is not None and a2a_document is not None:
             session.add(RunA2a(run_id=run.id, policy_id=a2a.id, document=a2a_document))
+        if browsing is not None and taken is not None:
+            image_id = taken["image"]["id"]
+            session.add(
+                RunBrowser(run_id=run.id, policy_id=browsing.id, image_id=image_id, document=taken)
+            )
         audit.record(session, "run_created", actor="operator", run_id=run.id, **created)
         if queued:
             audit.record(session, "run_queued", actor="operator", run_id=run.id, position=position)
@@ -512,6 +520,7 @@ RUN_DEPENDENTS = (
     RunPolicy,
     RunSandbox,
     RunA2a,
+    RunBrowser,
     Merge,
     RunCheckpoint,
     RunGrant,
@@ -613,6 +622,8 @@ def change_policy(
     run = get_run(session, run_id)
     if kind is PolicyKind.MOUNT:
         raise PolicyError("the mount policy of a run cannot change", code="mount_policy_fixed")
+    if kind is PolicyKind.BROWSER:
+        raise PolicyError("the browser policy of a run cannot change", code="browser_policy_fixed")
     if edited is not None:
         rules = _edited(kind, edited)
     elif policy_id is not None:

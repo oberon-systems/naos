@@ -246,6 +246,8 @@ class DesiredRunOut(BaseModel):
     suspended: bool = False
     # The sandbox the Run's a2a policy lets it start, as the Run took it.
     sandbox: dict[str, Any] | None = None
+    # The browser the Run's browser policy lets it start, as the Run took it.
+    browser: dict[str, Any] | None = None
 
 
 class DesiredStateOut(BaseModel):
@@ -339,6 +341,7 @@ def desired_runs(
                 grants=item.grants,
                 suspended=item.suspended,
                 sandbox=item.sandbox,
+                browser=item.browser,
             )
             for item in desired
         ],

@@ -324,6 +324,23 @@ def test_the_a2a_tools_take_rules_on_their_own_arguments() -> None:
         )
 
 
+def test_the_browser_tools_leave_out_code_files_and_the_network() -> None:
+    navigate = _rule(
+        server="browser", tool="navigate", arguments={"url": {"prefix": "https://example.com/"}}
+    )
+
+    assert resolve_mcp_policy(_rules(navigate)).rules[0]["tool"] == "navigate"
+    for tool in ("evaluate", "run_code_unsafe", "file_upload", "network_requests"):
+        with pytest.raises(PolicyError, match="unknown tool"):
+            resolve_mcp_policy(_rules(_rule(server="browser", tool=tool)))
+    with pytest.raises(PolicyError, match="unknown argument"):
+        resolve_mcp_policy(
+            _rules(
+                _rule(server="browser", tool="snapshot", arguments={"filename": {"prefix": "/"}})
+            )
+        )
+
+
 def test_a_built_in_tool_is_never_named_by_prefix() -> None:
     with pytest.raises(PolicyError, match="by prefix"):
         resolve_mcp_policy(_rules(_rule(server="shell", tool="read_*")))

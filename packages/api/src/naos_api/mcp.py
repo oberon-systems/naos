@@ -14,7 +14,7 @@ MAX_ARGUMENTS = 16
 MAX_CONSTRAINT = 4096
 MAX_DEPTH = 8
 MAX_URL = 2048
-BUILT_IN = ("shell", "network", "secrets", "grants", "a2a")
+BUILT_IN = ("shell", "network", "secrets", "grants", "a2a", "browser")
 
 ServerName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
 # A trailing * names every tool that starts with what precedes it.
@@ -29,6 +29,7 @@ PerRun = Annotated[StrictInt, Field(ge=1, le=1_000_000)]
 
 ANY_TOOL = "*"
 _PATH = {"path": "string"}
+_TARGET = {"element": "string", "target": "string"}
 # What a rule may name on a built-in server.
 TOOLS: dict[str, dict[str, dict[str, str]]] = {
     "shell": {
@@ -59,6 +60,20 @@ TOOLS: dict[str, dict[str, dict[str, str]]] = {
         "send": {"peer": "string", "skill": "string", "input": "object", "wait_seconds": "integer"},
         "get": {"task_id": "string", "wait_seconds": "integer"},
         "cancel": {"task_id": "string"},
+    },
+    "browser": {
+        "navigate": {"url": "string"},
+        "navigate_back": {},
+        "snapshot": {"target": "string", "depth": "number", "boxes": "boolean"},
+        "take_screenshot": _TARGET | {"type": "string", "fullPage": "boolean"},
+        "click": _TARGET | {"doubleClick": "boolean", "button": "string", "modifiers": "array"},
+        "type": _TARGET | {"text": "string", "submit": "boolean", "slowly": "boolean"},
+        "press_key": {"key": "string"},
+        "hover": _TARGET,
+        "select_option": _TARGET | {"values": "array"},
+        "wait_for": {"time": "number", "text": "string", "textGone": "string"},
+        "tabs": {"action": "string", "index": "number", "url": "string"},
+        "close": {},
     },
 }
 SECRET_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")

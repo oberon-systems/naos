@@ -415,6 +415,17 @@ class RunA2a(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# The browser a Run may start, as its browser policy stood when the Run was created.
+class RunBrowser(SQLModel, table=True):
+    __tablename__ = "run_browsers"
+
+    run_id: str = Field(primary_key=True)
+    policy_id: str = Field(index=True)
+    image_id: str = Field(index=True)
+    document: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    created_at: int = Field(default_factory=now_ts)
+
+
 # A remote A2A agent; a Run reaches it only through the card an operator pinned.
 class A2aAgent(SQLModel, table=True):
     __tablename__ = "a2a_agents"

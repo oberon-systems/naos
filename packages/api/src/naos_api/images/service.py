@@ -16,6 +16,7 @@ from naos_api.models import (
     ImageHarness,
     ImageTag,
     Run,
+    RunBrowser,
     RunSandbox,
     SandboxBranch,
 )
@@ -31,8 +32,8 @@ DEPENDENTS: tuple[tuple[type[Any], str], ...] = (
     # A branch of a deleted image is never used again, and its runner drops the file.
     (SandboxBranch, "image_id"),
 )
-# A Run's sandbox is its history and keeps the image it named, as the Run keeps its spec.
-KEEPS_IMAGE = (RunSandbox,)
+# A Run's sandbox and browser are its history and keep the image they named, as its spec does.
+KEEPS_IMAGE = (RunSandbox, RunBrowser)
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,8 @@ def usage(session: Session) -> dict[str, Usage]:
 
 def _using(image_id: str) -> Any:
     sandboxed = select(RunSandbox.run_id).where(col(RunSandbox.image_id) == image_id)
-    return or_(booted_image() == image_id, col(Run.id).in_(sandboxed))
+    browsing = select(RunBrowser.run_id).where(col(RunBrowser.image_id) == image_id)
+    return or_(booted_image() == image_id, col(Run.id).in_(sandboxed), col(Run.id).in_(browsing))
 
 
 def _busy_detail(session: Session, image: Image) -> str:

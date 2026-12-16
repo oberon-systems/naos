@@ -5,13 +5,14 @@ from uuid import uuid4
 
 from sqlmodel import Session, case, col, delete, func, or_, select
 
-from naos_api import a2a_agents, audit, mcp_servers, sandboxes
+from naos_api import a2a_agents, audit, browser, mcp_servers, sandboxes
 from naos_api.a2a import A2aPolicyIn, A2aSandboxPeer, resolve_a2a_policy
+from naos_api.browser import BrowserPolicyIn
 from naos_api.errors import NotFoundError, PolicyBusyError, PolicyError, PolicyNameError
 from naos_api.lifecycle import TERMINAL
 from naos_api.mcp import McpPolicyIn, external_servers, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
-from naos_api.models import Policy, Profile, Run, RunA2a, RunPolicy, Secret
+from naos_api.models import Policy, Profile, Run, RunA2a, RunBrowser, RunPolicy, Secret
 from naos_api.mounts import MountPolicyIn, resolve_mount_policy
 from naos_api.network import NetworkPolicyIn, resolve_network_policy
 from naos_api.shell import ShellPolicyIn, resolve_shell_policy
@@ -24,6 +25,7 @@ ID_PREFIX = {
     PolicyKind.MCP: "mcppol",
     PolicyKind.MODEL: "modelpol",
     PolicyKind.A2A: "a2apol",
+    PolicyKind.BROWSER: "browserpol",
 }
 
 
@@ -143,6 +145,13 @@ def create_a2a_policy(
     return _store(session, PolicyKind.A2A, document, name)
 
 
+def create_browser_policy(
+    session: Session, policy: BrowserPolicyIn, name: str | None = None
+) -> tuple[Policy, bool]:
+    browser.check_browser_policy(session, policy)
+    return _store(session, PolicyKind.BROWSER, policy.model_dump(mode="json"), name)
+
+
 def list_policies(
     session: Session,
     kind: PolicyKind | None = None,
@@ -206,8 +215,11 @@ class PolicyView:
 
 def names_policy(policy_id: str) -> Any:
     held = select(RunA2a.run_id).where(col(RunA2a.policy_id) == policy_id)
+    browsing = select(RunBrowser.run_id).where(col(RunBrowser.policy_id) == policy_id)
     return or_(
-        *(col(column) == policy_id for column in RUN_COLUMNS.values()), col(Run.id).in_(held)
+        *(col(column) == policy_id for column in RUN_COLUMNS.values()),
+        col(Run.id).in_(held),
+        col(Run.id).in_(browsing),
     )
 
 
@@ -223,6 +235,16 @@ def _naming(session: Session) -> dict[str, list[Profile]]:
 
 def profiles_naming(session: Session, policy_id: str) -> list[Profile]:
     return _naming(session).get(policy_id, [])
+
+
+def browsers_naming(session: Session, policy_id: str) -> list[Policy]:
+    """The browser policies whose network is this policy."""
+    statement = select(Policy).where(col(Policy.kind) == PolicyKind.BROWSER)
+    return [
+        policy
+        for policy in session.exec(statement.order_by(col(Policy.created_at))).all()
+        if browser.network_of(policy.document) == policy_id
+    ]
 
 
 def view_policies(session: Session, policies: Sequence[Policy]) -> list[PolicyView]:
@@ -241,13 +263,15 @@ def view_policies(session: Session, policies: Sequence[Policy]) -> list[PolicyVi
             .group_by(column)
         ).all():
             counts[str(policy_id)] = (int(total), int(opened or 0))
-    a2a = [policy.id for policy in policies if policy.kind == PolicyKind.A2A]
-    if a2a:
+    for kind, table in ((PolicyKind.A2A, RunA2a), (PolicyKind.BROWSER, RunBrowser)):
+        ids = [policy.id for policy in policies if policy.kind == kind]
+        if not ids:
+            continue
         for policy_id, total, opened in session.exec(
-            select(RunA2a.policy_id, func.count(), func.sum(open_run))
-            .join(Run, col(Run.id) == col(RunA2a.run_id))
-            .where(col(RunA2a.policy_id).in_(a2a))
-            .group_by(col(RunA2a.policy_id))
+            select(col(table.policy_id), func.count(), func.sum(open_run))
+            .join(Run, col(Run.id) == col(table.run_id))
+            .where(col(table.policy_id).in_(ids))
+            .group_by(col(table.policy_id))
         ).all():
             counts[str(policy_id)] = (int(total), int(opened or 0))
     return [
@@ -261,8 +285,8 @@ def view_policies(session: Session, policies: Sequence[Policy]) -> list[PolicyVi
     ]
 
 
-def _plural(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+def _plural(count: int, noun: str, nouns: str | None = None) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {nouns or noun + 's'}"
 
 
 # Only a Run that has not finished holds its policy; a finished one keeps the bare id.
@@ -279,6 +303,11 @@ def delete_policy(session: Session, policy_id: str) -> None:
     if named:
         names = ", ".join(profile.name for profile in named)
         parts.append(f"named by {_plural(len(named), 'sandbox profile')}: {names}")
+    browsers = browsers_naming(session, policy_id)
+    if browsers:
+        names = ", ".join(policy.name or policy.id for policy in browsers)
+        counted = _plural(len(browsers), "browser policy", "browser policies")
+        parts.append(f"named by {counted}: {names}")
     holding = names_policy(policy_id), col(Run.status).not_in(TERMINAL)
     runs = session.exec(select(Run).where(*holding).order_by(col(Run.seq))).all()
     if runs:
