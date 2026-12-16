@@ -414,7 +414,7 @@ check_page_filters() {
 check_gates() {
     grep -q NAOS-SMOKE-DONE "$TEMP_DIR/console.log" || fail "the guest commands did not finish"
     for tool in read_file list_dir grep http_request; do
-        grep -q "\"name\":\"$tool\"" "$TEMP_DIR/console.log" ||
+        grep -q "TOOL-$tool\b" "$TEMP_DIR/console.log" ||
             fail "$tool is missing from the tools/list reply"
     done
     # The shell gate serves the host workspace, so it still reads the text the guest overwrote.
@@ -1928,7 +1928,10 @@ EOF
         curl -fsS "$web/runs/$run_id" | grep -qF "cannot freeze its disk" ||
             fail "the web offers merge now on an image that cannot freeze its workspace"
         echo "the image cannot freeze its workspace, the checkpoint is refused and not tried" >&2
-        stop_agents "$run_id"
+        web_post "$run_id" stop >/dev/null
+        wait_for 120 run_is "$run_id" WAITING_MERGE
+        acurl -fsS -o /dev/null -X POST "$api/api/v1/runs/$run_id/merge/reject"
+        wait_for 120 run_completed "$run_id"
         return
     fi
     run="$run_id" console_log="$log" guest_wait=5 guest \
@@ -3087,7 +3090,8 @@ guest \
     '{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"delta__search","arguments":{}}}' \
     '{"jsonrpc":"2.0","id":11,"method":"ping"}' \
     "JSON" \
-    "{ cat /tmp/rpc; sleep 20; } | naos-mcp" \
+    "{ cat /tmp/rpc; sleep 20; } | naos-mcp | tee /tmp/mcp.out" \
+    "grep -o '\"name\":\"[a-z_]*\"' /tmp/mcp.out | cut -d'\"' -f4 | sort -u | while read -r t; do echo \"TOOL-\$t\"; sleep 0.2; done" \
     'echo "MODEL-ENV $OPENAI_BASE_URL $ANTHROPIC_BASE_URL $ANTHROPIC_HOST"' \
     "cat > /tmp/chat <<'JSON'" \
     '{"model":"alpha-mini","messages":[{"role":"user","content":"hi"}]}' \
