@@ -2340,6 +2340,37 @@ print(json.load(sys.stdin)["spec"]["recipe"])')"
         fail "an unused sandbox image was not deleted"
 }
 
+# A browser policy boots a sandbox image under its own network policy, which it holds.
+check_browser_api() {
+    local sum egress browser
+    egress="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "network", "document": {"allow": [{"host": "www.example.net"}]}}' | field id)"
+    sum="$(printf 'browser' | sha256sum | cut -d' ' -f1)"
+    acurl -fsS "$api/api/v1/images" -o /dev/null -d @- <<EOF
+{"id": "naos-browser", "version": "0.0.0", "digest": "sha256:$sum",
+ "url": "https://images.example.com/naos-browser.qcow2",
+ "manifest": {"sha256": "$sum", "console": "hvc0", "tags": ["sandbox"]}}
+EOF
+    browser="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "browser", "document": {"image": {"id": "naos-browser", "digest": "sha256:$sum"},
+ "runtime": {"cpu": 1, "memory_mib": 1024, "disk_gib": 2},
+ "network": {"policy": "$egress"}}}
+EOF
+    )"
+    [ "${browser#browserpol_}" != "$browser" ] || fail "the api did not store the browser policy"
+    acurl -fsS "$api/api/v1/policies/$browser" | grep -q '"snapshot_bytes": *262144' ||
+        fail "the browser policy does not hold its default limits"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$egress")" = 409 ] ||
+        fail "the network policy of a browser policy was deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$browser")" = 204 ] ||
+        fail "a browser policy nothing holds was not deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$egress")" = 204 ] ||
+        fail "the network policy of a deleted browser policy was not deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/images/naos-browser")" = 204 ] ||
+        fail "an unused browser image was not deleted"
+}
+
 # The sandbox image as the runner fetches it: from the stub when it is local, else released.
 register_sandbox() {
     local sum url manifest
@@ -3013,6 +3044,7 @@ check_image_source
 check_image_delete
 check_policy_delete
 check_sandbox_api
+check_browser_api
 credentials="$(first_line mcp_credentials_updated)"
 if [ -z "$credentials" ] || [ "$credentials" -gt "$(first_line vm_created)" ]; then
     echo "the vm started before its mcp gate held the credentials" >&2
