@@ -130,6 +130,19 @@ updates:
       - dependency-name: opencode-ai
         update-types: [version-update:semver-major]
 
+  # Playwright MCP of the sandbox image's browser role, still at 0.0.x, so every release moves.
+  - package-ecosystem: npm
+    directory: /sandbox/files/npm
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "[build][sandbox]"
+    groups:
+      playwright:
+        patterns: ["@playwright/*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
