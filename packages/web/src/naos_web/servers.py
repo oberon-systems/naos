@@ -17,6 +17,7 @@ BUILT_IN_LIMITS = {
     "network": "set by the network policy",
     "secrets": "per rule of a policy",
     "a2a": "set by the a2a policy",
+    "browser": "set by the browser policy",
 }
 DEFAULT_TIMEOUT = "30"
 DEFAULT_CALLS = "60"

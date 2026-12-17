@@ -56,7 +56,7 @@ def test_active_nav_item_is_the_current_page(client: TestClient, page) -> None: 
 @pytest.mark.parametrize("page", NAV, ids=[page.key for page in NAV])
 def test_every_list_page_shows_its_tiles(client: TestClient, page) -> None:  # type: ignore[no-untyped-def]
     body = client.get(page.href).text
-    count = 6 if page.key == "policies" else 4
+    count = 7 if page.key == "policies" else 4
     assert len(page.tiles) == count
     assert body.count('class="tile"') == count
     for tile in page.tiles:

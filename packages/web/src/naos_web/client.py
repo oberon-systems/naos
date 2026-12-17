@@ -21,6 +21,10 @@ Row = dict[str, Any]
 KEEPALIVE = httpx.Limits(keepalive_expiry=2.0)
 
 
+# A browser frame is a JPEG of up to the 1 MiB the api relays.
+MAX_MESSAGE = 2 * 1024 * 1024
+
+
 # Text is the grid the viewer asks for, bytes are what it types.
 async def _send(ws: AsyncWebSocketSession, outbox: "asyncio.Queue[bytes | str]") -> None:
     while True:
@@ -458,6 +462,13 @@ class ApiClient:
     ) -> AsyncIterator[bytes | str]:
         return self._socket(f"/runs/{run_id}/attach", outbox)
 
+    # Frames of the Run's browser come down as bytes and its state as text; up go take,
+    # release and the input of the operator who holds it.
+    def browser(
+        self, run_id: str, outbox: "asyncio.Queue[bytes | str]"
+    ) -> AsyncIterator[bytes | str]:
+        return self._socket(f"/runs/{run_id}/browser", outbox)
+
     # One entry's content: a range is asked for as text and comes back as bytes.
     def content(
         self, run_id: str, index: int, outbox: "asyncio.Queue[bytes | str]"
@@ -475,7 +486,12 @@ class ApiClient:
     ) -> AsyncIterator[bytes | str]:
         checked(path)
         try:
-            async with aconnect_ws(path, self._http, session_class=AsyncWebSocketSession) as ws:
+            async with aconnect_ws(
+                path,
+                self._http,
+                max_message_size_bytes=MAX_MESSAGE,
+                session_class=AsyncWebSocketSession,
+            ) as ws:
                 sender = asyncio.create_task(_send(ws, outbox)) if outbox is not None else None
                 try:
                     while True:

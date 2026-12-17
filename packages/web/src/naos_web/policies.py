@@ -7,13 +7,14 @@ from typing import Literal
 from naos_web import format
 from naos_web.client import Row
 from naos_web.harness import APIS, HARNESSES
-from naos_web.new_run import FormError, peer_target, policy_name, short
+from naos_web.new_run import FormError, Option, peer_target, policy_label, policy_name, short
 from naos_web.pages import Summary, TileValue, Tone
 from naos_web.profiles import ProfileRow, holders, profile_rows, summary_of
 from naos_web.rows import Fact, RunRow, run_rows
+from naos_web.sandboxes import sandbox_images
 
-Kind = Literal["mount", "network", "shell", "mcp", "model", "a2a"]
-KINDS: tuple[Kind, ...] = ("mount", "network", "shell", "mcp", "model", "a2a")
+Kind = Literal["mount", "network", "shell", "mcp", "model", "a2a", "browser"]
+KINDS: tuple[Kind, ...] = ("mount", "network", "shell", "mcp", "model", "a2a", "browser")
 KIND_OF: dict[str, Kind] = {kind: kind for kind in KINDS}
 KIND_LABELS: dict[Kind, str] = {
     "mount": "Mount",
@@ -22,6 +23,7 @@ KIND_LABELS: dict[Kind, str] = {
     "mcp": "MCP",
     "model": "Model",
     "a2a": "A2A",
+    "browser": "Browser",
 }
 TAGS: dict[Kind, str] = {
     "mount": "mnt",
@@ -30,6 +32,7 @@ TAGS: dict[Kind, str] = {
     "mcp": "mcp",
     "model": "mdl",
     "a2a": "a2a",
+    "browser": "brw",
 }
 GUEST_HOME = "/home/naos/"
 MAX_RULES = 64
@@ -57,6 +60,26 @@ PEER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 PEER_RULE = "a peer name is 1-32 lowercase letters, digits and dashes, starting with a letter"
 MAX_TASKS = "4"
 MAX_AGENT_PEERS = 8
+KIB = 1024
+# The form asks for KiB; the document stores the limits in bytes.
+BROWSER_NEW: dict[str, str] = {
+    "image": "",
+    "network": "",
+    "cpu": "2",
+    "memory_mib": "2048",
+    "disk_gib": "4",
+    "call_timeout_seconds": "30",
+    "snapshot_kib": "256",
+    "screenshot_kib": "512",
+}
+BROWSER_NUMBERS = {
+    "cpu": "CPU",
+    "memory_mib": "memory",
+    "disk_gib": "disk",
+    "call_timeout_seconds": "call timeout",
+    "snapshot_kib": "snapshot limit",
+    "screenshot_kib": "screenshot limit",
+}
 PROTOCOLS = ("any", "http", "https")
 MODES = ("ro", "rw")
 DIALECTS = ("openai", "anthropic", "gemini")
@@ -175,6 +198,7 @@ def shelf(policies: list[Row]) -> Summary:
                 str(count["model"]), f"{_plural(providers, 'provider')}, keys never shown"
             ),
             "a2a": TileValue(str(count["a2a"]), "sandbox and remote agent peers"),
+            "browser": TileValue(str(count["browser"]), "a browser VM per Run"),
         },
     )
 
@@ -198,6 +222,12 @@ def _document_note(policy: Row) -> str:
         )
     if kind == "a2a":
         return f"max {_plural(document['max_tasks'], 'task')} open"
+    if kind == "browser":
+        runtime, limits = document["runtime"], document["limits"]
+        return (
+            f"{runtime['cpu']} cpu \u00b7 {runtime['memory_mib']} MiB \u00b7 "
+            f"{limits['call_timeout_seconds']}s a call"
+        )
     counts: dict[str, int] = {}
     for rule in document["rules"]:
         counts[rule["server"]] = counts.get(rule["server"], 0) + 1
@@ -349,6 +379,7 @@ class PolicyDetail:
     workdir: str
     capabilities: list[Capability]
     peer: str
+    browser: list[Fact]
     rules: list[McpRule]
     servers: list[Server]
     grants: list[Grant]
@@ -575,6 +606,35 @@ def _starts(document: Row) -> list[Fact]:
     ]
 
 
+def _network_label(policy_id: str | None, networks: dict[str, Row]) -> str:
+    if policy_id is None:
+        return "none \u00b7 reaches no host"
+    network = networks.get(policy_id)
+    if network is None:
+        return short(policy_id)
+    return f"{policy_name(network)} \u00b7 {_egress(network['document'])}"
+
+
+def _browser(document: Row, networks: dict[str, Row]) -> list[Fact]:
+    image, runtime, limits = document["image"], document["runtime"], document["limits"]
+    digest = image["digest"].removeprefix("sha256:")
+    return [
+        Fact("image", f"{image['id']} \u00b7 sha256 {digest[:4]}\u2026{digest[-4:]}"),
+        Fact(
+            "runtime",
+            f"{runtime['cpu']} CPU \u00b7 {runtime['memory_mib']} MiB \u00b7 "
+            f"{runtime['disk_gib']} GiB",
+        ),
+        Fact("network", _network_label(document["network"]["policy"], networks)),
+        Fact(
+            "limits",
+            f"{limits['call_timeout_seconds']} s a call \u00b7 "
+            f"{limits['snapshot_bytes'] // KIB} KiB snapshot \u00b7 "
+            f"{limits['screenshot_bytes'] // KIB} KiB screenshot",
+        ),
+    ]
+
+
 def _egress(document: Row) -> str:
     allow = document["allow"]
     if not allow:
@@ -585,8 +645,19 @@ def _egress(document: Row) -> str:
     return f"{scheme} \u00b7 {_plural(len(hosts), 'host')}"
 
 
-def _enforcement(policy: Row) -> tuple[list[Fact], str]:
+def _enforcement(policy: Row, networks: dict[str, Row]) -> tuple[list[Fact], str]:
     document, kind = policy["document"], policy["kind"]
+    if kind == "browser":
+        network = document["network"]["policy"]
+        return [
+            Fact("Gate", "browser gate"),
+            Fact("Egress", f"own port \u00b7 {_network_label(network, networks)}"),
+            Fact("Reaches the runner", "image and network resolved"),
+            Fact("Operator", "may watch and take over"),
+        ], (
+            "A Run takes this policy as it stands when it is created and boots the browser VM "
+            "on the agent's first browser call. Nothing in it outlives the Run."
+        )
     if kind == "network":
         return [
             Fact("Gate", "network gate"),
@@ -652,14 +723,17 @@ def _pill(policy: Row) -> tuple[str, Tone]:
     return ("IDLE", "grey") if policy["runs_total"] else ("UNUSED", "grey")
 
 
-def policy_detail(policy: Row, secrets: dict[str, Row | None], now: int) -> PolicyDetail:
+def policy_detail(
+    policy: Row, secrets: dict[str, Row | None], now: int, networks: dict[str, Row] | None = None
+) -> PolicyDetail:
+    networks = networks or {}
     document, kind = policy["document"], policy["kind"]
     tables: list[Table] = []
     if kind == "network":
         tables = _network_tables(document)
     elif kind == "mount":
         tables = _mount_tables(document)
-    enforcement, enforcement_note = _enforcement(policy)
+    enforcement, enforcement_note = _enforcement(policy, networks)
     pill, pill_tone = _pill(policy)
     used, runs = _usage(policy)
     created = policy["created_at"]
@@ -678,6 +752,7 @@ def policy_detail(policy: Row, secrets: dict[str, Row | None], now: int) -> Poli
         "mcp": "",
         "model": "",
         "a2a": "Skills are stored in a fixed order, so the same grant always has one id.",
+        "browser": "Limits are stored in bytes; the form asks for KiB.",
     }
     return PolicyDetail(
         id=policy["id"],
@@ -697,6 +772,7 @@ def policy_detail(policy: Row, secrets: dict[str, Row | None], now: int) -> Poli
         workdir=document.get("workdir", ""),
         capabilities=_capabilities(policy),
         peer=_peer(document) if kind == "a2a" else "",
+        browser=_browser(document, networks) if kind == "browser" else [],
         rules=mcp_rules(document) if kind == "mcp" else [],
         servers=_servers(policy) if kind == "mcp" else [],
         grants=grants(document, secrets, now) if kind == "mcp" else [],
@@ -749,6 +825,7 @@ LISTS: dict[Kind, dict[str, tuple[str, ...]]] = {
     },
     "shell": {},
     "a2a": {"agents": ("name", "agent")},
+    "browser": {},
     "mcp": {
         "rules": ("effect", "server", "target", "arguments", "per_minute", "per_run"),
         "grants": ("name", "reads"),
@@ -824,6 +901,7 @@ class PolicyForm:
     sandbox: str = ""
     skills: tuple[str, ...] = tuple(SKILLS)
     max_tasks: str = MAX_TASKS
+    browser: dict[str, str] = field(default_factory=lambda: dict(BROWSER_NEW))
 
     def items(self, name: str) -> list[dict[str, str]]:
         return self.lists.get(name, [])
@@ -844,6 +922,8 @@ class PolicyForm:
             pairs += [("peer", self.peer), ("sandbox", self.sandbox)]
             pairs += [(f"skill.{name}", "on") for name in self.skills]
             pairs += [("max_tasks", self.max_tasks)]
+        if self.kind == "browser":
+            pairs += list(self.browser.items())
         for name, items in self.lists.items():
             for index, item in enumerate(items):
                 pairs += [(f"{name}.{index}.{key}", value) for key, value in item.items()]
@@ -912,7 +992,9 @@ class PolicyForm:
                 items[int(index)] = item | {"models": ", ".join([*models, model])}
         return replace(self, lists={**self.lists, name: items})
 
-    def document(self) -> Row:
+    def document(self, images: list[Row] | None = None) -> Row:
+        if self.kind == "browser":
+            return _browser_document(self.browser, images or [])
         if self.kind == "mount":
             home = [item for item in self.items("home") if item["host_path"] or item["guest_path"]]
             return {
@@ -961,6 +1043,57 @@ class PolicyForm:
         if self.listing:
             rules.append({"server": "secrets", "tool": "list", "effect": "allow"})
         return {"rules": rules}
+
+
+# Only a sandbox image boots as a browser VM; the api refuses any other.
+def _browser_document(values: dict[str, str], images: list[Row]) -> Row:
+    image = next((row for row in sandbox_images(images) if row["id"] == values["image"]), None)
+    if image is None:
+        raise FormError("pick a sandbox image")
+    number = {name: _whole(values[name], label) for name, label in BROWSER_NUMBERS.items()}
+    return {
+        "image": {"id": image["id"], "digest": image["digest"]},
+        "runtime": {name: number[name] for name in ("cpu", "memory_mib", "disk_gib")},
+        "network": {"policy": values["network"] or None},
+        "limits": {
+            "call_timeout_seconds": number["call_timeout_seconds"],
+            "snapshot_bytes": number["snapshot_kib"] * KIB,
+            "screenshot_bytes": number["screenshot_kib"] * KIB,
+        },
+    }
+
+
+def browser_images(form: PolicyForm, images: list[Row]) -> list[Option]:
+    chosen = form.browser["image"]
+    options = [
+        Option(image["id"], f"{image['id']} \u00b7 v{image['version']}", image["id"] == chosen)
+        for image in sandbox_images(images)
+    ]
+    if not any(option.selected for option in options):
+        empty = "pick a sandbox image" if options else "no sandbox image registered"
+        options.insert(0, Option("", empty, True))
+    return options
+
+
+def browser_networks(form: PolicyForm, policies: list[Row]) -> list[Option]:
+    chosen = form.browser["network"]
+    return [Option("", "none \u2014 reaches no host", chosen == "")] + [
+        Option(policy["id"], policy_label(policy), policy["id"] == chosen)
+        for policy in policies
+        if policy["kind"] == "network"
+    ]
+
+
+def browser_from(document: Row) -> dict[str, str]:
+    runtime, limits = document["runtime"], document["limits"]
+    return {
+        "image": document["image"]["id"],
+        "network": document["network"]["policy"] or "",
+        **{name: str(runtime[name]) for name in ("cpu", "memory_mib", "disk_gib")},
+        "call_timeout_seconds": str(limits["call_timeout_seconds"]),
+        "snapshot_kib": str(limits["snapshot_bytes"] // KIB),
+        "screenshot_kib": str(limits["screenshot_bytes"] // KIB),
+    }
 
 
 @dataclass(frozen=True)
@@ -1182,6 +1315,7 @@ def read_form(fields: dict[str, str]) -> PolicyForm:
         fields.get("sandbox", "").strip(),
         tuple(name for name in SKILLS if fields.get(f"skill.{name}")),
         fields.get("max_tasks", MAX_TASKS).strip(),
+        {name: fields.get(name, value).strip() for name, value in BROWSER_NEW.items()},
     )
 
 
@@ -1231,6 +1365,8 @@ def from_document(policy: Row) -> PolicyForm:
             skills=tuple(sandbox["skills"]) if sandbox else tuple(SKILLS),
             max_tasks=str(document["max_tasks"]),
         )
+    if kind == "browser":
+        return PolicyForm("browser", browser=browser_from(document))
     if kind == "model":
         return PolicyForm(
             "model",

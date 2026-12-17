@@ -45,7 +45,7 @@ def test_the_nav_places_policies_between_sandboxes_and_mcp(client: TestClient) -
 def test_the_tiles_count_each_kind(client: TestClient) -> None:
     body = client.get("/policies", params={"kind": "shell"}).text
 
-    assert re.findall(r'class="tile__number">([^<]+)<', body) == ["1", "1", "1", "1", "1", "0"]
+    assert re.findall(r'class="tile__number">([^<]+)<', body) == ["1", "1", "1", "1", "1", "0", "0"]
     assert "5 policies \u00b7 5 kinds \u00b7 4 in use" in body
     assert "1 secret named, never shown" in body
     assert "1 provider, keys never shown" in body
@@ -69,7 +69,7 @@ def test_a_row_shows_document_usage_and_created(client: TestClient) -> None:
 
 
 def test_a_kind_the_web_cannot_draw_yet_is_left_out() -> None:
-    later = policy_row(NETPOL) | {"id": "browserpol_" + "a" * 32, "kind": "browser"}
+    later = policy_row(NETPOL) | {"id": "vaultpol_" + "a" * 32, "kind": "vault"}
 
     rows = policy_rows([policy_row(NETPOL), later], policy_row(NETPOL)["created_at"])
 

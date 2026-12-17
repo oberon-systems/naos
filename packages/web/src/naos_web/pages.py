@@ -120,6 +120,7 @@ NAV: tuple[ListPage, ...] = (
             Tile("mcp", "MCP", "grey"),
             Tile("model", "Model", "violet"),
             Tile("a2a", "A2A", "blue"),
+            Tile("browser", "Browser", "green"),
         ),
         action=Action("New policy", "/policies/new", overlay=True, feature="policies.write"),
         chip=Chip("immutable \u00b7 a new document is a new id", "blue"),
@@ -319,6 +320,7 @@ POLICY_FILTERS: tuple[SearchFilter, ...] = (
     SearchFilter("mcp", "MCP", "/policies", "kind"),
     SearchFilter("model", "Model", "/policies", "kind"),
     SearchFilter("a2a", "A2A", "/policies", "kind"),
+    SearchFilter("browser", "Browser", "/policies", "kind"),
 )
 POLICY_COLUMNS = ("POLICY", "KIND", "DOCUMENT", "USED BY", "CREATED", "")
 POLICY_NOTE = (
@@ -486,6 +488,9 @@ POLICY_FORM_HINTS = {
     "provider. The budget is for one whole Run.",
     "a2a": "At most one sandbox and 8 remote agents. What a peer answers reaches the agent as "
     "untrusted data. The MCP policy still decides which a2a tools the agent may call.",
+    "browser": "The browser VM runs Chromium and its MCP server only, nothing the agent can exec, "
+    "and nothing in it outlives the Run. Every page reaches the agent as untrusted data; the MCP "
+    "policy still decides which browser tools it may call.",
 }
 PLAIN_NOTE = (
     "The credential and every call travel unencrypted. {address} is off loopback: the runner "
@@ -537,7 +542,8 @@ FORM_NOTE = (
 GATES_NOTE = (
     "Every gate starts closed: none allows nothing until you pick a policy. "
     "An MCP or a model policy names its secrets; their values never reach this form. "
-    "An A2A policy names the sandbox profile a Run may start."
+    "An A2A policy names the sandbox profile a Run may start; a browser policy, the browser VM "
+    "it may boot."
 )
 SANDBOX_FILTERS: tuple[SearchFilter, ...] = (
     SearchFilter("all", "All", "/sandboxes"),

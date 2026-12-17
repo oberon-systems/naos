@@ -92,6 +92,12 @@
            href="/runs/{{ run.id }}/gates"
            hx-get="/runs/{{ run.id }}/gates"
            hx-target="#overlay">Gates</a>
+        {% if browser and can("runs.operate") %}
+            <a class="run__tab{{ " run__tab--active" if tab == "browser" }}"
+               href="/runs/{{ run.id }}/browser"
+               hx-get="/runs/{{ run.id }}/browser"
+               hx-target="#overlay">Browser</a>
+        {% endif %}
         {% if changes_label %}
             <a class="run__tab{{ " run__tab--active" if tab == "changes" }}"
                href="/runs/{{ run.id }}/changes"
@@ -107,6 +113,8 @@
     </nav>
     {% if tab == "terminal" %}
         {% include "partials/run_terminal.html" %}
+    {% elif tab == "browser" and browser and can("runs.operate") %}
+        {% include "partials/run_browser.html" %}
     {% elif tab == "logs" %}
         {% include "partials/run_logs.html" %}
     {% elif tab == "changes" and closed %}

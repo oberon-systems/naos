@@ -18,7 +18,7 @@ from naos_web.policies import (
 
 Source = Literal["edit", "stored"]
 Keep = Literal["temporary", "save"]
-BUILT_IN = ("shell", "network", "secrets")
+BUILT_IN = ("shell", "network", "secrets", "grants", "a2a", "browser")
 
 
 def _plural(count: int, word: str, words: str = "") -> str:

@@ -17,6 +17,7 @@ POLICY_KINDS = (
     ("mcp", "mcp"),
     ("model", "model"),
     ("a2a", "a2a"),
+    ("browser", "browser"),
 )
 MERGE_NOTES = {
     "never": "never: changes are kept out of the workspace",
@@ -36,6 +37,7 @@ NEW_PROFILE: dict[str, str] = {
     "mcp": "",
     "model": "",
     "a2a": "",
+    "browser": "",
 }
 FIELDS = tuple(NEW_PROFILE)
 NUMBERS = {"cpu": "vCPU", "memory_mib": "MiB", "disk_gib": "GiB", "timeout": "s"}
@@ -52,6 +54,7 @@ LABELS = {
     "mcp": "MCP",
     "model": "Model",
     "a2a": "A2A",
+    "browser": "Browser",
 }
 REQUIRED = {"model": "required · a run needs a model policy"}
 
@@ -208,6 +211,9 @@ def _policy_detail(policy: Row) -> str:
         return ", ".join(model for item in document["providers"] for model in item["models"])
     if kind == "a2a":
         return ", ".join(f"{peer['name']} \u2192 {peer_target(peer)}" for peer in document["peers"])
+    if kind == "browser":
+        network = "with network" if document["network"]["policy"] else "no network"
+        return f"{document['image']['id']} \u00b7 {network}"
     if kind != "mcp":
         return str(kind)
     names = sorted({rule["server"] for rule in document["rules"]})

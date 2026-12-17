@@ -54,6 +54,24 @@
                     The agent's tmux session starts here. A host path outside the allowed mount roots is refused when the policy is created.
                 </p>
             </section>
+        {% elif policy.kind == "browser" %}
+            <section class="card run__card">
+                <div class="run__card-header">
+                    <h3 class="run__card-title">BROWSER VM · ROLE BROWSER OF A SANDBOX IMAGE</h3>
+                </div>
+                <ul class="policy__capabilities">
+                    {% for fact in policy.browser %}
+                        <li class="policy__capability">
+                            <span class="policy__check">·</span>
+                            <code>{{ fact.label }}</code>
+                            <span class="table__secondary">{{ fact.value }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+                <p class="image__hint table__secondary">
+                    The agent drives it through the browser tools of the MCP gate; the MCP policy decides which of them it may call. What a page holds is untrusted data.
+                </p>
+            </section>
         {% elif policy.kind in ("shell", "a2a") %}
             <section class="card run__card">
                 <div class="run__card-header">

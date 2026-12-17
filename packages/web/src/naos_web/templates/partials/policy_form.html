@@ -50,6 +50,36 @@
         {% endif %}
     </label>
 {%- endmacro %}
+{% macro number(name, label, unit, low, high) -%}
+    <label class="field">
+        <span class="field__label">{{ label }}</span>
+        <span class="field__box">
+            <input class="field__input"
+                   type="number"
+                   name="{{ name }}"
+                   value="{{ form.browser[name] }}"
+                   min="{{ low }}"
+                   max="{{ high }}"
+                   aria-label="{{ label }}"
+                   required>
+            <span class="field__unit">{{ unit }}</span>
+        </span>
+        <span class="field__error">required · {{ low }} to {{ high }}</span>
+    </label>
+{%- endmacro %}
+{% macro pick(name, label, options) -%}
+    <label class="field">
+        <span class="field__label">{{ label }}</span>
+        <select class="field__box field__select"
+                name="{{ name }}"
+                aria-label="{{ label }}">
+            {% for option in options %}
+                <option value="{{ option.value }}"
+                        {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+{%- endmacro %}
 {% macro step(value, label, klass="policy__add") -%}
     <button class="{{ klass }}"
             type="submit"
@@ -218,6 +248,23 @@
                     {% if not form.full("agents") %}{{ step('add:agents', '+ Add remote agent') }}{% endif %}
                     {{ input("max_tasks", form.max_tasks, "Max tasks", "4", mono=true, error="required · 1 to 16") }}
                     <span class="field__hint">tasks open at once; one more is refused until a task ends</span>
+                {% elif form.kind == "browser" %}
+                    {{ pick("image", "Image", browser_images) }}
+                    <span class="field__hint">a sandbox image; the browser VM boots it in role browser · Images lists them</span>
+                    {{ pick("network", "Network policy", browser_networks) }}
+                    <span class="field__hint">the hosts the browser may open, through its own egress gate · none reaches no host at all</span>
+                    <h3 class="run__card-title profile__section">RUNTIME · THE BROWSER VM</h3>
+                    <div class="dialog__row">
+                        {{ number('cpu', 'CPU', 'cpu', 1, 64) }}
+                        {{ number('memory_mib', 'Memory', 'MiB', 256, 262144) }}
+                        {{ number('disk_gib', 'Disk', 'GiB', 1, 2048) }}
+                    </div>
+                    <h3 class="run__card-title profile__section">LIMITS · PER CALL</h3>
+                    <div class="dialog__row">
+                        {{ number('call_timeout_seconds', 'Call timeout', 's', 1, 300) }}
+                        {{ number('snapshot_kib', 'Snapshot', 'KiB', 4, 1024) }}
+                        {{ number('screenshot_kib', 'Screenshot', 'KiB', 16, 2048) }}
+                    </div>
                 {% elif form.kind == "model" %}
                     <h3 class="run__card-title profile__section">BUDGET · PER RUN</h3>
                     <div class="dialog__grid">

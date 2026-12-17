@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from naos_web import (
     agents,
+    browser,
     changes,
     checkpoints,
     confirm,
@@ -160,7 +161,7 @@ def attachment(name: str) -> dict[str, str]:
 
 
 State = Literal["all", "active", "queued", "waiting_merge", "failed"]
-Tab = Literal["overview", "terminal", "logs", "changes", "gates", "grants"]
+Tab = Literal["overview", "terminal", "logs", "changes", "gates", "grants", "browser"]
 Network = tuple[gates.Decision, int, str | None]
 ShellView = tuple[gates.Decision, int]
 ModelView = tuple[gates.Decision, int]
@@ -589,8 +590,12 @@ def _wants_point(detail: RunDetail, tab: Tab, seq: int | None) -> Row | None:
     return checkpoints.shown(detail.checkpoints, seq)
 
 
-def _shown_tab(tab: Tab, diff: changes.Changes | None, closed: object, rows: list[Row]) -> Tab:
+def _shown_tab(
+    tab: Tab, diff: changes.Changes | None, closed: object, rows: list[Row], run: Row
+) -> Tab:
     if tab == "changes" and diff is None and closed is None:
+        return "overview"
+    if tab == "browser" and browser.policy_of(run) is None:
         return "overview"
     return "overview" if tab == "grants" and not rows else tab
 
@@ -651,7 +656,7 @@ async def _run_panel(
         PAGES["runs"],
         template="run_overlay.html" if wants_fragment(request) else "run_overlay_page.html",
         run=_detail_row(detail, now),
-        tab=_shown_tab(tab, diff, closed, detail.grants),
+        tab=_shown_tab(tab, diff, closed, detail.grants, detail.run),
         diff=diff,
         closed=closed,
         changes_label=closed.label if closed is not None else _changes_label(detail, diff),
@@ -673,6 +678,9 @@ async def _run_panel(
         sensitive_note=changes.SENSITIVE_NOTE,
         rejected_note=changes.REJECTED_NOTE,
         terminal=terminal_view(request, run_id, shown_status(detail.run)),
+        browser=browser.view(run_id, shown_status(detail.run))
+        if browser.policy_of(detail.run)
+        else None,
         log_kinds=LOG_KINDS,
         log_kind=kind,
         log_rows=events.log_rows(detail.events, detail.runners, kind),
@@ -774,6 +782,11 @@ async def run_terminal(
         run=_detail_row(detail, now),
         terminal=terminal_view(request, run_id, shown_status(detail.run)),
     )
+
+
+@router.get("/runs/{run_id}/browser", response_class=HTMLResponse)
+async def run_browser(request: Request, run_id: str, now: NowDep) -> HTMLResponse:
+    return await _run_panel(request, run_id, now, "browser")
 
 
 @router.get("/runs/{run_id}/logs", response_class=HTMLResponse)
@@ -1077,6 +1090,14 @@ async def run_terminal_stream(websocket: WebSocket, run_id: str) -> None:
     await websocket.accept()
     outbox: asyncio.Queue[bytes | str] = asyncio.Queue(OUTBOX_FRAMES)
     await _pipe(websocket, websocket.app.state.api.attach(run_id, outbox), outbox)
+
+
+# Frames and the operator's input pass through memory only; neither is logged here.
+@router.websocket("/runs/{run_id}/browser/ws")
+async def run_browser_stream(websocket: WebSocket, run_id: str) -> None:
+    await websocket.accept()
+    outbox: asyncio.Queue[bytes | str] = asyncio.Queue(OUTBOX_FRAMES)
+    await _pipe(websocket, websocket.app.state.api.browser(run_id, outbox), outbox)
 
 
 async def _pipe(
@@ -2278,7 +2299,7 @@ async def delete_sandbox(request: Request, profile_id: SandboxId, now: NowDep) -
     return _moved(request, "/sandboxes")
 
 
-KindFilter = Literal["all", "mount", "network", "shell", "mcp", "model", "a2a"]
+KindFilter = Literal["all", "mount", "network", "shell", "mcp", "model", "a2a", "browser"]
 KindQuery = Annotated[KindFilter, Query()]
 PolicyTab = Literal["document", "used"]
 
@@ -2393,6 +2414,14 @@ async def _policy_form(
                 "sandboxes": sandboxes.choices(found),
                 "remote_agents": agents.choices(registered),
             }
+        elif form.kind == "browser":
+            images, networks = await asyncio.gather(
+                request.app.state.api.images(), request.app.state.api.policies("network")
+            )
+            choices = {
+                "browser_images": documents.browser_images(form, images),
+                "browser_networks": documents.browser_networks(form, networks),
+            }
     except ApiError as err:
         return failed_overlay(request, PAGES["policies"], err)
     return await _policy_overlay(
@@ -2444,7 +2473,8 @@ async def create_policy(request: Request, now: NowDep) -> Response:
             return await _policy_form(request, now, form, str(err))
         return await _policy_form(request, now, stepped)
     try:
-        document = form.document()
+        images = await api.images() if form.kind == "browser" else None
+        document = form.document(images)
         if form.kind == "model":
             documents.check_credentials(document, {row["name"] for row in await api.secrets()})
         created, fresh = await api.create_policy(form.kind, document, form.checked_name())
@@ -2466,6 +2496,7 @@ async def create_policy(request: Request, now: NowDep) -> Response:
 async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyTab) -> HTMLResponse:
     api: ApiClient = request.app.state.api
     secrets: dict[str, Row | None] = {}
+    networks: dict[str, Row] = {}
     used = None
     try:
         found = await api.policy(policy_id)
@@ -2478,6 +2509,8 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
             names = documents.secret_names(found)
             stored = await asyncio.gather(*(api.secret(name) for name in names))
             secrets = dict(zip(names, stored, strict=True))
+            if found["kind"] == "browser" and (network := found["document"]["network"]["policy"]):
+                networks = {network: await api.policy(network)}
     except ApiError as err:
         return failed_overlay(request, PAGES["policies"], err)
     return await _policy_overlay(
@@ -2485,7 +2518,7 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
         now,
         "policy_overlay.html",
         "policy_overlay_page.html",
-        policy=documents.policy_detail(found, secrets, now),
+        policy=documents.policy_detail(found, secrets, now, networks),
         used=used,
         tab=tab,
         identity_note=IDENTITY_NOTE,

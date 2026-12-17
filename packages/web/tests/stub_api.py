@@ -73,6 +73,7 @@ PREFIXES = {
     "mcp": "mcppol",
     "model": "modelpol",
     "a2a": "a2apol",
+    "browser": "browserpol",
 }
 ALPHA = {"id": "rnr_8c1f42aa", "name": "alpha"}
 HELD_MCP: Row = {
@@ -1727,6 +1728,27 @@ A2A_POLICY: Row = {
     "profiles": [],
     "runs_open": 0,
     "runs_total": 0,
+}
+BROWSERPOL = "browserpol_4c0d" + "0" * 28
+BROWSER_POLICY: Row = {
+    "id": BROWSERPOL,
+    "kind": "browser",
+    "name": "browser_alpha",
+    "digest": "4" * 64,
+    "document": {
+        "image": {"id": "naos-sandbox", "digest": "sha256:" + "c" * 64},
+        "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 4},
+        "network": {"policy": NETPOL},
+        "limits": {
+            "call_timeout_seconds": 30,
+            "snapshot_bytes": 262144,
+            "screenshot_bytes": 524288,
+        },
+    },
+    "created_at": NOW - 9000,
+    "profiles": [],
+    "runs_open": 1,
+    "runs_total": 2,
 }
 RECIPE = "apt-get install -y docker.io\necho ready > /etc/naos-branch\n"
 SANDBOX_PROFILES: list[Row] = [

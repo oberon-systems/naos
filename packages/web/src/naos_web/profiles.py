@@ -26,6 +26,7 @@ TAGS = {
     "mcp": "mcp",
     "model": "mdl",
     "a2a": "a2a",
+    "browser": "brw",
 }
 GATES = {
     "mounts": "Mount",
@@ -34,6 +35,7 @@ GATES = {
     "mcp": "MCP",
     "model": "Model",
     "a2a": "A2A",
+    "browser": "Browser",
 }
 MISSING = {
     "mounts": "no mounts",
@@ -42,6 +44,7 @@ MISSING = {
     "mcp": "no mcp",
     "model": "no model",
     "a2a": "no a2a",
+    "browser": "no browser",
 }
 CLOSED = {
     "mounts": "none \u2014 nothing mounted",
@@ -50,6 +53,7 @@ CLOSED = {
     "mcp": "none \u2014 no servers, no secrets",
     "model": "none \u2014 no providers, no keys",
     "a2a": "none \u2014 no sandbox",
+    "browser": "none \u2014 no browser",
 }
 HOLDERS = {"model": "providers"}
 KIND_NAMES = {
@@ -59,6 +63,7 @@ KIND_NAMES = {
     "mcp": "mcp",
     "model": "model",
     "a2a": "a2a",
+    "browser": "browser",
 }
 MERGE: dict[str, tuple[str, Tone, str]] = {
     "ask": ("ASK", "amber", "operator decides"),
@@ -248,6 +253,12 @@ def summary_of(policy: Row) -> str:
             f"{peer['name']} \u2192 {peer_target(peer)}"
             + (f" \u00b7 {', '.join(peer['skills'])}" if "skills" in peer else "")
             for peer in document["peers"]
+        )
+    if kind == "browser":
+        runtime = document["runtime"]
+        return (
+            f"{document['image']['id']} \u00b7 {runtime['cpu']} cpu \u00b7 "
+            f"{runtime['memory_mib']} MiB"
         )
     return _mcp(policy)
 
