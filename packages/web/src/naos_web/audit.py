@@ -77,6 +77,9 @@ KINDS: dict[str, Kind] = {
     "sandbox_started": VM,
     "sandbox_stopped": VM,
     "sandbox_failed": VM,
+    "browser_started": VM,
+    "browser_stopped": VM,
+    "browser_failed": VM,
     "workspace_collected": MERGE,
     "diff_reported": MERGE,
     "merge_decided": MERGE,
@@ -125,6 +128,8 @@ KINDS: dict[str, Kind] = {
     "profile_deleted": CATALOG,
     "console_attached": CONSOLE,
     "console_typing": CONSOLE,
+    "browser_taken": CONSOLE,
+    "browser_handed_back": CONSOLE,
 }
 GATES = {"network_": "network", "shell_": "shell", "mcp_call": "mcp", "model_call": "model"}
 

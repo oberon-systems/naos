@@ -464,6 +464,8 @@ API: dict[str, Schema] = {
     "console_typing": Schema(
         {"view": _text, "mode": _one_of("direct")}, _data(_typing), optional=frozenset({"mode"})
     ),
+    "browser_taken": Schema({}, lambda row: "the agent's browser calls wait"),
+    "browser_handed_back": Schema({"reason": _text}, _data(lambda d: str(d["reason"]))),
     "runner_registered": Schema({}, lambda row: "enrollment token"),
     "direct_console_set": Schema(
         {"enabled": _flag, "address": _text, "port": _count}, _data(_direct_set)
@@ -642,6 +644,9 @@ RUNNER: dict[str, Schema] = {
         _data(lambda d: _joined(str(d["sandbox"]), str(d["reason"]))),
         lambda d: True,
     ),
+    "browser_started": Schema({}, _none),
+    "browser_stopped": Schema({}, _none),
+    "browser_failed": Schema({"reason": _text}, _data(lambda d: str(d["reason"])), lambda d: True),
 }
 
 SCHEMAS = {"api": API, "runner": RUNNER}
