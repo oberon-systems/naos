@@ -2722,13 +2722,13 @@ browser_run() {
 EOF
 }
 
-# The operator watches the browser through the API, takes it once the agent asks for it to be
-# taken, and hands it back once the agent was refused.
+# The operator watches the browser through the web's relay, takes it once the agent asks for it
+# to be taken, and hands it back once the agent was refused.
 take_browser() {
-    "$VENV/bin/python" - "$api" "$1" "$TEMP_DIR/operator" "$TEMP_DIR/browser.log" "$VENV/bin/naos-api" <<'PY'
+    "$VENV/bin/python" - "$web" "$1" "$TEMP_DIR/browser.log" <<'PY'
 import json
+import os
 import pathlib
-import subprocess
 import sys
 import time
 
@@ -2736,17 +2736,9 @@ import anyio
 import httpx
 from httpx_ws import aconnect_ws
 
-api, run, password, log, sign = sys.argv[1:6]
-path = f"/api/v1/runs/{run}/browser"
-
-
-def signed() -> dict[str, str]:
-    lines = subprocess.run(
-        [sign, "sign", "GET", path, "--data", "",
-         "--api", api, "--user", "admin", "--password-file", password],
-        check=True, capture_output=True, text=True,
-    ).stdout.splitlines()
-    return dict(line.split(": ", 1) for line in lines if ": " in line)
+web, run, log = sys.argv[1:4]
+path = f"/runs/{run}/browser/ws"
+cookie = {"Cookie": "naos_session=" + os.environ["NAOS_WEB_SESSION"]}
 
 
 def said(marker: str, seconds: int) -> None:
@@ -2769,8 +2761,8 @@ async def state(ws: object, wanted: dict[str, object]) -> dict[str, object]:
 async def main() -> None:
     said("BROWSER-TAKE-NOW", 900)
     for _ in range(30):
-        async with httpx.AsyncClient(headers=signed()) as client, aconnect_ws(
-            api + path, client, max_message_size_bytes=2 << 20
+        async with httpx.AsyncClient(headers=cookie) as client, aconnect_ws(
+            web + path, client, max_message_size_bytes=2 << 20
         ) as ws:
             frame = None
             with anyio.move_on_after(20):
@@ -2809,11 +2801,19 @@ check_browser() {
     egress="$(acurl -fsS "$api/api/v1/policies" \
         -d '{"kind": "network", "document": {"allow": [{"protocol": "http", "host": "www.example.com"}]}}' | field id)"
     browser="$(
-        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
-{"kind": "browser", "document": {"image": {"id": "naos-sandbox-beta", "digest": "$sandbox_digest"},
- "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 4}, "network": {"policy": "$egress"}}}
-EOF
+        curl -fsS -o /dev/null -w '%{redirect_url}' -X POST "$web/policies/new" \
+            --data-urlencode "kind=browser" --data-urlencode "name=browser_delta" \
+            --data-urlencode "image=naos-sandbox-beta" --data-urlencode "network=$egress" \
+            --data-urlencode "cpu=2" --data-urlencode "memory_mib=2048" --data-urlencode "disk_gib=4" \
+            --data-urlencode "call_timeout_seconds=30" --data-urlencode "snapshot_kib=256" \
+            --data-urlencode "screenshot_kib=512"
     )"
+    browser="${browser##*/}"
+    [ "${browser#browserpol_}" != "$browser" ] || fail "the web did not create the browser policy"
+    acurl -fsS "$api/api/v1/policies/$browser" | grep -q "\"digest\": *\"$sandbox_digest\"" ||
+        fail "the web's browser policy does not pin the sandbox digest"
+    curl -fsS "$web/policies/$browser" | grep -qF 'BROWSER VM' ||
+        fail "the web does not show the browser policy document"
     gates="$(acurl -fsS "$api/api/v1/policies" \
         -d '{"kind": "mcp", "document": {"rules": [{"server": "browser", "tool": "*", "effect": "allow"}]}}' | field id)"
     mounts="$(
@@ -2822,6 +2822,8 @@ EOF
 EOF
     )"
     run_id="$(browser_run delta "$gates" "$mounts" "$browser")"
+    curl -fsS "$web/runs/$run_id/browser" | grep -qF "data-browser=\"/runs/$run_id/browser/ws\"" ||
+        fail "the web shows no browser tab for a run with a browser policy"
     wait_for 300 side_booted "$run_id"
     rm -f "$TEMP_DIR/browser.log"
     touch "$TEMP_DIR/browser.log"
