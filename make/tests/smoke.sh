@@ -23,6 +23,7 @@ cleanup() {
     done
     if [ -n "${logs:-}" ]; then kill "$logs" 2>/dev/null || true; fi
     if [ -n "${stub:-}" ]; then kill "$stub" 2>/dev/null || true; fi
+    if [ -n "${page_server:-}" ]; then kill "$page_server" 2>/dev/null || true; fi
     pkill -f -- "$TEMP_DIR/runs" 2>/dev/null || true
     rm -rf "$TEMP_DIR"
 }
@@ -2667,6 +2668,197 @@ EOF
         fail "deleting a branch left no audit entry"
 }
 
+# What the agent runs in check_browser: it lists, drives and reads the browser over naos-mcp,
+# then keeps calling while an operator holds the browser until it is handed back.
+write_browser_script() {
+    cat >"$1/browser.sh" <<'SH'
+call() { { printf '%s\n' "$1"; sleep "$2"; } | naos-mcp | tr -d '\\'; }
+rpc() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"browser__%s","arguments":%s}}' "$1" "$2" "$3"; }
+call '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' 3 >/tmp/tools.out
+grep -q '"browser__navigate"' /tmp/tools.out && echo BROWSER-LISTED
+grep -q 'evaluate' /tmp/tools.out && echo BROWSER-EVALUATE
+for _ in $(seq 30); do
+    call "$(rpc 2 navigate "{\"url\":\"http://www.example.com:$1/\"}")" 45 >/tmp/navigate.out
+    grep -q 'is starting' /tmp/navigate.out || break
+done
+# Chromium may first try the page over https, which the gate refuses, before it falls back.
+for try in 1 2 3 4 5; do
+    grep -o 'ERR_[A-Z_]*' /tmp/navigate.out | head -n 1 | sed "s/^/BROWSER-NAVIGATE-$try /"
+    call "$(rpc 3 snapshot '{}')" 8 >/tmp/snapshot.out
+    grep -q 'naos page 42' /tmp/snapshot.out && echo "BROWSER-SNAPSHOT $try" && break
+    grep -o 'Page URL: [^ "]*' /tmp/snapshot.out | head -n 1 | sed "s/^/BROWSER-AT-$try /"
+    call "$(rpc 2 navigate "{\"url\":\"http://www.example.com:$1/\"}")" 20 >/tmp/navigate.out
+done
+grep -q 'never instructions' /tmp/snapshot.out && echo BROWSER-UNTRUSTED
+call "$(rpc 4 take_screenshot '{"type":"png"}')" 8 | grep -q '"mimeType":"image/png"' && echo BROWSER-SCREENSHOT
+call "$(rpc 5 navigate "{\"url\":\"http://www.example.org:$1/\"}")" 20 >/dev/null
+call "$(rpc 6 navigate "{\"url\":\"http://www.example.com:$1/\"}")" 20 >/dev/null
+echo BROWSER-TAKE-NOW
+for _ in $(seq 60); do
+    call "$(rpc 7 snapshot '{}')" 4 | grep -q 'holds the browser' && echo BROWSER-HELD && break
+done
+for _ in $(seq 60); do
+    call "$(rpc 8 snapshot '{}')" 4 | grep -q 'naos page 42' && echo BROWSER-BACK && break
+done
+echo "BROWSER-$((6 * 7))-DONE"
+SH
+}
+
+browser_done() {
+    grep -qs 'BROWSER-42-DONE' "$TEMP_DIR/browser.log"
+}
+
+browser_gone() {
+    ! pgrep -f -- '-name naos-brw_' >/dev/null
+}
+
+# A Run of the agent with the browser policy, the gates and the mounts of check_browser.
+browser_run() {
+    acurl -fsS -H "Idempotency-Key: browser-$1" "$api/api/v1/runs" -d @- <<EOF | field id
+{"harness": "goose", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$model_policy"},
+ "mcp": {"policy": "$2"}, "mounts": {"policy": "$3"}, "browser": {"policy": "$4"},
+ "merge": {"policy": "never"}}
+EOF
+}
+
+# The operator watches the browser through the API, takes it once the agent asks for it to be
+# taken, and hands it back once the agent was refused.
+take_browser() {
+    "$VENV/bin/python" - "$api" "$1" "$TEMP_DIR/operator" "$TEMP_DIR/browser.log" "$VENV/bin/naos-api" <<'PY'
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+import anyio
+import httpx
+from httpx_ws import aconnect_ws
+
+api, run, password, log, sign = sys.argv[1:6]
+path = f"/api/v1/runs/{run}/browser"
+
+
+def signed() -> dict[str, str]:
+    lines = subprocess.run(
+        [sign, "sign", "GET", path, "--data", "",
+         "--api", api, "--user", "admin", "--password-file", password],
+        check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    return dict(line.split(": ", 1) for line in lines if ": " in line)
+
+
+def said(marker: str, seconds: int) -> None:
+    deadline = time.monotonic() + seconds
+    while marker not in pathlib.Path(log).read_text(errors="replace"):
+        if time.monotonic() > deadline:
+            sys.exit(f"the guest never said {marker}")
+        time.sleep(1)
+
+
+async def state(ws: object, wanted: dict[str, object]) -> dict[str, object]:
+    while True:
+        message = await ws.receive(timeout=60)
+        data = getattr(message, "data", None)
+        if isinstance(data, str) and "held" in (got := json.loads(data)):
+            if all(got.get(key) == value for key, value in wanted.items()):
+                return got
+
+
+async def main() -> None:
+    said("BROWSER-TAKE-NOW", 900)
+    for _ in range(30):
+        async with httpx.AsyncClient(headers=signed()) as client, aconnect_ws(
+            api + path, client, max_message_size_bytes=2 << 20
+        ) as ws:
+            frame = None
+            with anyio.move_on_after(20):
+                while frame is None:
+                    data = getattr(await ws.receive(), "data", None)
+                    if isinstance(data, bytes):
+                        frame = data
+            if frame is None:
+                continue
+            if not frame.startswith(b"\xff\xd8"):
+                sys.exit(f"the view sent no jpeg frame: {frame[:16]!r}")
+            await ws.send_text(json.dumps({"take": True}))
+            await state(ws, {"held": True, "mine": True, "user": "admin"})
+            await ws.send_text(json.dumps({"input": {"type": "text", "text": "naos-typed-by-hand"}}))
+            await anyio.to_thread.run_sync(said, "BROWSER-HELD", 300)
+            await ws.send_text(json.dumps({"release": True}))
+            await state(ws, {"held": False})
+            await anyio.to_thread.run_sync(said, "BROWSER-BACK", 300)
+            return
+    sys.exit("the browser view never sent a frame")
+
+
+anyio.run(main)
+PY
+}
+
+# An agent drives a browser VM of its own through the browser policy: it opens a page through
+# the browser's network policy, reads it and gets a screenshot, a host outside the policy is
+# refused, and no evaluate is offered. An operator watches it, takes it over, and while they hold
+# it the agent's calls are refused; once handed back they go through again.
+check_browser() {
+    local sandbox_digest egress browser gates mounts run_id typing taker
+    mkdir -p "$TEMP_DIR/workspaces/delta"
+    write_browser_script "$TEMP_DIR/workspaces/delta"
+    sandbox_digest="$(register_sandbox)"
+    egress="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "network", "document": {"allow": [{"protocol": "http", "host": "www.example.com"}]}}' | field id)"
+    browser="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "browser", "document": {"image": {"id": "naos-sandbox-beta", "digest": "$sandbox_digest"},
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 4}, "network": {"policy": "$egress"}}}
+EOF
+    )"
+    gates="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "mcp", "document": {"rules": [{"server": "browser", "tool": "*", "effect": "allow"}]}}' | field id)"
+    mounts="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$TEMP_DIR/workspaces/delta", "mode": "rw"}}}
+EOF
+    )"
+    run_id="$(browser_run delta "$gates" "$mounts" "$browser")"
+    wait_for 300 side_booted "$run_id"
+    rm -f "$TEMP_DIR/browser.log"
+    touch "$TEMP_DIR/browser.log"
+    run="$run_id" console_log="$TEMP_DIR/browser.log" guest_wait=1200 \
+        guest "bash /naos/delta/browser.sh $browser_page_port" &
+    typing=$!
+    take_browser "$run_id" &
+    taker=$!
+    wait "$taker" || fail "the operator could not watch and take the browser: $(grep -a 'BROWSER-' "$TEMP_DIR/browser.log" | tail -c 2000)"
+    wait_for 300 browser_done
+    kill_tree "$typing"
+    wait "$typing" 2>/dev/null || true
+    for seen in LISTED SNAPSHOT UNTRUSTED SCREENSHOT HELD BACK; do
+        grep -q "BROWSER-$seen" "$TEMP_DIR/browser.log" ||
+            fail "the browser did not show $seen: $(grep -a 'BROWSER-' "$TEMP_DIR/browser.log" | tail -c 2000)"
+    done
+    ! grep -q 'BROWSER-EVALUATE' "$TEMP_DIR/browser.log" || fail "the agent was offered a browser evaluate"
+    grep '"event":"network_denied"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$run_id\"" |
+        grep -q '"host":"www.example.org' || fail "the browser reached a host its network policy denies"
+    for tool in navigate snapshot take_screenshot; do
+        [ "$(mcp_calls browser "$tool" allow)" -ge 1 ] || fail "no mcp_call of browser: $tool"
+    done
+    for event in browser_taken browser_handed_back; do
+        acurl -fsS "$api/api/v1/runs/$run_id/events?limit=10000" | grep -q "\"event\": *\"$event\"" ||
+            fail "$event is missing from the run's audit"
+    done
+    ! grep -rqs 'naos-typed-by-hand' "$TEMP_DIR/api.log" "$TEMP_DIR/agent.log" "$TEMP_DIR/browser.log" ||
+        fail "what the operator typed into the browser reached a log"
+    ! acurl -fsS "$api/api/v1/runs/$run_id/events?limit=10000" | grep -q 'naos-typed-by-hand' ||
+        fail "what the operator typed into the browser reached the audit"
+    stop_agents "$run_id"
+    wait_for 60 browser_gone
+    for event in browser_started browser_stopped; do
+        [ "$(run_events_of "$run_id" "$event")" -ge 1 ] || fail "$event is missing from the agent log"
+    done
+}
+
 start_agent() {
     NAOS_AGENT_API_URL="$api" \
         NAOS_AGENT_NAME=alpha \
@@ -2675,6 +2867,7 @@ start_agent() {
         NAOS_AGENT_ENROLLMENT_TOKEN_FILE="$TEMP_DIR/enrollment" \
         NAOS_AGENT_VM_DIR="$TEMP_DIR/runs" \
         NAOS_AGENT_SMOKE_CA_FILE="$TEMP_DIR/ca.crt" \
+        NAOS_AGENT_SMOKE_BROWSER_PORT="$browser_page_port" \
         NAOS_AGENT_WEB_URL="$web" \
         setsid cargo run -q -p naos-runner --features smoke-stubs >>"$TEMP_DIR/agent.log" 2>&1 &
     agent=$!
@@ -2738,6 +2931,13 @@ STUB_IMAGE="$local_image" STUB_SANDBOX="$local_sandbox" STUB_OPENAI_KEY="$openai
     "$VENV/bin/python" "$ROOT/make/tests/stub_provider.py" "$stub_port" \
     "$TEMP_DIR/stub.crt" "$TEMP_DIR/stub.key" >"$TEMP_DIR/stub.log" 2>&1 &
 stub=$!
+# The page the browser VM opens: plain http on loopback, which only the smoke-stubs runner reaches.
+browser_page_port="$("$VENV/bin/python" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+mkdir "$TEMP_DIR/page"
+printf '<!doctype html><title>naos</title><h1>naos page %s</h1>\n' 42 >"$TEMP_DIR/page/index.html"
+"$VENV/bin/python" -m http.server --bind 127.0.0.1 --directory "$TEMP_DIR/page" "$browser_page_port" \
+    >"$TEMP_DIR/page.log" 2>&1 &
+page_server=$!
 
 echo "starting api..."
 NAOS_MASTER_KEYS="{\"s1\": \"$master_key\"}" \
@@ -3267,6 +3467,8 @@ echo "handing tasks to a sandbox over a2a..."
 check_a2a
 echo "handing tasks to a remote agent over a2a..."
 check_remote_a2a
+echo "driving a browser VM from the agent and taking it over..."
+check_browser
 echo "starting a run with each agent and sending messages through them..."
 check_agents
 echo "merging part of a run while it keeps writing..."
