@@ -13,6 +13,7 @@ from naos_api import schema, users
 from naos_api.attempts import Attempts
 from naos_api.auth import require_principal
 from naos_api.body_limit import BodyLimit
+from naos_api.browser_hub import BrowserHub
 from naos_api.clock import now_ts
 from naos_api.console_hub import ConsoleHub
 from naos_api.content_hub import ContentHub
@@ -23,11 +24,13 @@ from naos_api.no_store import NoStore
 from naos_api.nonces import Nonces
 from naos_api.routes import (
     api_router,
+    browser_router,
     console_router,
     content_router,
     domain_error_handler,
     http_error_handler,
     internal_error_handler,
+    runner_browser_router,
     runner_console_router,
     runner_content_router,
     runner_router,
@@ -115,6 +118,7 @@ def create_app() -> FastAPI:
     )
     app.state.db = Database(settings.database_url)
     app.state.console_hub = ConsoleHub()
+    app.state.browser_hub = BrowserHub()
     app.state.content_hub = ContentHub()
     app.state.wake_hub = WakeHub()
     app.state.nonces = Nonces(settings.cache_url)
@@ -140,6 +144,8 @@ def create_app() -> FastAPI:
     app.include_router(runner_router, prefix="/api/v1")
     # A websocket cannot pass the HTTP bearer check of the v1 router, so it carries its own.
     app.include_router(console_router, prefix="/api/v1")
+    app.include_router(browser_router, prefix="/api/v1")
+    app.include_router(runner_browser_router, prefix="/api/v1")
     app.include_router(runner_console_router, prefix="/api/v1")
     app.include_router(content_router, prefix="/api/v1")
     app.include_router(runner_content_router, prefix="/api/v1")

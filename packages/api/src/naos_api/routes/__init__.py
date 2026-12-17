@@ -2,6 +2,8 @@ from fastapi import APIRouter
 
 from naos_api.routes.a2a_agents import router as _a2a_agents_router
 from naos_api.routes.audit import router as _audit_router
+from naos_api.routes.browser import router as browser_router
+from naos_api.routes.browser import runner_router as runner_browser_router
 from naos_api.routes.checkpoints import router as _checkpoints_router
 from naos_api.routes.console import router as console_router
 from naos_api.routes.console import runner_router as runner_console_router
@@ -45,12 +47,14 @@ api_router.include_router(_users_router)
 
 __all__ = [
     "api_router",
+    "browser_router",
     "console_router",
     "content_router",
     "domain_error_handler",
     "http_error_handler",
     "internal_error_handler",
     "validation_error_handler",
+    "runner_browser_router",
     "runner_console_router",
     "runner_content_router",
     "runner_router",

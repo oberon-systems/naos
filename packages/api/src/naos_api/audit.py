@@ -109,6 +109,8 @@ API_EVENTS: dict[str, frozenset[str]] = {
     "sandbox_branch_deleted": frozenset({"key", "profile"}),
     "console_attached": frozenset({"mode"}),
     "console_typing": frozenset({"view", "mode"}),
+    "browser_taken": frozenset(),
+    "browser_handed_back": frozenset({"reason"}),
     "direct_console_set": frozenset({"enabled", "address", "port"}),
     "operator_credential_issued": frozenset({"expires_at"}),
     "operator_logged_out": frozenset(),
@@ -218,6 +220,9 @@ RUNNER_EVENTS: dict[str, dict[str, Any]] = {
     "sandbox_started": _RUN | {"sandbox": Name},
     "sandbox_stopped": _RUN | {"sandbox": Name},
     "sandbox_failed": _RUN | {"sandbox": Name, "reason": Text},
+    "browser_started": _RUN,
+    "browser_stopped": _RUN,
+    "browser_failed": _RUN | {"reason": Text},
     "audit_dropped": {"dropped": Count},
 }
 
