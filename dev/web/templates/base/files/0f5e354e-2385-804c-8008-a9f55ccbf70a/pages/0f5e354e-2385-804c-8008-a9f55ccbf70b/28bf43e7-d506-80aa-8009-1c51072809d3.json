@@ -1,0 +1,103 @@
+{
+  "id": "28bf43e7-d506-80aa-8009-1c51072809d3",
+  "name": "meta row",
+  "type": "frame",
+  "x": 2824,
+  "y": 7065,
+  "width": 1072,
+  "height": 20,
+  "rotation": 0,
+  "selrect": {
+    "x": 2824,
+    "y": 7065,
+    "width": 1072,
+    "height": 20,
+    "x1": 2824,
+    "y1": 7065,
+    "x2": 3896,
+    "y2": 7085
+  },
+  "points": [
+    {
+      "x": 2824,
+      "y": 7065
+    },
+    {
+      "x": 3896,
+      "y": 7065
+    },
+    {
+      "x": 3896,
+      "y": 7085
+    },
+    {
+      "x": 2824,
+      "y": 7085
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "28bf43e7-d506-80aa-8009-1c51072809a6",
+  "frameId": "28bf43e7-d506-80aa-8009-1c51072809a6",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "center",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "layoutItemHSizing": "fix",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 12,
+    "columnGap": 12
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "fix",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "row",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "r4": 0,
+  "fills": [],
+  "shapes": [
+    "28bf43e7-d506-80aa-8009-1c51072809d5",
+    "28bf43e7-d506-80aa-8009-1c51072809d6",
+    "28bf43e7-d506-80aa-8009-1c51072809d7",
+    "28bf43e7-d506-80aa-8009-1c51072809d8",
+    "28bf43e7-d506-80aa-8009-1c51072809d9",
+    "28bf43e7-d506-80aa-8009-1c51072809da",
+    "28bf43e7-d506-80aa-8009-1c51072809db",
+    "28bf43e7-d506-80aa-8009-1c51072809dc",
+    "28bf43e7-d506-80aa-8009-1c51072809dd",
+    "28bf43e7-d506-80aa-8009-1c51072809de"
+  ]
+}

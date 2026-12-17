@@ -1,0 +1,95 @@
+{
+  "id": "28bf43e7-d506-80aa-8009-1c50a8af42b6",
+  "name": "field Email",
+  "type": "frame",
+  "x": 1968,
+  "y": 7494.5,
+  "width": 304,
+  "height": 55,
+  "rotation": 0,
+  "selrect": {
+    "x": 1968,
+    "y": 7494.5,
+    "width": 304,
+    "height": 55,
+    "x1": 1968,
+    "y1": 7494.5,
+    "x2": 2272,
+    "y2": 7549.5
+  },
+  "points": [
+    {
+      "x": 1968,
+      "y": 7494.5
+    },
+    {
+      "x": 2272,
+      "y": 7494.5
+    },
+    {
+      "x": 2272,
+      "y": 7549.5
+    },
+    {
+      "x": 1968,
+      "y": 7549.5
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "28bf43e7-d506-80aa-8009-1c50a79cae64",
+  "frameId": "28bf43e7-d506-80aa-8009-1c50a79cae64",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 6,
+    "columnGap": 0
+  },
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "r4": 0,
+  "fills": [],
+  "shapes": [
+    "28bf43e7-d506-80aa-8009-1c50a8f20ff3",
+    "28bf43e7-d506-80aa-8009-1c50a8d32e63"
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "id": "28bf43e7-d506-80aa-8009-1c5108977346",
+  "name": "dot",
+  "type": "circle",
+  "x": 4710,
+  "y": 7179,
+  "width": 6,
+  "height": 6,
+  "rotation": 0,
+  "selrect": {
+    "x": 4710,
+    "y": 7179,
+    "width": 6,
+    "height": 6,
+    "x1": 4710,
+    "y1": 7179,
+    "x2": 4716,
+    "y2": 7185
+  },
+  "points": [
+    {
+      "x": 4710,
+      "y": 7179
+    },
+    {
+      "x": 4716,
+      "y": 7179
+    },
+    {
+      "x": 4716,
+      "y": 7185
+    },
+    {
+      "x": 4710,
+      "y": 7185
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "28bf43e7-d506-80aa-8009-1c5108977343",
+  "frameId": "28bf43e7-d506-80aa-8009-1c5108977343",
+  "flipX": null,
+  "flipY": null,
+  "layoutItemAbsolute": false,
+  "proportionLock": false,
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "strokes": [],
+  "proportion": 1,
+  "fills": [
+    {
+      "fillColor": "#f79009",
+      "fillOpacity": 1
+    }
+  ],
+  "pageId": "0f5e354e-2385-804c-8008-a9f55ccbf70b"
+}

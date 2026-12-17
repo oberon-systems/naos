@@ -1,0 +1,173 @@
+{
+  "id": "28bf43e7-d506-80aa-8009-1c544cc6aa29",
+  "name": "hint",
+  "type": "text",
+  "x": 16904,
+  "y": 1817,
+  "width": 592,
+  "height": 31,
+  "rotation": 0,
+  "selrect": {
+    "x": 16904,
+    "y": 1817,
+    "width": 592,
+    "height": 31,
+    "x1": 16904,
+    "y1": 1817,
+    "x2": 17496,
+    "y2": 1848
+  },
+  "points": [
+    {
+      "x": 16904,
+      "y": 1817
+    },
+    {
+      "x": 17496,
+      "y": 1817
+    },
+    {
+      "x": 17496,
+      "y": 1848
+    },
+    {
+      "x": 16904,
+      "y": 1848
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "28bf43e7-d506-80aa-8009-1c544cc6aa25",
+  "frameId": "28bf43e7-d506-80aa-8009-1c544cc6aa25",
+  "flipX": null,
+  "flipY": null,
+  "layoutItemAbsolute": false,
+  "growType": "auto-height",
+  "content": {
+    "type": "root",
+    "children": [
+      {
+        "type": "paragraph-set",
+        "children": [
+          {
+            "lineHeight": "1.4",
+            "fontStyle": "normal",
+            "children": [
+              {
+                "lineHeight": "1.4",
+                "fontStyle": "normal",
+                "typographyRefId": null,
+                "textTransform": "none",
+                "textAlign": "left",
+                "fontId": "gfont-inter-tight",
+                "fontSize": "11",
+                "fontWeight": "400",
+                "typographyRefFile": null,
+                "textDirection": "ltr",
+                "fontVariantId": "regular",
+                "textDecoration": "none",
+                "letterSpacing": "0",
+                "fills": [
+                  {
+                    "fillColor": "#98a2b3",
+                    "fillOpacity": 1
+                  }
+                ],
+                "fontFamily": "Inter Tight",
+                "text": "The browser VM runs Chromium and its MCP server only, nothing the agent can exec, and nothing in it outlives the Run. Every page reaches the agent as untrusted data; the MCP policy still decides which browser tools it may call."
+              }
+            ],
+            "typographyRefId": null,
+            "textTransform": "none",
+            "textAlign": "left",
+            "fontId": "gfont-inter-tight",
+            "fontSize": "11",
+            "fontWeight": "400",
+            "typographyRefFile": null,
+            "textDirection": "ltr",
+            "type": "paragraph",
+            "fontVariantId": "regular",
+            "textDecoration": "none",
+            "letterSpacing": "0",
+            "fills": [
+              {
+                "fillColor": "#98a2b3",
+                "fillOpacity": 1
+              }
+            ],
+            "fontFamily": "Inter Tight"
+          }
+        ]
+      }
+    ]
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "positionData": [
+    {
+      "x": 16904,
+      "y": 1830.6000002026558,
+      "width": 563.4625244140625,
+      "height": 12.800000190734863,
+      "x1": 0,
+      "y1": 0.800000011920929,
+      "x2": 563.4625244140625,
+      "y2": 13.600000202655792,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "The browser VM runs Chromium and its MCP server only, nothing the agent can exec, and nothing in it outlives the Run. "
+    },
+    {
+      "x": 16904,
+      "y": 1846,
+      "width": 509.1625061035156,
+      "height": 12.799999237060547,
+      "x1": 0,
+      "y1": 16.200000762939453,
+      "x2": 509.1625061035156,
+      "y2": 29,
+      "fontStyle": "normal",
+      "textTransform": "none",
+      "fontSize": "11px",
+      "fontWeight": "400",
+      "textDecoration": "none",
+      "letterSpacing": "normal",
+      "fills": [
+        {
+          "fillColor": "#98a2b3",
+          "fillOpacity": 1
+        }
+      ],
+      "direction": "ltr",
+      "fontFamily": "\"Inter Tight\"",
+      "text": "Every page reaches the agent as untrusted data; the MCP policy still decides which browser tools it may call."
+    }
+  ]
+}
