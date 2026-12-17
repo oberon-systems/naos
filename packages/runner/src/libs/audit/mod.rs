@@ -433,6 +433,18 @@ pub fn sandbox_failed(run_id: &str, sandbox: &str, reason: &str) {
     );
 }
 
+pub fn browser_started(run_id: &str) {
+    audit!(info, "browser_started", run_id = run_id);
+}
+
+pub fn browser_stopped(run_id: &str) {
+    audit!(info, "browser_stopped", run_id = run_id);
+}
+
+pub fn browser_failed(run_id: &str, reason: &str) {
+    audit!(warn, "browser_failed", run_id = run_id, reason = reason);
+}
+
 pub fn model_policy_configured(run_id: &str) {
     audit!(info, "model_policy_configured", run_id = run_id);
 }

@@ -2,6 +2,7 @@ pub mod a2a;
 pub mod agent;
 pub mod api;
 pub mod audit;
+pub mod browser;
 pub mod checkpoint;
 pub mod config;
 pub mod console;

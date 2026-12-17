@@ -111,6 +111,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         grants: Vec::new(),
         suspended: false,
         sandbox: None,
+        browser: None,
     }
 }
 

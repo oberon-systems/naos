@@ -26,6 +26,8 @@ use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 use crate::libs::a2a::A2aGate;
 use crate::libs::api::{BranchReport, DesiredRun};
 use crate::libs::audit;
+use crate::libs::browser::gate::BrowserGate;
+use crate::libs::browser::host::BrowserHost;
 use crate::libs::checkpoint::{self, COLLECTION_FAILED, MERGE_FAILED, SNAPSHOT_FAILED};
 use crate::libs::config::{prepare_private_dir, RuntimeConfig};
 use crate::libs::console::control;
@@ -216,6 +218,7 @@ pub struct RunGates {
     pub mcp: McpGate,
     pub model: ModelGate,
     pub a2a: A2aGate,
+    pub browser: BrowserGate,
 }
 
 pub struct QemuRuntime {
@@ -234,6 +237,7 @@ pub struct QemuRuntime {
     model_sessions: Mutex<HashMap<String, AbortHandle>>,
     checkpoints: Mutex<HashMap<String, CheckpointJob>>,
     sandboxes: Arc<SandboxHost>,
+    browsers: Arc<BrowserHost>,
     swept: tokio::sync::OnceCell<()>,
 }
 
@@ -276,6 +280,12 @@ impl QemuRuntime {
             qemu_img: config.qemu_img.clone(),
             virtiofsd: config.virtiofsd_binary.clone(),
         };
+        let browsers = BrowserHost::new(
+            host.clone(),
+            &config.vm_dir,
+            images.clone(),
+            Arc::clone(&source),
+        );
         let sandboxes = SandboxHost::new(host, config.vm_dir.clone(), images.clone(), source)?;
         Ok(Self {
             vm_dir: config.vm_dir.clone(),
@@ -292,6 +302,7 @@ impl QemuRuntime {
             model_sessions: Mutex::new(HashMap::new()),
             checkpoints: Mutex::new(HashMap::new()),
             sandboxes,
+            browsers,
             swept: tokio::sync::OnceCell::new(),
         })
     }
@@ -316,6 +327,7 @@ impl QemuRuntime {
                 self.wanted(run)?,
                 Arc::clone(&self.unsecured),
             )?,
+            browser: BrowserGate::from_snapshot(&run.id, run.browser.as_ref(), &self.browsers)?,
         };
         let granted: Vec<&str> = run
             .granted_policies()
@@ -809,7 +821,10 @@ impl Runtime for QemuRuntime {
     async fn list(&self) -> Result<Vec<LocalVm>, AgentError> {
         // A restarted runner lost the proxies of the sandboxes it ran, so they go first.
         self.swept
-            .get_or_try_init(|| self.sandboxes.sweep())
+            .get_or_try_init(|| async {
+                self.sandboxes.sweep().await?;
+                self.browsers.sweep().await
+            })
             .await?;
         scan(&self.vm_dir)
     }
@@ -1102,6 +1117,7 @@ impl QemuRuntime {
     }
 
     async fn stop_sandbox(&self, run_id: &str) -> Result<(), AgentError> {
+        self.browsers.stop(run_id).await?;
         self.sandboxes.stop(run_id).await
     }
 

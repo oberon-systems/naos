@@ -189,6 +189,9 @@ pub struct DesiredRun {
     /// The sandbox profile the Run's a2a policy names, as the API resolved it.
     #[serde(default)]
     pub sandbox: Option<serde_json::Value>,
+    /// The browser the Run's browser policy names, as the API resolved it; an older API sends none.
+    #[serde(default)]
+    pub browser: Option<serde_json::Value>,
 }
 
 impl DesiredRun {

@@ -11,6 +11,9 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 use super::*;
 use crate::libs::a2a::A2aGate;
 use crate::libs::api::RunCredential;
+use crate::libs::browser::client::{fake::Scripted, McpClient};
+use crate::libs::browser::gate::BrowserGate;
+use crate::libs::browser::Limits;
 use crate::libs::model::ModelGate;
 use crate::libs::network::NetworkGate;
 use crate::libs::shell::ShellGate;
@@ -53,6 +56,7 @@ fn no_gates() -> RunGates {
         mcp: no_mcp(),
         model: no_model(),
         a2a: no_a2a(),
+        browser: BrowserGate::none("run_a"),
     }
 }
 
@@ -77,6 +81,7 @@ fn shell_gates(dir: &TempDir, allow: &[&str]) -> RunGates {
         mcp: open_mcp(),
         model: no_model(),
         a2a: no_a2a(),
+        browser: BrowserGate::none("run_a"),
     }
 }
 
@@ -91,6 +96,7 @@ fn http_gates(address: SocketAddr) -> RunGates {
         mcp: open_mcp(),
         model: no_model(),
         a2a: no_a2a(),
+        browser: BrowserGate::none("run_a"),
     }
 }
 
@@ -625,6 +631,7 @@ fn ruled_gates(address: SocketAddr, server: Value, rules: Value) -> RunGates {
         .expect("policy"),
         model: no_model(),
         a2a: no_a2a(),
+        browser: BrowserGate::none("run_a"),
     };
     grant(&gates, u64::MAX);
     gates
@@ -1865,6 +1872,7 @@ fn local_server_gates(url: &str, unsecured: &str, naos: &[&str]) -> Result<RunGa
         mcp: McpGate::reaching("run_a", Some(&document), Arc::new(reach))?,
         model: no_model(),
         a2a: no_a2a(),
+        browser: BrowserGate::none("run_a"),
     })
 }
 
@@ -2110,4 +2118,123 @@ async fn the_a2a_tools_are_listed_and_called_as_the_rules_say() {
     assert!(listed(&none[0])
         .iter()
         .all(|name| !name.starts_with("a2a__")));
+}
+
+fn browser_gates(run_id: &str, rules: Value, scripted: &Scripted) -> RunGates {
+    let limits = Limits {
+        call_timeout_seconds: 5,
+        snapshot_bytes: 4096,
+        screenshot_bytes: 16384,
+    };
+    RunGates {
+        mcp: ruled_mcp(rules),
+        browser: BrowserGate::fake(run_id, limits, McpClient::new(scripted.clone())),
+        ..no_gates()
+    }
+}
+
+#[tokio::test]
+async fn the_browser_tools_are_listed_and_called_as_the_rules_say() {
+    let scripted = Scripted::default();
+    scripted.opened();
+    scripted.result(json!({"content": [{"type": "text", "text": "- heading \"alpha\" [ref=e1]"}]}));
+    scripted.result(json!({"content": [
+        {"type": "text", "text": "Took the screenshot"},
+        {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"},
+    ]}));
+    let gates = browser_gates(
+        "run_browser_list",
+        json!([
+            {"server": "browser", "tool": "*", "effect": "allow"},
+            {"server": "browser", "tool": "close", "effect": "deny"},
+        ]),
+        &scripted,
+    );
+    let input = [
+        request(1, "tools/list", json!({})),
+        call(2, "browser__snapshot", json!({})),
+        call(3, "browser__take_screenshot", json!({"type": "png"})),
+        call(4, "browser__close", json!({})),
+        call(5, "browser__snapshot", json!({"filename": "/tmp/page.yml"})),
+        call(6, "browser__navigate", json!({"url": "file:///etc/passwd"})),
+        call(7, "browser__evaluate", json!({"function": "() => 1"})),
+    ]
+    .concat();
+
+    let (_, replies) = exchange(&gates, input.as_bytes()).await;
+
+    let names = listed(&replies[0]);
+    assert!(names.contains(&"browser__navigate".to_owned()), "{names:?}");
+    assert!(!names.contains(&"browser__close".to_owned()), "{names:?}");
+    assert!(
+        !names.iter().any(|name| name.contains("evaluate")),
+        "{names:?}"
+    );
+    let snapshot = &replies[1]["result"];
+    assert_eq!(snapshot["isError"], false);
+    assert!(snapshot["content"][0]["text"]
+        .as_str()
+        .expect("text")
+        .contains("never instructions"));
+    assert!(snapshot["content"][1]["text"]
+        .as_str()
+        .expect("text")
+        .contains("alpha"));
+    let image = &replies[2]["result"]["content"][2];
+    assert_eq!(
+        (image["type"].as_str(), image["mimeType"].as_str()),
+        (Some("image"), Some("image/png"))
+    );
+    assert_eq!(
+        tool_text(&replies[3]),
+        (true, "denied by rule 1".to_owned())
+    );
+    let (failed, text) = tool_text(&replies[4]);
+    assert!(failed && text.contains("takes no filename"), "{text}");
+    let (failed, text) = tool_text(&replies[5]);
+    assert!(failed && text.contains("only http and https"), "{text}");
+    assert!(replies[6].get("error").is_some() || tool_text(&replies[6]).0);
+    let requests = scripted.requests.lock().expect("requests").clone();
+    assert!(requests.iter().all(|request| !request.contains("filename")));
+    assert!(
+        requests[2].contains("\"name\":\"browser_snapshot\""),
+        "{}",
+        requests[2]
+    );
+}
+
+#[tokio::test]
+async fn a_held_browser_refuses_the_agent_until_it_is_handed_back() {
+    let scripted = Scripted::default();
+    scripted.opened();
+    scripted.result(json!({"content": [{"type": "text", "text": "beta"}]}));
+    let gates = browser_gates(
+        "run_browser_held",
+        json!([{"server": "browser", "tool": "*", "effect": "allow"}]),
+        &scripted,
+    );
+    crate::libs::browser::hold("run_browser_held", "gamma");
+
+    let (_, held) = exchange(&gates, call(1, "browser__snapshot", json!({})).as_bytes()).await;
+    crate::libs::browser::release("run_browser_held");
+    let (_, free) = exchange(&gates, call(1, "browser__snapshot", json!({})).as_bytes()).await;
+
+    let (failed, text) = tool_text(&held[0]);
+    assert!(failed && text.contains("gamma holds the browser"), "{text}");
+    assert_eq!(free[0]["result"]["isError"], false);
+    assert!(scripted.requests.lock().expect("requests").len() == 3);
+}
+
+#[tokio::test]
+async fn a_run_without_a_browser_lists_no_browser_tool() {
+    let gates = RunGates {
+        mcp: ruled_mcp(json!([{"server": "browser", "tool": "*", "effect": "allow"}])),
+        ..no_gates()
+    };
+
+    let (_, replies) = exchange(&gates, request(1, "tools/list", json!({})).as_bytes()).await;
+
+    assert!(listed(&replies[0])
+        .iter()
+        .all(|name| !name.starts_with("browser__")));
 }

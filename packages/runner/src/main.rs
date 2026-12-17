@@ -98,6 +98,11 @@ async fn serve(config: Config) -> Result<(), AgentError> {
             tokio::time::sleep(SHIP_INTERVAL).await;
         }
     });
+    tokio::spawn(libs::browser::view::serve(
+        config.api_url.clone(),
+        CredentialStore::new(&config.state_dir),
+        config.runtime.vm_dir.clone(),
+    ));
     tokio::spawn(content::serve(
         config.api_url.clone(),
         CredentialStore::new(&config.state_dir),
