@@ -1700,6 +1700,71 @@ check_unknown_agent() {
     done
 }
 
+# A Run that serves answers A2A on vsock port 5000 and runs each task with its agent headless;
+# without a model goose ends the task at once, which is enough to see it ran.
+check_a2a_guest() {
+    local disk="$TEMP_DIR/runs/images/sha256-${digest#sha256:}.qcow2" vm
+    local cid=$((100000 + RANDOM))
+    local session='{"agent":"goose","a2a_serve":{"max_tasks":1,"task_timeout_seconds":120}}'
+    qemu-system-x86_64 -enable-kvm -cpu host -m 2048 -smp 2 \
+        -drive "file=$disk,if=virtio,snapshot=on" \
+        -fw_cfg "name=opt/naos/session,string=${session//,/,,}" \
+        -device "vhost-vsock-pci,guest-cid=$cid" \
+        -nic none -display none -serial null \
+        -serial "file:$TEMP_DIR/a2a-guest.log" </dev/null &
+    vm=$!
+    if ! "$VENV/bin/python" - "$cid" <<'EOF'; then
+import json, socket, sys, time
+
+cid = int(sys.argv[1])
+
+def exchange(head, body=b""):
+    deadline = time.monotonic() + 240
+    while True:
+        try:
+            with socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM) as sock:
+                sock.settimeout(30)
+                sock.connect((cid, 5000))
+                sock.sendall(head + body)
+                raw = b""
+                while data := sock.recv(65536):
+                    raw += data
+            return json.loads(raw.partition(b"\r\n\r\n")[2])
+        except (OSError, ValueError):
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+def rpc(method, params):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    head = (
+        "POST / HTTP/1.1\r\nHost: agent\r\nContent-Type: application/json\r\n"
+        f"A2A-Version: 1.0\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    )
+    return exchange(head.encode(), body)
+
+card = exchange(b"GET /.well-known/agent-card.json HTTP/1.1\r\nHost: agent\r\nConnection: close\r\n\r\n")
+assert card["name"] == "naos-goose", card
+message = {"role": "ROLE_USER", "messageId": "a2atask_alpha", "parts": [{"text": "say hi"}]}
+task = rpc("SendMessage", {"message": message})["result"]["task"]
+deadline = time.monotonic() + 180
+while task["status"]["state"] in ("TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"):
+    assert time.monotonic() < deadline, task
+    time.sleep(2)
+    task = rpc("GetTask", {"id": task["id"]})["result"]
+assert "exitCode" in task["metadata"], task
+assert "goose" in task["artifacts"][0]["parts"][0]["text"], task
+assert rpc("CancelTask", {"id": task["id"]})["error"]["code"] == -32002
+print("a2a guest:", task["status"]["state"], task["metadata"]["exitCode"])
+EOF
+        kill "$vm" 2>/dev/null
+        wait "$vm" 2>/dev/null
+        fail "the serving agent did not answer over vsock"
+    fi
+    kill "$vm" 2>/dev/null
+    wait "$vm" 2>/dev/null || true
+}
+
 # Every agent a profile can name, at most two Runs at a time.
 check_agents() {
     local first second typing
@@ -1795,6 +1860,9 @@ EOF
 
     echo "booting the image without an agent it has..."
     check_unknown_agent
+
+    echo "serving the agent of a Run over vsock..."
+    check_a2a_guest
 }
 
 # Claude Code logs in with the mounted token of a subscription, which the gateway passes on as it
