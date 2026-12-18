@@ -562,7 +562,8 @@ curl -fsS "$api/api/v1/policies" -d '{"kind": "network", "document": {"allow": [
 
 The API resolves the document into its canonical form before storing it, so
 equivalent documents share one digest and therefore one id. Ids carry the kind:
-`mntpol_`, `netpol_`, `shellpol_`, `mcppol_`, `modelpol_`, `a2apol_`.
+`mntpol_`, `netpol_`, `shellpol_`, `mcppol_`, `modelpol_`, `a2apol_`,
+`browserpol_`.
 
 A policy may carry a `name`, lowercase letters, digits, `.`, `_` and `-`, at
 most 64 characters and unique within its kind. Nothing overwrites a stored
@@ -572,9 +573,9 @@ document that already has one. An unnamed policy takes the name of a later
 `POST` with the same document, and `policy_named` records it.
 
 A Run names a policy per kind under `spec.mounts`, `spec.network`, `spec.shell`,
-`spec.mcp`, `spec.model` and `spec.a2a`, and the spec never changes after that.
-An unset `a2a` is left out of the stored spec and of every answer, so a spec
-stored before the kind keeps its digest.
+`spec.mcp`, `spec.model`, `spec.a2a` and `spec.browser`, and the spec never
+changes after that. An unset `a2a` or `browser` is left out of the stored spec
+and of every answer, so a spec stored before the kind keeps its digest.
 `spec.model` is required: a VM gets its model gateway only when it boots
 ([12](12-model-gateway.md#transport)), so a Run without one could never take
 a model later, and `POST /runs` answers 422. A profile may leave it out, but a
@@ -589,7 +590,8 @@ a2a document in [08](08-mcp-gate.md#a2a). A Run with an `a2a` policy takes
 the sandbox profile its peer names as it stands then
 ([Sandbox profiles](#sandbox-profiles)), and a name no profile holds answers
 422 `sandbox_profile_not_found`; its remote peers take their registry entries
-([A2A agents](#a2a-agents)).
+([A2A agents](#a2a-agents)). The browser document, and how a Run takes
+it, is in [17](17-browser.md#browser-policy).
 
 `GET /policies` lists the policies newest first, `limit` (1 to 100, default
 100) at a time from `offset`; `kind` narrows it to one kind, and `q` to the
@@ -1242,6 +1244,9 @@ WS   /api/v1/runners/{runner_id}/wake                        runner token
   documents, the limits and the `branch_key`. `branches` lists the keys the
   runner keeps: those it reported and those its Runs are about to build. It
   drops every other branch no sandbox holds.
+- A Run with a `browser` policy also carries `browser`: the policy as the
+  Run took it, with the image and its url, the runtime, the network document
+  and the limits ([17](17-browser.md#browser-policy)).
 - `PUT .../branches/{key}` reports one branch: the profile, the image and
   recipe digests, `status`, `size_bytes`, `exit_code`, `log_tail`,
   `built_at` and `used_at`.

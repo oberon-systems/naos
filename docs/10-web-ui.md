@@ -83,8 +83,13 @@ Views:
   with how each ended; a refused request names its code in words. The
   Policies page carries the grant window, set by a user holding
   `policies.write` ([08](08-mcp-gate.md#grants));
-- profiles: the form and the New Run dialog pick an `a2a` policy beside the
-  other five, and a profile stored without one reads as none;
+- profiles: the form and the New Run dialog pick an `a2a` and a `browser`
+  policy beside the other five, and a profile stored without one reads as
+  none;
+- browser ([17](17-browser.md#web-ui)): the `browser` policy form picks a
+  sandbox image and a network policy and asks the limits in KiB. A Run with
+  a browser policy carries a `Browser` tab, for a user holding
+  `runs.operate`, with the live screen, `Take over` and `Hand back`;
 - sandboxes ([15](15-sandbox.md)): the Sandboxes page, after Profiles, lists
   the sandbox profiles with their image, recipe digest, networks, runtime and
   branches, filtered by used and unused and found by name or image, and the

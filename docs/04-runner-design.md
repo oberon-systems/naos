@@ -21,6 +21,9 @@ console-server
 diff-manager
 sandbox-host
 a2a-gate
+browser-host
+browser-gate
+browser-view
 reconciler
 audit-log
 ```
@@ -31,6 +34,12 @@ asked for it. `a2a-gate` is the per-Run `a2a` server the MCP broker serves
 ([08](08-mcp-gate.md#a2a)). Both are described in [15](15-sandbox.md); the
 remote agents `a2a-gate` also reaches, one network gate each, are in
 [16](16-a2a-agents.md).
+
+`browser-host` boots the browser VM of a Run on its first call,
+`browser-gate` is the per-Run `browser` server the MCP broker serves, and
+`browser-view` relays the screen and the operator's input between the
+browser's DevTools and the API. All three are described in
+[17](17-browser.md).
 
 ## Responsibilities
 

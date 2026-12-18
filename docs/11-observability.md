@@ -102,6 +102,8 @@ describe, so a change and its event land or fail together.
 | `a2a_agent_card_fetched` | operator | `name`, the `digest` of the card read and the `runner_id` that read it |
 | `a2a_agent_card_pinned` | operator | `name` and the pinned `digest` |
 | `console_attached` | operator | none; the Run is `run_id` |
+| `browser_taken` | operator | none; the Run is `run_id` ([17](17-browser.md#audit)) |
+| `browser_handed_back` | operator | `reason`: `handed back` or `the viewer left` |
 | `grant_refused` | runner | `grant_id` and the `code` a request was refused with on arrival |
 | `grant_allowed` | operator | `grant_id`, `kind`, `mode` and `expires_at`, null unless timed |
 | `grant_denied` | operator | `grant_id` |
@@ -134,7 +136,8 @@ and `reason`, and `grant_used` says a `once` grant spent its call
 `sandbox_started`, `sandbox_stopped` and `sandbox_failed` follow the
 sandbox of a Run ([15](15-sandbox.md#audit)); the two task events also follow
 the tasks of remote agents, with `skill` `message`
-([16](16-a2a-agents.md#audit)).
+([16](16-a2a-agents.md#audit)). `browser_started`, `browser_stopped` and
+`browser_failed` follow the browser VM of a Run ([17](17-browser.md#audit)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
 them. An event that names a Run this runner never held, or that fails

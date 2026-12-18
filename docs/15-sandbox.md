@@ -51,6 +51,10 @@ the host alone. It runs every task as root, and its skills are `exec`,
 `read_file` and `http` to a service inside the sandbox. The session the
 runner passes in `fw_cfg` sets `max_jobs`, `job_timeout` and `output_bytes`.
 
+The same image boots in role `browser` for the browser of a Run: Chromium
+and Playwright MCP, without `naos-sandboxd` or docker
+([17](17-browser.md#browser-vm)).
+
 ## Sandbox profiles
 
 A sandbox profile is a named preset an operator keeps in the API and the web

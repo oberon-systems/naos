@@ -114,6 +114,15 @@ proxy, and decides plain http by the rules of local servers
 to each request on the host, and the agent's `network` policy never applies:
 the VM sends no byte to the remote agent itself.
 
+### Browser egress
+
+The browser VM of a Run ([17](17-browser.md)) reaches out like a sandbox
+does, through `naos-egress` and the runner's proxy, on an egress port of its
+own. Its gate is built from the network policy its browser policy names, and
+a browser policy without one reaches no host. Its decisions are audited
+under the Run; the agent's own `network` policy never applies to the
+browser.
+
 ## Decision order
 
 `send` spends a request from the budget, authorizes the destination, then issues

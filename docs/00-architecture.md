@@ -28,6 +28,8 @@ Each Run gets:
   ([15](15-sandbox.md));
 - optionally remote A2A agents of the registry as peers, reached from the
   host with a pinned card ([16](16-a2a-agents.md));
+- optionally a browser in a disposable VM of its own, driven over MCP and
+  taken over by an operator ([17](17-browser.md));
 - console;
 - audit trail.
 

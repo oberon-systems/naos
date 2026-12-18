@@ -88,6 +88,7 @@ else. Every tool belongs to a server, the name a [rule](#rules) uses:
 | `secrets__list`, `secrets__get` | `secrets` | a rule allows `list` or `get` | [Secrets](#secrets) |
 | `grants__request`, `grants__list` | `grants` | a rule allows `request` or `list` | [Grants](#grants) |
 | `a2a__peers`, `a2a__send`, `a2a__get`, `a2a__cancel` | `a2a` | the `a2a` policy names a peer and a rule could allow the tool | [A2A](#a2a) |
+| `browser__navigate`, `browser__snapshot` and 10 more | `browser` | the Run has a `browser` policy and a rule could allow the tool | [17](17-browser.md#tools) |
 | `<server>__<tool>` | `<server>` | the server lists it | [External servers](#external-servers) |
 
 A tool is listed only when some rule could allow a call of it as well. A Run
