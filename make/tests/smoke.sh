@@ -2372,6 +2372,28 @@ EOF
         fail "an unused browser image was not deleted"
 }
 
+# A Run serves its agent under a name to the Runs holding a policy its serve accepts: the
+# accepted policy stays while the serve names it, and both go once nothing holds them.
+check_a2a_serve_api() {
+    local caller serving document
+    caller="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "a2a", "document": {"peers": [{"name": "rev", "run": "reviewer"}]}}' | field id)"
+    serving="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "a2a", "document": {"serve": {"name": "reviewer", "accept": ["$caller"]}}}
+EOF
+    )"
+    document="$(acurl -fsS "$api/api/v1/policies/$serving")"
+    grep -q '"task_timeout_seconds": *600' <<<"$document" ||
+        fail "the serving policy does not hold its default limits"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$caller")" = 409 ] ||
+        fail "an a2a policy a serve accepts was deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$serving")" = 204 ] ||
+        fail "a serving a2a policy nothing holds was not deleted"
+    [ "$(image_status -X DELETE "$api/api/v1/policies/$caller")" = 204 ] ||
+        fail "an a2a policy no serve accepts any more was not deleted"
+}
+
 # The sandbox image as the runner fetches it: from the stub when it is local, else released.
 register_sandbox() {
     local sum url manifest
@@ -3247,6 +3269,7 @@ check_image_delete
 check_policy_delete
 check_sandbox_api
 check_browser_api
+check_a2a_serve_api
 credentials="$(first_line mcp_credentials_updated)"
 if [ -z "$credentials" ] || [ "$credentials" -gt "$(first_line vm_created)" ]; then
     echo "the vm started before its mcp gate held the credentials" >&2
