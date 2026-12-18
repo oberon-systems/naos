@@ -464,6 +464,19 @@ API: dict[str, Schema] = {
     "console_typing": Schema(
         {"view": _text, "mode": _one_of("direct")}, _data(_typing), optional=frozenset({"mode"})
     ),
+    "a2a_run_task_sent": Schema(
+        {"task_id": _text, "serving_run_id": _text, "peer": _text, "served": _text},
+        _data(lambda d: _joined(f"{d['peer']} \u2192 {d['served']}", str(d["serving_run_id"]))),
+    ),
+    "a2a_run_task_taken": Schema(
+        {"task_id": _text, "caller_run_id": _text},
+        _data(lambda d: f"from {d['caller_run_id']}"),
+    ),
+    "a2a_run_task_ended": Schema(
+        {"task_id": _text, "state": _text},
+        _data(lambda d: str(d["state"])),
+        lambda d: d["state"] == "failed",
+    ),
     "browser_taken": Schema({}, lambda row: "the agent's browser calls wait"),
     "browser_handed_back": Schema({"reason": _text}, _data(lambda d: str(d["reason"]))),
     "runner_registered": Schema({}, lambda row: "enrollment token"),
