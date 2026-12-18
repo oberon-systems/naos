@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, case, col, delete, func, or_, select
 
-from naos_api import a2a_agents, audit, browser, mcp_servers, sandboxes
+from naos_api import a2a_agents, a2a_runs, audit, browser, mcp_servers, sandboxes
 from naos_api.a2a import A2aPolicyIn, A2aSandboxPeer, resolve_a2a_policy
 from naos_api.browser import BrowserPolicyIn
 from naos_api.errors import NotFoundError, PolicyBusyError, PolicyError, PolicyNameError
@@ -140,8 +140,9 @@ def create_a2a_policy(
                 f"a2a peer {peer.name} names sandbox profile {peer.sandbox}, which does not exist",
                 code="sandbox_profile_not_found",
             )
-    document = resolved.model_dump(mode="json")
+    document = resolved.document()
     a2a_agents.check_agents(session, document)
+    a2a_runs.check_accept(session, document)
     return _store(session, PolicyKind.A2A, document, name)
 
 
@@ -303,6 +304,10 @@ def delete_policy(session: Session, policy_id: str) -> None:
     if named:
         names = ", ".join(profile.name for profile in named)
         parts.append(f"named by {_plural(len(named), 'sandbox profile')}: {names}")
+    callers = a2a_runs.accepting(session, policy_id)
+    if callers:
+        names = ", ".join(policy.name or policy.id for policy in callers)
+        parts.append(f"accepted by {_plural(len(callers), 'a2a policy', 'a2a policies')}: {names}")
     browsers = browsers_naming(session, policy_id)
     if browsers:
         names = ", ".join(policy.name or policy.id for policy in browsers)

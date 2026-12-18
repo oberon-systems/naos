@@ -1,9 +1,11 @@
+import json
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
-from pydantic import BaseModel, Field, StrictInt, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StrictInt, model_validator
 
 from naos_api import (
+    a2a_runs,
     audit,
     checkpoints,
     consoles,
@@ -13,11 +15,12 @@ from naos_api import (
     runners,
     sandboxes,
 )
+from naos_api.a2a import PeerName
 from naos_api.auth import require_enrollment, require_runner
 from naos_api.clock import NowDep
 from naos_api.images.agents import Console
 from naos_api.lifecycle import RunStatus
-from naos_api.models import MAX_INT, Lease
+from naos_api.models import MAX_INT, A2aRunTask, Lease
 from naos_api.routes.checkpoints import CheckpointSummary
 from naos_api.routes.deps import (
     ConsoleLimitDep,
@@ -229,6 +232,45 @@ class HeartbeatOut(BaseModel):
     direct_console: DirectConsoleOut | None = None
 
 
+def _small(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    if data is not None and len(json.dumps(data)) > a2a_runs.MAX_TEXT:
+        raise ValueError(f"data is over {a2a_runs.MAX_TEXT} bytes")
+    return data
+
+
+TaskText = Annotated[str, Field(max_length=a2a_runs.MAX_TEXT)]
+TaskData = Annotated[dict[str, Any] | None, AfterValidator(_small)]
+
+
+class A2aTaskIn(StrictModel):
+    peer: PeerName
+    text: TaskText
+    data: TaskData = None
+
+
+class A2aReportIn(StrictModel):
+    state: Literal["working", "completed", "failed", "canceled"]
+    output: TaskText | None = None
+    output_data: TaskData = None
+    error: Annotated[str, Field(max_length=a2a_runs.MAX_ERROR)] | None = None
+
+
+class A2aTaskOut(BaseModel):
+    id: str
+    peer: str
+    served: str
+    state: str
+    output: str | None
+    output_data: dict[str, Any] | None
+    error: str | None
+    created_at: int
+    ended_at: int | None
+
+    @classmethod
+    def of(cls, task: A2aRunTask) -> Self:
+        return cls.model_validate(task, from_attributes=True)
+
+
 class DesiredRunOut(BaseModel):
     id: str
     status: RunStatus
@@ -248,6 +290,8 @@ class DesiredRunOut(BaseModel):
     sandbox: dict[str, Any] | None = None
     # The browser the Run's browser policy lets it start, as the Run took it.
     browser: dict[str, Any] | None = None
+    # The tasks other Runs handed to the agent this Run serves, open ones only.
+    a2a_tasks: list[dict[str, Any]] = []
 
 
 class DesiredStateOut(BaseModel):
@@ -342,6 +386,7 @@ def desired_runs(
                 suspended=item.suspended,
                 sandbox=item.sandbox,
                 browser=item.browser,
+                a2a_tasks=item.a2a_tasks,
             )
             for item in desired
         ],
@@ -494,6 +539,60 @@ def report_console(
     if wanted is None:
         return ConsoleOut(offset=held)
     return ConsoleOut(offset=held, cols=wanted.cols, rows=wanted.rows)
+
+
+TaskId = Annotated[str, Path(pattern=r"^a2atask_[0-9a-f]{32}$")]
+
+
+# The agent of this Run hands a task to the agent another Run serves; its runner is woken.
+@router.post("/{runner_id}/runs/{run_id}/a2a/tasks", status_code=201)
+def send_a2a_task(
+    request: Request,
+    run_id: str,
+    body: A2aTaskIn,
+    principal: PrincipalDep,
+    session: SessionDep,
+    now: NowDep,
+) -> A2aTaskOut:
+    task = a2a_runs.send(session, principal.runner_id, run_id, body.peer, body.text, body.data, now)
+    request.app.state.wake_hub.wake_all()
+    return A2aTaskOut.of(task)
+
+
+@router.get("/{runner_id}/runs/{run_id}/a2a/tasks/{task_id}")
+def read_a2a_task(
+    run_id: str, task_id: TaskId, principal: PrincipalDep, session: SessionDep, now: NowDep
+) -> A2aTaskOut:
+    return A2aTaskOut.of(a2a_runs.read(session, principal.runner_id, run_id, task_id, now))
+
+
+@router.post("/{runner_id}/runs/{run_id}/a2a/tasks/{task_id}/cancel")
+def cancel_a2a_task(
+    request: Request,
+    run_id: str,
+    task_id: TaskId,
+    principal: PrincipalDep,
+    session: SessionDep,
+    now: NowDep,
+) -> A2aTaskOut:
+    task = a2a_runs.cancel(session, principal.runner_id, run_id, task_id, now)
+    request.app.state.wake_hub.wake_all()
+    return A2aTaskOut.of(task)
+
+
+# The runner of a serving Run says where a task it was handed stands.
+@router.put("/{runner_id}/runs/{run_id}/a2a/served/{task_id}")
+def report_a2a_task(
+    run_id: str,
+    task_id: TaskId,
+    body: A2aReportIn,
+    principal: PrincipalDep,
+    session: SessionDep,
+    now: NowDep,
+) -> A2aTaskOut:
+    fields = body.model_dump(exclude={"state"})
+    task = a2a_runs.report(session, principal.runner_id, run_id, task_id, body.state, fields, now)
+    return A2aTaskOut.of(task)
 
 
 @router.put("/{runner_id}/branches/{key}", status_code=204)

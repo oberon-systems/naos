@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import a2a_agents, audit, browser, mcp_servers, sandboxes
+from naos_api import a2a_agents, a2a_runs, audit, browser, mcp_servers, sandboxes
 from naos_api.a2a import A2aPolicyIn, resolve_a2a_policy, sandbox_names
 from naos_api.audit import Actor
 from naos_api.clock import now_ts
@@ -32,6 +32,7 @@ from naos_api.lifecycle import (
 from naos_api.mcp import McpPolicyIn, resolve_mcp_policy
 from naos_api.model import ModelPolicyIn, resolve_model_policy
 from naos_api.models import (
+    A2aRunTask,
     ConsoleChunk,
     ConsoleSize,
     ConsoleTicket,
@@ -520,6 +521,7 @@ RUN_DEPENDENTS = (
     RunPolicy,
     RunSandbox,
     RunA2a,
+    A2aRunTask,
     RunBrowser,
     Merge,
     RunCheckpoint,
@@ -540,6 +542,7 @@ def delete_run(session: Session, run_id: str) -> None:
         )
     for table in RUN_DEPENDENTS:
         session.exec(delete(table).where(col(table.run_id) == run_id))
+    a2a_runs.delete_served(session, run_id)
     session.exec(delete(Run).where(col(Run.id) == run_id))
     audit.record(
         session, "run_deleted", actor="operator", run_id=run_id, seq=run.seq, status=str(run.status)
@@ -589,7 +592,7 @@ def _edited(kind: PolicyKind, edited: Edited) -> dict[str, Any]:
     if kind is PolicyKind.MODEL and isinstance(edited, ModelPolicyIn):
         return resolve_model_policy(edited).model_dump(mode="json")
     if kind is PolicyKind.A2A and isinstance(edited, A2aPolicyIn):
-        return resolve_a2a_policy(edited).model_dump(mode="json")
+        return resolve_a2a_policy(edited).document()
     raise PolicyError(f"the document is not a {kind} policy", code="policy_kind_mismatch")
 
 
@@ -648,6 +651,7 @@ def change_policy(
     elif kind is PolicyKind.A2A:
         # The Run has no a2a column: its document and policy live in run_a2a.
         document = a2a_agents.snapshot(session, rules)
+        a2a_runs.check_accept(session, document)
         current = a2a.document if a2a else None
         values = {}
         check_grants(run.mcp_document, model, harness, document)

@@ -1,13 +1,13 @@
 import hashlib
 import secrets
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Self
 from uuid import uuid4
 
 from sqlmodel import Session, col, delete, func, or_, select, update
 
-from naos_api import audit, grants, runs, sandboxes, suspensions
+from naos_api import a2a_runs, audit, grants, runs, sandboxes, suspensions
 from naos_api.errors import InvalidTransitionError, LeaseError, NotFoundError
 from naos_api.images.agents import Console
 from naos_api.images.service import check_image, consoles_of
@@ -114,6 +114,7 @@ class DesiredRun:
     suspended: bool
     sandbox: dict[str, Any] | None = None
     browser: dict[str, Any] | None = None
+    a2a_tasks: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _live_lease(session: Session, runner_id: str, now: int | None = None) -> Lease | None:
@@ -651,6 +652,7 @@ def desired_state(
                 suspended=run.id in suspended,
                 sandbox=_sandbox(session, run),
                 browser=_browser(session, run),
+                a2a_tasks=a2a_runs.serving_tasks(session, run, now),
             )
         )
     session.commit()

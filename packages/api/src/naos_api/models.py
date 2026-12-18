@@ -415,6 +415,30 @@ class RunA2a(SQLModel, table=True):
     created_at: int = Field(default_factory=now_ts)
 
 
+# A task the agent of one Run hands to the agent another Run serves; `run_id` is the caller.
+class A2aRunTask(SQLModel, table=True):
+    __tablename__ = "a2a_run_tasks"
+
+    id: str = Field(primary_key=True)
+    run_id: str = Field(index=True)
+    serving_run_id: str = Field(index=True)
+    peer: str
+    served: str
+    state: str
+    text: str
+    data: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    output: str | None = None
+    output_data: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    error: str | None = None
+    cancel: bool = False
+    timeout_seconds: int
+    created_at: int = Field(default_factory=now_ts)
+    updated_at: int = Field(default_factory=now_ts)
+    ended_at: int | None = None
+
+
 # The browser a Run may start, as its browser policy stood when the Run was created.
 class RunBrowser(SQLModel, table=True):
     __tablename__ = "run_browsers"
