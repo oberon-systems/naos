@@ -82,6 +82,12 @@ install -m 0755 "$files/naos-mcp" /usr/local/bin/naos-mcp
 rm -f /usr/local/bin/claude
 install -m 0755 "$files/naos-claude" /usr/local/bin/claude
 install -m 0755 "$files/naos-mcpd" /usr/local/bin/naos-mcpd
+install -m 0755 "$files/naos-a2ad" /usr/local/bin/naos-a2ad
+install -m 0755 "$files/naos-a2a" /etc/init.d/naos-a2a
+# The task command of each agent uses flags of its pinned CLI; their help still has to name them.
+help=$(mktemp -d)
+HOME=$help /usr/local/bin/naos-a2ad --check
+rm -rf "$help"
 install -m 0755 "$files/naos-models" /usr/local/bin/naos-models
 /usr/local/bin/naos-models --check-gemini "$agents/node_modules/@google/gemini-cli/bundle"
 install -m 0755 "$files/naos-model" /etc/init.d/naos-model
@@ -93,6 +99,7 @@ install -m 0644 "$files/tmux.conf" /etc/tmux.conf
 rc-update add naos-secrets default
 rc-update add naos-gates default
 rc-update add naos-session default
+rc-update add naos-a2a default
 rc-update add naos-model default
 rc-update add naos-resize default
 

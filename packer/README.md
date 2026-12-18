@@ -31,7 +31,8 @@ packer/agents/files/npm/               the agents from npm, package.json and its
 packer/agents/files/install.sh         packages, agents, default instructions
 packer/agents/files/AGENTS.md          default instructions for every agent
 packer/agents/files/naos-mcpd          shares the gate port between MCP clients
-packer/tests/                          tests of naos-mcpd and naos-models (they need node), Claude Code settings
+packer/agents/files/naos-a2ad          serves the agent to other Runs, one headless task at a time
+packer/tests/                          tests of naos-mcpd, naos-a2ad and naos-models (they need node), Claude Code settings
 packer/agents/files/seal.sh            removes sshd, host keys and passwords
 .github/workflows/image.yml            validate on pull request, release on tag
 ```
@@ -146,6 +147,7 @@ A Run then names the image by `id` and `digest` in its spec; [05 - VM and QEMU](
 | Mods | [Flightdeck](https://github.com/scasella/claude-flightdeck) for Claude Code, the files of `flightdeck_commit` in `packer/agents/pins.auto.pkrvars.hcl`, fetched by that full commit id and checked against it |
 | Gates | `naos-gates` gives `naos` the port `naos.mcp` and runs `naos-mcpd`, a Node script that shares the port between all MCP clients ([docs/08](../docs/08-mcp-gate.md#transport)); `naos-mcp` connects an agent to it |
 | Session | `naos-session` starts tmux session `agent` as `naos`, running the agent named in fw_cfg `opt/naos/session`; without that agent it says so on `ttyS1` and powers off. `GOOSE_PROVIDER` and `GOOSE_MODEL` come from `model_api` and `model` of the same entry, the models of Codex, Gemini CLI, Kimi Code, OpenCode and Pi from `models` ([docs/05](../docs/05-vm-and-qemu.md#agent)) |
+| Served | when the session carries `a2a_serve`, `naos-a2a` runs `naos-a2ad` as `naos`, an A2A agent on vsock port 5000 that runs each task with the Run's agent headless in the workspace, one at a time, at most `max_tasks` open and each ended after `task_timeout_seconds`; the build fails when a pinned agent no longer names a flag its task command uses |
 | Secrets | `naos-secrets` shows each mounted secret named in `secret_mounts` of the same entry as a read-only file at its path, before the session starts |
 | Console | a login on `hvc0` attaches to the `agent` session |
 | Sealed | sshd removed from the runlevels, host keys deleted, `root` and `naos` locked, only `lo` configured |

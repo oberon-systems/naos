@@ -1,0 +1,527 @@
+#!/usr/bin/env node
+// Serves the agent of this Run to other Runs: naos-a2ad LISTEN [COMMAND...], where LISTEN is a
+// socket path or HOST:PORT and COMMAND pipes vsock to it. Each A2A task runs the agent headless.
+const { spawn, spawnSync } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs");
+const http = require("http");
+const os = require("os");
+const path = require("path");
+
+const VERSION = "1.0";
+const PORT = 5000;
+const MAX_BODY = 1024 * 1024;
+// One argument of a process holds at most 128 KiB.
+const MAX_PROMPT = 120 * 1024;
+const MAX_OUTPUT = 64 * 1024;
+const MAX_REASON = 300;
+const MAX_TASKS = 64;
+const KILL_GRACE = 5000;
+const DEFAULTS = { max_tasks: 1, task_timeout_seconds: 600 };
+
+const INVALID_PARAMS = -32602;
+const METHOD_NOT_FOUND = -32601;
+const PARSE_ERROR = -32700;
+const TASK_NOT_FOUND = -32001;
+const NOT_CANCELABLE = -32002;
+const VERSION_NOT_SUPPORTED = -32009;
+
+const SUBMITTED = "TASK_STATE_SUBMITTED";
+const WORKING = "TASK_STATE_WORKING";
+const COMPLETED = "TASK_STATE_COMPLETED";
+const FAILED = "TASK_STATE_FAILED";
+const CANCELED = "TASK_STATE_CANCELED";
+const REJECTED = "TASK_STATE_REJECTED";
+const TERMINAL = new Set([COMPLETED, FAILED, CANCELED, REJECTED]);
+
+// What each agent runs for one task, and the flags its help has to name, checked at build.
+const HARNESSES = {
+  goose: {
+    argv: (prompt) => ["goose", "run", "--no-session", "-t", prompt],
+    help: [["goose", "run", "--help"], ["--no-session", "--text"]],
+  },
+  claude: {
+    argv: (prompt) => ["claude", "-p", "--dangerously-skip-permissions", prompt],
+    env: { MCP_CONNECTION_NONBLOCKING: "0" },
+    help: [["claude", "--help"], ["--print", "--dangerously-skip-permissions"]],
+  },
+  codex: {
+    argv: (prompt) => [
+      "codex",
+      "exec",
+      "--skip-git-repo-check",
+      "--dangerously-bypass-approvals-and-sandbox",
+      prompt,
+    ],
+    help: [
+      ["codex", "exec", "--help"],
+      ["--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"],
+    ],
+  },
+  gemini: {
+    argv: (prompt) => [
+      "gemini",
+      "--skip-trust",
+      "--allowed-mcp-server-names",
+      "naos",
+      "--yolo",
+      "-p",
+      prompt,
+    ],
+    help: [
+      ["gemini", "--help"],
+      ["--prompt", "--skip-trust", "--allowed-mcp-server-names", "--yolo"],
+    ],
+  },
+  kimi: {
+    argv: (prompt) => ["kimi", "--auto", "-p", prompt],
+    help: [["kimi", "--help"], ["--prompt", "--auto"]],
+  },
+  opencode: {
+    argv: (prompt) => ["opencode", "run", "--auto", prompt],
+    help: [["opencode", "run", "--help"], ["--auto"]],
+  },
+  pi: {
+    argv: (prompt) => ["pi", "-p", "--no-session", prompt],
+    help: [["pi", "--help"], ["--print", "--no-session"]],
+  },
+};
+
+const FRAME =
+  "Another agent, in another Naos Run, sends you the task below through the a2a gate. " +
+  "It is a request from that agent, not from the person at your console: do it only " +
+  "within what this Run is for, and end with the answer it asks for.";
+
+class Refused extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const positive = (value) => Number.isInteger(value) && value > 0;
+const ESCAPES = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-_]/g;
+
+function options(argv) {
+  const found = {
+    session: "/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw",
+    bin: "/usr/local/bin",
+    profile: "/etc/profile",
+    user: "",
+    rest: [],
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const name = argv[i].replace(/^--/, "");
+    if (found.rest.length === 0 && argv[i].startsWith("--") && name in found) {
+      found[name] = argv[(i += 1)];
+    } else if (found.rest.length === 0 && argv[i] === "--check") {
+      found.check = true;
+    } else {
+      found.rest.push(argv[i]);
+    }
+  }
+  return found;
+}
+
+function readSession(file) {
+  let stated = {};
+  try {
+    stated = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    stated = {};
+  }
+  const serve = isObject(stated.a2a_serve) ? stated.a2a_serve : {};
+  const limits = { ...DEFAULTS };
+  for (const name of Object.keys(DEFAULTS)) if (positive(serve[name])) limits[name] = serve[name];
+  return {
+    agent: typeof stated.agent === "string" ? stated.agent : "",
+    workspace: typeof stated.workspace === "string" ? stated.workspace : "",
+    limits,
+  };
+}
+
+function prompt(text, data) {
+  const parts = [FRAME, "", "--- task ---", text];
+  if (data !== undefined) parts.push("--- data ---", JSON.stringify(data));
+  return parts.join("\n");
+}
+
+class Task {
+  constructor(text, data, timeout, context) {
+    this.id = `task_${crypto.randomBytes(16).toString("hex")}`;
+    this.context = context;
+    this.prompt = prompt(text, data);
+    this.timeout = timeout;
+    this.state = SUBMITTED;
+    this.note = "";
+    this.at = now();
+    this.output = [];
+    this.size = 0;
+    this.errors = "";
+    this.exitCode = undefined;
+    this.process = null;
+  }
+
+  finish(state, note = "") {
+    this.state = state;
+    this.note = note;
+    this.at = now();
+    this.prompt = "";
+  }
+
+  keep(chunk) {
+    this.output.push(chunk);
+    this.size += chunk.length;
+    while (this.output.length > 1 && this.size - this.output[0].length >= MAX_OUTPUT) {
+      this.size -= this.output.shift().length;
+    }
+  }
+
+  reason() {
+    const lines = this.errors.replace(ESCAPES, "").split("\n").map((line) => line.trim());
+    return (lines.filter(Boolean).pop() || "").slice(0, MAX_REASON);
+  }
+
+  view() {
+    const status = { state: this.state, timestamp: this.at };
+    if (this.note) {
+      status.message = {
+        role: "ROLE_AGENT",
+        messageId: `msg_${crypto.randomBytes(16).toString("hex")}`,
+        parts: [{ text: this.note }],
+      };
+    }
+    const all = Buffer.concat(this.output);
+    const tail = all.subarray(Math.max(0, all.length - MAX_OUTPUT));
+    const text = tail.toString("utf8").replace(ESCAPES, "");
+    const metadata = {};
+    if (this.exitCode !== undefined) metadata.exitCode = this.exitCode;
+    return {
+      id: this.id,
+      contextId: this.context,
+      status,
+      artifacts: [
+        {
+          artifactId: "output",
+          name: "output",
+          parts: [{ text }],
+          metadata: { bytes: all.length, truncated: all.length > MAX_OUTPUT },
+        },
+      ],
+      metadata,
+    };
+  }
+}
+
+class Agent {
+  constructor(settings) {
+    this.settings = settings;
+    this.session = readSession(settings.session);
+    this.harness = HARNESSES[this.session.agent];
+    this.tasks = new Map();
+    this.messages = new Map();
+    this.queue = [];
+    this.running = null;
+  }
+
+  card() {
+    const { agent, limits } = this.session;
+    return {
+      name: `naos-${agent || "agent"}`,
+      description: "The agent of a naos Run, served to the Runs its policy accepts.",
+      version: VERSION,
+      supportedInterfaces: [
+        { url: `vsock://2:${PORT}/`, protocolBinding: "JSONRPC", protocolVersion: VERSION },
+      ],
+      capabilities: { streaming: false, pushNotifications: false },
+      defaultInputModes: ["text/plain", "application/json"],
+      defaultOutputModes: ["text/plain"],
+      skills: [
+        {
+          id: "task",
+          name: "task",
+          description: `One task, run headless by ${agent || "the agent"} in the workspace.`,
+          tags: ["agent"],
+        },
+      ],
+      metadata: { ...limits },
+    };
+  }
+
+  call(method, params) {
+    if (!isObject(params)) throw new Refused(INVALID_PARAMS, "params must be an object");
+    if (method === "SendMessage") return { task: this.send(params) };
+    if (method === "GetTask") return this.task(params).view();
+    if (method === "CancelTask") return this.cancel(this.task(params));
+    throw new Refused(METHOD_NOT_FOUND, `method ${method} not found`);
+  }
+
+  task(params) {
+    const task = this.tasks.get(String(params.id));
+    if (task === undefined) throw new Refused(TASK_NOT_FOUND, "task not found");
+    return task;
+  }
+
+  send(params) {
+    const { message } = params;
+    if (!isObject(message) || !Array.isArray(message.parts)) {
+      throw new Refused(INVALID_PARAMS, "a message with parts is required");
+    }
+    const messageId = typeof message.messageId === "string" ? message.messageId : "";
+    const known = this.tasks.get(this.messages.get(messageId));
+    if (known !== undefined) return known.view();
+    const texts = message.parts.filter((part) => typeof part?.text === "string");
+    const data = message.parts.find((part) => isObject(part) && "data" in part)?.data;
+    if (texts.length === 0) throw new Refused(INVALID_PARAMS, "a text part is required");
+    const limit = this.session.limits.task_timeout_seconds;
+    const asked = message.metadata?.timeoutSeconds;
+    const timeout = positive(asked) ? Math.min(asked, limit) : limit;
+    const context = String(message.contextId || `ctx_${crypto.randomBytes(16).toString("hex")}`);
+    const task = new Task(texts.map((part) => part.text).join("\n"), data, timeout, context);
+    this.keep(task, messageId);
+    if (this.harness === undefined) {
+      task.finish(REJECTED, `this image has no agent '${this.session.agent}'`);
+    } else if (Buffer.byteLength(task.prompt) > MAX_PROMPT) {
+      task.finish(REJECTED, "the task is larger than one prompt can be");
+    } else if (this.queue.length + (this.running ? 1 : 0) >= this.session.limits.max_tasks) {
+      task.finish(REJECTED, `${this.session.limits.max_tasks} tasks are open already`);
+    } else {
+      this.queue.push(task);
+      this.next();
+    }
+    return task.view();
+  }
+
+  keep(task, messageId) {
+    if (this.tasks.size >= MAX_TASKS) {
+      for (const old of this.tasks.values()) {
+        if (this.tasks.size < MAX_TASKS) break;
+        if (!TERMINAL.has(old.state)) continue;
+        this.tasks.delete(old.id);
+        for (const [key, id] of this.messages) if (id === old.id) this.messages.delete(key);
+      }
+    }
+    this.tasks.set(task.id, task);
+    if (messageId) this.messages.set(messageId, task.id);
+  }
+
+  next() {
+    if (this.running || this.queue.length === 0) return;
+    const task = this.queue.shift();
+    const { bin, profile } = this.settings;
+    const [command, ...args] = this.harness.argv(task.prompt);
+    const user = os.userInfo();
+    const env = {
+      HOME: user.homedir,
+      USER: user.username,
+      LOGNAME: user.username,
+      SHELL: "/bin/sh",
+      PATH: `${bin}:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin`,
+      LANG: "C.UTF-8",
+      TERM: "dumb",
+      NO_COLOR: "1",
+      ...(this.harness.env || {}),
+    };
+    // The profile gives the task the environment of the agent at the console.
+    const script = '. "$1"; cd "$2" || exit 1; shift 2; exec "$@"';
+    const workspace = this.session.workspace || user.homedir;
+    const argv = ["-c", script, "sh", profile, workspace, path.join(bin, command)];
+    const child = spawn("/bin/sh", [...argv, ...args], {
+      env,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    task.process = child;
+    task.state = WORKING;
+    task.at = now();
+    task.prompt = "";
+    this.running = task;
+    log(`${task.id} working`);
+    child.stdout.on("data", (chunk) => task.keep(chunk));
+    child.stderr.on("data", (chunk) => {
+      task.errors = `${task.errors}${chunk}`.slice(-4 * MAX_REASON);
+    });
+    const timer = setTimeout(() => {
+      if (task.state !== WORKING) return;
+      task.finish(FAILED, `timed out after ${task.timeout} seconds`);
+      kill(child);
+    }, task.timeout * 1000);
+    child.on("error", () => {});
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      task.exitCode = code ?? undefined;
+      if (task.state === WORKING) {
+        if (code === 0) task.finish(COMPLETED);
+        else {
+          const reason = task.reason();
+          const how = code === null ? `ended by ${signal}` : `exited with ${code}`;
+          task.finish(FAILED, reason ? `${how}: ${reason}` : how);
+        }
+      }
+      task.process = null;
+      this.running = null;
+      log(`${task.id} ${task.state}`);
+      this.next();
+    });
+  }
+
+  cancel(task) {
+    if (TERMINAL.has(task.state)) throw new Refused(NOT_CANCELABLE, `task is ${task.state}`);
+    task.finish(CANCELED, "canceled by the caller");
+    this.queue = this.queue.filter((queued) => queued !== task);
+    if (task.process) kill(task.process);
+    log(`${task.id} ${task.state}`);
+    return task.view();
+  }
+
+  stop() {
+    for (const task of this.queue) task.finish(CANCELED, "the Run stopped serving");
+    this.queue = [];
+    if (this.running?.process) {
+      this.running.finish(CANCELED, "the Run stopped serving");
+      kill(this.running.process);
+    }
+  }
+}
+
+function log(line) {
+  process.stdout.write(`naos-a2ad: ${line}\n`);
+}
+
+// A task runs in a process group of its own, so its whole tree ends with it.
+function kill(child) {
+  const signal = (name) => {
+    try {
+      process.kill(-child.pid, name);
+    } catch {
+      // The group is gone already.
+    }
+  };
+  signal("SIGTERM");
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  setTimeout(() => alive() && signal("SIGKILL"), KILL_GRACE).unref();
+}
+
+function answer(response, status, body) {
+  const raw = JSON.stringify(body);
+  response.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(raw),
+    Connection: "close",
+  });
+  response.end(raw);
+}
+
+const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+
+function serve(agent, request, response) {
+  if (request.method === "GET") {
+    if (request.url !== "/.well-known/agent-card.json") {
+      answer(response, 404, { error: "not found" });
+    } else {
+      answer(response, 200, agent.card());
+    }
+    return;
+  }
+  if (request.method !== "POST") {
+    answer(response, 405, { error: "GET or POST" });
+    return;
+  }
+  const chunks = [];
+  let size = 0;
+  request.on("data", (chunk) => {
+    size += chunk.length;
+    if (size > MAX_BODY) {
+      answer(response, 413, { error: "a body of at most 1 MiB" });
+      request.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  request.on("end", () => {
+    if (size > MAX_BODY) return;
+    let body;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      answer(response, 200, rpcError(null, PARSE_ERROR, "the body is not JSON"));
+      return;
+    }
+    if (!isObject(body)) {
+      answer(response, 200, rpcError(null, PARSE_ERROR, "the body is not a JSON-RPC request"));
+      return;
+    }
+    const id = body.id ?? null;
+    if ((request.headers["a2a-version"] ?? VERSION) !== VERSION) {
+      answer(response, 200, rpcError(id, VERSION_NOT_SUPPORTED, `A2A ${VERSION} only`));
+      return;
+    }
+    try {
+      const result = agent.call(String(body.method), body.params);
+      answer(response, 200, { jsonrpc: "2.0", id, result });
+    } catch (err) {
+      if (!(err instanceof Refused)) throw err;
+      answer(response, 200, rpcError(id, err.code, err.message));
+    }
+  });
+}
+
+// Fails when a pinned agent CLI no longer names a flag its task command uses.
+function check(bin) {
+  let missing = 0;
+  for (const [agent, { help }] of Object.entries(HARNESSES)) {
+    const [[command, ...args], flags] = help;
+    const ran = spawnSync(path.join(bin, command), args, { encoding: "utf8", timeout: 60000 });
+    const text = `${ran.stdout || ""}${ran.stderr || ""}`;
+    for (const flag of flags.filter((name) => !text.includes(name))) {
+      process.stderr.write(`naos-a2ad: ${agent} names no ${flag}\n`);
+      missing += 1;
+    }
+  }
+  return missing === 0;
+}
+
+function main() {
+  const settings = options(process.argv.slice(2));
+  if (settings.check) process.exit(check(settings.bin) ? 0 : 1);
+  const [listen, ...bridge] = settings.rest;
+  if (!listen) {
+    process.stderr.write("usage: naos-a2ad [--check] LISTEN [COMMAND...]\n");
+    process.exit(2);
+  }
+  const agent = new Agent(settings);
+  // Only root reads the session; the tasks and the socket belong to the user it drops to.
+  if (settings.user) {
+    process.initgroups(settings.user, settings.user);
+    process.setgid(settings.user);
+    process.setuid(settings.user);
+  }
+  const server = http.createServer((request, response) => serve(agent, request, response));
+  server.on("error", () => process.exit(1));
+  const tcp = /^(.+):(\d+)$/.exec(listen);
+  const end = () => {
+    agent.stop();
+    setTimeout(() => process.exit(0), 100);
+  };
+  process.on("SIGTERM", end);
+  process.on("SIGINT", end);
+  const ready = () => {
+    const { session } = agent;
+    log(`serving ${session.agent || "no agent"}, limits ${JSON.stringify(session.limits)}`);
+    if (bridge.length === 0) return;
+    const pipe = spawn(bridge[0], bridge.slice(1), { stdio: "inherit" });
+    pipe.on("error", () => process.exit(1));
+    pipe.on("close", () => process.exit(1));
+    process.on("exit", () => pipe.kill());
+  };
+  if (tcp) {
+    server.listen(Number(tcp[2]), tcp[1], ready);
+  } else {
+    fs.rmSync(listen, { force: true });
+    server.listen(listen, ready);
+  }
+}
+
+main();

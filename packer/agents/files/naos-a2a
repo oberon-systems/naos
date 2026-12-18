@@ -1,0 +1,40 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+# shellcheck disable=SC2034  # openrc reads $description itself
+#
+# Serves the agent of this Run to other Runs on vsock port 5000, when the session says the
+# Run serves; naos-a2ad reads the session as root, then runs each task headless as naos.
+
+description="Serve the agent of this Run to other Runs"
+session_config=/sys/firmware/qemu_fw_cfg/by_name/opt/naos/session/raw
+pidfile=/run/naos-a2a.pid
+socket=/run/naos-a2a/sock
+log=/var/log/naos-a2ad.log
+
+depend() {
+    need localmount
+    after modules naos-workspace naos-gates naos-model naos-session
+}
+
+start() {
+    if ! grep -q '"a2a_serve"' "$session_config" 2> /dev/null; then
+        einfo "The Run serves its agent to no other Run"
+        return 0
+    fi
+    modprobe vmw_vsock_virtio_transport 2> /dev/null || true
+    checkpath -d -o naos:naos -m 0700 /run/naos-a2a
+    checkpath -f -o naos:naos -m 0600 "$log"
+    ebegin "Serving the agent to other Runs"
+    start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
+        --stdout "$log" --stderr "$log" \
+        --exec /usr/local/bin/naos-a2ad -- --user naos "$socket" \
+        /usr/bin/socat VSOCK-LISTEN:5000,fork,reuseaddr "UNIX-CONNECT:$socket"
+    eend $?
+}
+
+stop() {
+    [ -f "$pidfile" ] || return 0
+    ebegin "Stopping the agent server"
+    start-stop-daemon --stop --pidfile "$pidfile"
+    eend $?
+}
