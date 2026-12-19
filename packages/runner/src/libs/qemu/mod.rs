@@ -140,7 +140,7 @@ pub fn argv(
     paths: &VmPaths,
     runtime: &RuntimeSpec,
     workspace: Option<WorkspaceMode>,
-    model_cid: Option<u32>,
+    guest_cid: Option<u32>,
     secrets: bool,
     console: Console,
 ) -> Vec<OsString> {
@@ -269,8 +269,8 @@ pub fn argv(
             ]);
         }
     }
-    // The model gateway: each guest connection is its own vsock stream to the runner.
-    if let Some(cid) = model_cid {
+    // The model gateway and a served agent: each connection is its own vsock stream.
+    if let Some(cid) = guest_cid {
         args.extend(["-device".into(), format!("vhost-vsock-pci,guest-cid={cid}")]);
     }
     args.into_iter().map(OsString::from).collect()

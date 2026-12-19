@@ -1668,3 +1668,23 @@ async fn a_vm_qemu_stopped_on_its_own_is_left_alone() {
         ["query-status", "query-status"]
     );
 }
+
+#[tokio::test]
+async fn only_a_serving_run_tells_its_guest_to_serve() {
+    let mut run = run_of(IMAGE);
+    assert!(session_of(&run).await.get("a2a_serve").is_none());
+
+    run.policies.insert(
+        "a2a".into(),
+        Some(json!({"peers": [], "max_tasks": 4, "serve": {
+            "name": "reviewer", "accept": ["a2apol_alpha"], "max_tasks": 2, "task_timeout_seconds": 300,
+        }})),
+    );
+    assert_eq!(
+        serve_of(&run),
+        Some(json!({"max_tasks": 2, "task_timeout_seconds": 300}))
+    );
+    run.policies
+        .insert("a2a".into(), Some(json!({"peers": [], "max_tasks": 4})));
+    assert_eq!(serve_of(&run), None);
+}

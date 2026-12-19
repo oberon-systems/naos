@@ -7,6 +7,7 @@ use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Notify;
 use tracing_subscriber::EnvFilter;
 
+use libs::a2a::runs::ApiTasks;
 use libs::agent::Agent;
 use libs::api::HttpApi;
 use libs::audit::{self, Spool};
@@ -77,7 +78,11 @@ async fn serve(config: Config) -> Result<(), AgentError> {
     config.prepare()?;
     audit::install(Spool::new(&config.state_dir));
     let api = HttpApi::new(config.api_url.clone())?;
-    let runtime = QemuRuntime::new(&config.runtime)?;
+    let tasks = ApiTasks::new(
+        HttpApi::new(config.api_url.clone())?,
+        CredentialStore::new(&config.state_dir),
+    );
+    let runtime = QemuRuntime::new(&config.runtime)?.with_tasks(Arc::new(tasks));
     let mut agent = Agent::new(&config, api, runtime, Box::new(HttpImages::new()?));
     let mut shipper = Shipper::new(
         HttpApi::new(config.api_url.clone())?,

@@ -23,8 +23,9 @@ use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio_vsock::{VsockAddr, VsockListener, VMADDR_CID_ANY};
 
+use crate::libs::a2a::runs::{self, RunTasks, Unreachable};
 use crate::libs::a2a::A2aGate;
-use crate::libs::api::{BranchReport, DesiredRun};
+use crate::libs::api::{BranchReport, DesiredRun, ServedTask};
 use crate::libs::audit;
 use crate::libs::browser::gate::BrowserGate;
 use crate::libs::browser::host::BrowserHost;
@@ -41,6 +42,7 @@ use crate::libs::network::{NetworkGate, Unsecured};
 use crate::libs::overlay::merge::{Decision, Outcome};
 use crate::libs::overlay::{self, Diff};
 use crate::libs::qemu::{self, VmPaths, WorkspaceMode, PROCESS_PREFIX};
+use crate::libs::sandbox::client::{Client, Vsock};
 use crate::libs::sandbox::host::{SandboxHost, Share, Wanted};
 use crate::libs::sandbox::{Host, Snapshot};
 use crate::libs::secrets::{self, link};
@@ -167,6 +169,12 @@ struct VmMeta {
     digest: String,
     #[serde(default)]
     model_cid: Option<u32>,
+    /// The guest CID of a Run that serves its agent and has no model gateway to share one with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    a2a_cid: Option<u32>,
+    /// The guest was started serving its agent to other Runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    serving: bool,
     /// The host workspace a writable Run was laid over, where its diff reads the host's side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workspace: Option<PathBuf>,
@@ -179,7 +187,14 @@ struct VmMeta {
 struct Devices<'a> {
     workspace: Option<&'a Workspace>,
     model_cid: Option<u32>,
+    a2a_cid: Option<u32>,
     mounts: &'a BTreeMap<String, String>,
+}
+
+/// The worker that hands a serving Run's tasks to its guest, and the tasks it is to work on.
+struct Served {
+    tasks: watch::Sender<Vec<ServedTask>>,
+    task: AbortHandle,
 }
 
 /// The connection to the secret mount of one VM; its values last as long as the task.
@@ -235,6 +250,8 @@ pub struct QemuRuntime {
     gates: Mutex<HashMap<String, Arc<RunGates>>>,
     sessions: Mutex<HashMap<String, AbortHandle>>,
     model_sessions: Mutex<HashMap<String, AbortHandle>>,
+    served: Mutex<HashMap<String, Served>>,
+    runs: Arc<dyn RunTasks>,
     checkpoints: Mutex<HashMap<String, CheckpointJob>>,
     sandboxes: Arc<SandboxHost>,
     browsers: Arc<BrowserHost>,
@@ -300,11 +317,20 @@ impl QemuRuntime {
             gates: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             model_sessions: Mutex::new(HashMap::new()),
+            served: Mutex::new(HashMap::new()),
+            runs: Arc::new(Unreachable),
             checkpoints: Mutex::new(HashMap::new()),
             sandboxes,
             browsers,
             swept: tokio::sync::OnceCell::new(),
         })
+    }
+
+    /// The API routes the Runs of this runtime hand tasks to each other through.
+    #[must_use]
+    pub fn with_tasks(mut self, runs: Arc<dyn RunTasks>) -> Self {
+        self.runs = runs;
+        self
     }
 
     /// Admission check and gate registration: an unusable policy fails the run before an image is
@@ -326,6 +352,7 @@ impl QemuRuntime {
                 policy("a2a"),
                 self.wanted(run)?,
                 Arc::clone(&self.unsecured),
+                Arc::clone(&self.runs),
             )?,
             browser: BrowserGate::from_snapshot(&run.id, run.browser.as_ref(), &self.browsers)?,
         };
@@ -444,6 +471,9 @@ impl QemuRuntime {
         if let Some(session) = self.model_sessions.lock().expect("sessions").remove(run_id) {
             session.abort();
         }
+        if let Some(served) = self.served.lock().expect("served").remove(run_id) {
+            served.task.abort();
+        }
         self.drop_copy(run_id);
         if let Some(gates) = gates {
             gates.mcp.close();
@@ -462,7 +492,41 @@ impl QemuRuntime {
         self.attach_mcp(vm, paths, Arc::clone(&gates));
         self.attach_model(vm, paths, gates);
         self.attach_secrets(vm, paths);
+        self.attach_served(run, vm, paths);
         self.share_values(run);
+    }
+
+    /// Hands the worker of a serving Run the tasks the API lists now, starting it on the first.
+    fn attach_served(&self, run: &DesiredRun, vm: &LocalVm, paths: &VmPaths) {
+        let mut served = self.served.lock().expect("served");
+        if let Some(held) = served
+            .get(&vm.run_id)
+            .filter(|held| !held.task.is_finished())
+        {
+            held.tasks.send_replace(run.a2a_tasks.clone());
+            return;
+        }
+        if run.a2a_tasks.is_empty() {
+            return;
+        }
+        let guest = read_meta(&paths.dir)
+            .filter(|meta| meta.serving)
+            .and_then(|meta| meta.model_cid.or(meta.a2a_cid))
+            .map(|cid| Client::new(Vsock(cid)));
+        let (tasks, wanted) = watch::channel(run.a2a_tasks.clone());
+        let task = tokio::spawn(runs::serve(
+            vm.run_id.clone(),
+            guest,
+            Arc::clone(&self.runs),
+            wanted,
+        ));
+        served.insert(
+            vm.run_id.clone(),
+            Served {
+                tasks,
+                task: task.abort_handle(),
+            },
+        );
     }
 
     /// Connects to the secret mount of a VM that has one. A read in the guest hangs for good once
@@ -713,14 +777,18 @@ impl QemuRuntime {
         let &Devices {
             workspace,
             model_cid,
+            a2a_cid,
             mounts,
         } = devices;
+        let serve = serve_of(run);
         let meta = VmMeta {
             vm_id: vm_id.to_owned(),
             run_id: run.id.clone(),
             image_id: run.spec.image.id.clone(),
             digest: run.spec.image.digest.clone(),
             model_cid,
+            a2a_cid,
+            serving: serve.is_some(),
             workspace: workspace
                 .filter(|workspace| workspace.mode == WorkspaceMode::ReadWrite)
                 .map(|workspace| workspace.host.clone()),
@@ -731,7 +799,7 @@ impl QemuRuntime {
             &serde_json::to_vec(&meta).map_err(runtime_error)?,
         )?;
         let models = models_of(run);
-        let session = json!({
+        let mut session = json!({
             "run_id": run.id,
             "vm_id": vm_id,
             "agent": run.spec.harness,
@@ -745,6 +813,10 @@ impl QemuRuntime {
             "secret_mounts": secrets::listed(mounts),
             "claude_token": subscription_of(run, mounts),
         });
+        // The guest's naos-a2a starts on the key alone, so a Run that does not serve has none.
+        if let Some(serve) = serve {
+            session["a2a_serve"] = serve;
+        }
         write_private(&paths.session(), session.to_string().as_bytes())?;
 
         let spec = &run.spec.runtime;
@@ -793,7 +865,7 @@ impl QemuRuntime {
             paths,
             &run.spec.runtime,
             workspace.map(|workspace| workspace.mode),
-            model_cid,
+            model_cid.or(a2a_cid),
             !mounts.is_empty(),
             run.console,
         );
@@ -1030,6 +1102,12 @@ impl QemuRuntime {
         } else {
             None
         };
+        let a2a_cid = if model_cid.is_none() && serve_of(run).is_some() {
+            check_vhost_vsock()?;
+            Some(random_cid()?)
+        } else {
+            None
+        };
         // Before the image download, like every other part of the Run that can be refused.
         let mounts = self.mounts_of(run)?;
         let digest = run.spec.image.digest.clone();
@@ -1061,6 +1139,7 @@ impl QemuRuntime {
                 &Devices {
                     workspace: workspace.as_ref(),
                     model_cid,
+                    a2a_cid,
                     mounts: &mounts,
                 },
             )
@@ -1556,6 +1635,15 @@ fn workspace_of(run: &DesiredRun) -> Result<Option<Workspace>, AgentError> {
 
 /// The models of the Run and the API each speaks to the guest, in the order of the policy,
 /// with the start model of the Run's agent first: each agent starts on the first it can use.
+/// What the guest's naos-a2ad is told when the Run's a2a policy serves its agent to other Runs.
+fn serve_of(run: &DesiredRun) -> Option<Value> {
+    let serve = run.policies.get("a2a")?.as_ref()?.get("serve")?;
+    Some(json!({
+        "max_tasks": serve["max_tasks"],
+        "task_timeout_seconds": serve["task_timeout_seconds"],
+    }))
+}
+
 fn models_of(run: &DesiredRun) -> Vec<Value> {
     let policy = run.policies.get("model").and_then(Option::as_ref);
     let providers = policy
@@ -1649,7 +1737,7 @@ pub(crate) fn check_vhost_vsock() -> Result<(), AgentError> {
         .map(drop)
         .map_err(|err| {
             AgentError::Runtime(format!(
-                "a model policy or a sandbox needs read and write access to {VHOST_VSOCK} ({err}), \
+                "a model policy, a sandbox or a served agent needs read and write access to {VHOST_VSOCK} ({err}), \
                  see docs/host/vhost-vsock.md"
             ))
         })

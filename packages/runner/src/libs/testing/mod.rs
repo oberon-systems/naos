@@ -112,6 +112,7 @@ pub fn desired_run(id: &str, status: RunStatus) -> DesiredRun {
         suspended: false,
         sandbox: None,
         browser: None,
+        a2a_tasks: Vec::new(),
     }
 }
 

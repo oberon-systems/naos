@@ -91,6 +91,11 @@ impl<D: Dial> Client<D> {
             "messageId": random_hex(8)?,
             "parts": [{"data": data}],
         });
+        self.send_message(message).await
+    }
+
+    /// Hands the agent one whole message; a message id it saw before answers with that task.
+    pub async fn send_message(&self, message: Value) -> Result<Value, AgentError> {
         let params = json!({"message": message, "configuration": {"returnImmediately": true}});
         let mut result = self.call("SendMessage", params).await?;
         result

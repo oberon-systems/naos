@@ -192,6 +192,45 @@ pub struct DesiredRun {
     /// The browser the Run's browser policy names, as the API resolved it; an older API sends none.
     #[serde(default)]
     pub browser: Option<serde_json::Value>,
+    /// The open tasks other Runs handed to the agent this Run serves; an older API sends none.
+    #[serde(default)]
+    pub a2a_tasks: Vec<ServedTask>,
+}
+
+/// One task another Run's agent handed to the agent of a serving Run.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ServedTask {
+    pub id: String,
+    pub state: String,
+    pub text: String,
+    #[serde(default)]
+    pub data: Option<serde_json::Value>,
+    #[serde(default)]
+    pub cancel: bool,
+    pub timeout_seconds: u64,
+}
+
+/// A task between Runs as the API holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunTask {
+    pub id: String,
+    pub state: String,
+    #[serde(default)]
+    pub output: Option<String>,
+    #[serde(default)]
+    pub output_data: Option<serde_json::Value>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// What the runner of a serving Run says about a task it was handed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskReport {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 impl DesiredRun {
@@ -471,6 +510,76 @@ impl HttpApi {
             .timeout(timeout)
             .json(body);
         Self::send::<serde_json::Value>(request).await.map(|_| ())
+    }
+
+    fn task_url(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        tail: &[&str],
+    ) -> Result<Url, AgentError> {
+        let mut segments = vec![credentials.runner_id.as_str(), "runs", run_id, "a2a"];
+        segments.extend_from_slice(tail);
+        self.url(&segments)
+    }
+
+    /// Hands a task of this Run's agent to the agent another Run serves under `peer`'s name.
+    pub async fn send_task(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        peer: &str,
+        text: &str,
+        data: Option<&serde_json::Value>,
+    ) -> Result<RunTask, AgentError> {
+        let request = self
+            .client
+            .post(self.task_url(credentials, run_id, &["tasks"])?)
+            .bearer_auth(&credentials.token)
+            .json(&serde_json::json!({"peer": peer, "text": text, "data": data}));
+        Self::send(request).await
+    }
+
+    pub async fn read_task(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        task_id: &str,
+    ) -> Result<RunTask, AgentError> {
+        let request = self
+            .client
+            .get(self.task_url(credentials, run_id, &["tasks", task_id])?)
+            .bearer_auth(&credentials.token);
+        Self::send(request).await
+    }
+
+    pub async fn cancel_task(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        task_id: &str,
+    ) -> Result<RunTask, AgentError> {
+        let request = self
+            .client
+            .post(self.task_url(credentials, run_id, &["tasks", task_id, "cancel"])?)
+            .bearer_auth(&credentials.token);
+        Self::send(request).await
+    }
+
+    /// Says where a task the serving Run was handed stands; an ended task stays as it ended.
+    pub async fn report_task(
+        &self,
+        credentials: &Credentials,
+        run_id: &str,
+        task_id: &str,
+        report: &TaskReport,
+    ) -> Result<RunTask, AgentError> {
+        let request = self
+            .client
+            .put(self.task_url(credentials, run_id, &["served", task_id])?)
+            .bearer_auth(&credentials.token)
+            .json(report);
+        Self::send(request).await
     }
 
     async fn failure(response: Response) -> AgentError {

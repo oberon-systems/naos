@@ -581,3 +581,101 @@ fn an_agent_whose_interface_is_off_its_card_host_is_refused() {
 
     assert!(A2aGate::with_backend("run_a", Some(&policy), None).is_err());
 }
+
+fn run_gate(api: &Arc<runs::tests::FakeTasks>) -> A2aGate {
+    let policy = json!({"peers": [{"name": "reviewer", "run": "review"}], "max_tasks": 1});
+    A2aGate::with_runs("run_a", &policy, Arc::clone(api) as Arc<dyn RunTasks>)
+}
+
+#[tokio::test]
+async fn a_task_for_another_run_goes_through_the_api_and_its_answer_is_marked() {
+    let api = Arc::new(runs::tests::FakeTasks::default());
+    let gate = run_gate(&api);
+    let mut done = runs::tests::held("a2atask_alpha", "completed");
+    done.output = Some("looks fine".into());
+    api.answer(Ok(runs::tests::held("a2atask_alpha", "submitted")));
+    api.answer(Ok(done));
+
+    let sent = send_to(
+        &gate,
+        json!({"peer": "reviewer", "text": "review alpha", "input": {"path": "beta"}, "wait_seconds": 2}),
+    )
+    .await;
+
+    assert_eq!(sent["state"], COMPLETED);
+    assert_eq!(sent["run"], "review");
+    assert_eq!(sent["output"], "looks fine");
+    assert!(sent["untrusted"]
+        .as_str()
+        .expect("marked")
+        .contains("another run serving review"));
+    assert!(sent.get("skill").is_none());
+    let calls = api.calls();
+    assert_eq!(
+        calls[0],
+        json!({"send": "run_a", "peer": "reviewer", "text": "review alpha", "data": {"path": "beta"}})
+    );
+    assert_eq!(calls[1], json!({"read": "run_a", "task": "a2atask_alpha"}));
+    let listed = parsed(gate.call("peers", json!({})).await);
+    assert_eq!(listed[0]["run"], "review");
+}
+
+#[tokio::test]
+async fn a_refused_task_for_another_run_is_worded_and_holds_no_place() {
+    let api = Arc::new(runs::tests::FakeTasks::default());
+    let gate = run_gate(&api);
+    api.answer(Err(AgentError::Conflict(
+        json!({"error": "a2a_run_unaccepted"}).to_string(),
+    )));
+
+    let refused = gate
+        .call("send", json!({"peer": "reviewer", "text": "review alpha"}))
+        .await;
+
+    assert_eq!(
+        refused.expect_err("refused"),
+        "the runs serving review do not accept the a2a policy of this run"
+    );
+    for arguments in [
+        json!({"peer": "reviewer"}),
+        json!({"peer": "reviewer", "text": "a", "skill": "exec"}),
+        json!({"peer": "reviewer", "text": "a", "task_id": "a2a_x"}),
+    ] {
+        assert!(gate.call("send", arguments).await.is_err());
+    }
+    let sent = send_to(&gate, json!({"peer": "reviewer", "text": "review alpha"})).await;
+    assert_eq!(sent["state"], "TASK_STATE_WORKING");
+}
+
+#[tokio::test]
+async fn a_task_for_another_run_is_canceled_through_the_api() {
+    let api = Arc::new(runs::tests::FakeTasks::default());
+    let gate = run_gate(&api);
+    api.answer(Ok(runs::tests::held("a2atask_alpha", "working")));
+    let sent = send_to(&gate, json!({"peer": "reviewer", "text": "review alpha"})).await;
+    api.answer(Ok(runs::tests::held("a2atask_alpha", "canceled")));
+
+    let canceled = parsed(
+        gate.call("cancel", json!({"task_id": sent["task_id"]}))
+            .await,
+    );
+
+    assert_eq!(canceled["state"], CANCELED);
+    assert_eq!(
+        api.calls()[2],
+        json!({"cancel": "run_a", "task": "a2atask_alpha"})
+    );
+}
+
+#[test]
+fn a_policy_that_serves_and_names_a_run_peer_parses() {
+    let policy = json!({
+        "peers": [{"name": "reviewer", "run": "review"}],
+        "max_tasks": 2,
+        "serve": {"name": "builder", "accept": ["a2apol_alpha"], "max_tasks": 1, "task_timeout_seconds": 600},
+    });
+    let (peers, max_tasks) = parse(Some(&policy)).expect("parsed");
+    assert_eq!(max_tasks, 2);
+    assert!(matches!(&peers[0], PeerDoc::Run(doc) if doc.run == "review"));
+    assert!(parse(Some(&json!({"peers": [], "serve": {"name": "builder"}}))).is_ok());
+}
