@@ -1765,6 +1765,68 @@ EOF
     wait "$vm" 2>/dev/null || true
 }
 
+# A Run of goose that serves or calls another Run's agent; the mounts are optional.
+peer_run() {
+    local mounts=""
+    [ -z "${4:-}" ] || mounts="\"mounts\": {\"policy\": \"$4\"},"
+    acurl -fsS -H "Idempotency-Key: peer-$1" "$api/api/v1/runs" -d @- <<EOF | field id
+{"harness": "goose", "image": {"id": "naos-agents", "digest": "$digest"}, "timeout": 3600,
+ "runtime": {"cpu": 2, "memory_mib": 2048, "disk_gib": 8}, "model": {"policy": "$agents_policy"},
+ "mcp": {"policy": "$3"}, "a2a": {"policy": "$2"}, $mounts "merge": {"policy": "never"}}
+EOF
+}
+
+# The audit of the API keeps a task's steps and never its text or answer.
+peer_audited() {
+    local events
+    events="$(acurl -fsS "$api/api/v1/runs/$1/events?limit=10000")"
+    grep -q "\"event\": *\"$2\"" <<<"$events" || return 1
+    ! grep -q 'say hi\|naos-slow-task\|said-hi' <<<"$events" || fail "the audit of $1 holds a task's words"
+}
+
+# One Run serves goose as reviewer to the a2a policy of another: a task comes back with the
+# serving agent's answer through the API, a slow one is canceled in the serving guest, and the
+# same Run under a policy the serve does not accept is refused.
+check_run_peers() {
+    local caller stranger serving gates mounts first second
+    caller="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "a2a", "document": {"peers": [{"name": "rev", "run": "reviewer"}], "max_tasks": 2}}' | field id)"
+    stranger="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "a2a", "document": {"peers": [{"name": "rev", "run": "reviewer"}], "max_tasks": 1}}' | field id)"
+    serving="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "a2a", "document": {"serve": {"name": "reviewer", "accept": ["$caller"], "max_tasks": 1,
+ "task_timeout_seconds": 300}}}
+EOF
+    )"
+    gates="$(acurl -fsS "$api/api/v1/policies" \
+        -d '{"kind": "mcp", "document": {"rules": [{"server": "a2a", "tool": "*", "effect": "allow"}]}}' | field id)"
+    mounts="$(
+        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
+{"kind": "mount", "document": {"workspace": {"host_path": "$TEMP_DIR/workspaces/beta", "mode": "rw"}}}
+EOF
+    )"
+    second="$(peer_run serving "$serving" "$agents_gates")"
+    first="$(peer_run caller "$caller" "$gates" "$mounts")"
+    wait_for 300 side_booted "$second"
+    wait_for 300 side_booted "$first"
+    a2a_guest "$first" peer
+    for seen in TASK_STATE_COMPLETED openai-said-hi PEER-STOP TASK_STATE_CANCELED; do
+        grep -q -- "$seen" "$TEMP_DIR/a2a.log" ||
+            fail "the task to another run did not show $seen: $(grep -a 'PEER-' "$TEMP_DIR/a2a.log" | tail -c 2000)"
+    done
+    grep '"event":"a2a_task_sent"' "$TEMP_DIR/agent.log" | grep "\"run_id\":\"$first\"" |
+        grep -q '"skill":"run"' || fail "the runner did not audit the task to another run"
+    acurl -fsS "$api/api/v1/runs/$first/policies" -o /dev/null \
+        -d "{\"kind\": \"a2a\", \"policy_id\": \"$stranger\"}"
+    a2a_guest "$first" refused
+    grep -q 'do not accept the a2a policy' "$TEMP_DIR/a2a.log" ||
+        fail "a caller the serve does not accept was not refused: $(grep -a 'PEER-' "$TEMP_DIR/a2a.log" | tail -c 2000)"
+    wait_for 60 peer_audited "$first" a2a_run_task_ended
+    wait_for 60 peer_audited "$second" a2a_run_task_taken
+    stop_agents "$first" "$second"
+}
+
 # Every agent a profile can name, at most two Runs at a time.
 check_agents() {
     local first second typing
@@ -1863,6 +1925,9 @@ EOF
 
     echo "serving the agent of a Run over vsock..."
     check_a2a_guest
+
+    echo "handing a task to the agent another Run serves..."
+    check_run_peers
 }
 
 # Claude Code logs in with the mounted token of a subscription, which the gateway passes on as it
@@ -2577,6 +2642,21 @@ remote() {
         sed 's/^/REMOTE-REPLY /'
     id="$(call "$(rpc 4 send '{"peer":"remote","text":"slow","wait_seconds":1}')" 4 | grep -o 'a2a_[0-9a-f]\{32\}' | head -n 1)"
     call "$(rpc 5 cancel "{\"task_id\":\"$id\"}")" 4 | sed 's/^/REMOTE-STOP /'
+}
+# Another Run's agent: a task ends with its answer, a slow one taken by it is canceled.
+peer() {
+    call "$(rpc 2 send '{"peer":"rev","text":"say hi","wait_seconds":30}')" 33 >/tmp/peer.out
+    finish /tmp/peer.out
+    sed 's/^/PEER-SEND /' /tmp/peer.out
+    call "$(rpc 3 send '{"peer":"rev","text":"naos-slow-task","wait_seconds":15}')" 18 >/tmp/slow.out
+    sed 's/^/PEER-SLOW /' /tmp/slow.out
+    id="$(grep -o 'a2a_[0-9a-f]\{32\}' /tmp/slow.out | head -n 1)"
+    call "$(rpc 4 cancel "{\"task_id\":\"$id\"}")" 4 >/tmp/slow.out
+    finish /tmp/slow.out
+    sed 's/^/PEER-STOP /' /tmp/slow.out
+}
+refused() {
+    call "$(rpc 2 send '{"peer":"rev","text":"say hi"}')" 6 | sed 's/^/PEER-REFUSED /'
 }
 "$1"
 echo "A2A-$((6 * 7))-DONE"

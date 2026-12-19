@@ -7,6 +7,7 @@ import re
 import shutil
 import ssl
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OUTPUT_TOKENS = 5
@@ -16,6 +17,8 @@ OUTPUT_TOKENS = 5
 GATE_TOOL = re.compile(r"naos_+secrets_+list|Deferred tool namespaces:\\n- mcp__naos\\n")
 LITE = "x-openai-internal-codex-responses-lite"
 GOOGLE = "/v1beta/models/"
+# A task naming this stays open long enough for smoke to cancel it.
+SLOW = "naos-slow-task"
 
 
 def entries(value: object) -> list[dict[str, object]]:
@@ -83,6 +86,8 @@ class Provider(BaseHTTPRequestHandler):
         if key != expected:
             self._send(401, json.dumps({"error": {"message": "wrong key"}}).encode())
             return
+        if SLOW in json.dumps(request):
+            time.sleep(90)
         # The key comes back on purpose: the gateway must replace it before the guest sees it.
         echo = f"echo-{key}"
         if anthropic:
