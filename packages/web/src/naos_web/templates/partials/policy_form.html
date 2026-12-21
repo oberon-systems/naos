@@ -50,14 +50,14 @@
         {% endif %}
     </label>
 {%- endmacro %}
-{% macro number(name, label, unit, low, high) -%}
+{% macro number(name, label, unit, low, high, value=none) -%}
     <label class="field">
         <span class="field__label">{{ label }}</span>
         <span class="field__box">
             <input class="field__input"
                    type="number"
                    name="{{ name }}"
-                   value="{{ form.browser[name] }}"
+                   value="{{ form.browser[name] if value is none else value }}"
                    min="{{ low }}"
                    max="{{ high }}"
                    aria-label="{{ label }}"
@@ -191,7 +191,7 @@
                                 name="sandbox"
                                 aria-label="Sandbox profile">
                             <option value="" {% if form.sandbox not in sandboxes %}selected{% endif %}>
-                                {{ "no sandbox · remote agents only" if sandboxes else "no sandbox profile yet" }}
+                                {{ "no sandbox · other peers only" if sandboxes else "no sandbox profile yet" }}
                             </option>
                             {% for name, note in sandboxes.items() %}
                                 <option value="{{ name }}"
@@ -246,8 +246,48 @@
                     {% endfor %}
                     <span class="field__hint">Allowed whole: A2A carries no skill in a message, so a remote agent gets no skill list. A2A lists the registered agents.</span>
                     {% if not form.full("agents") %}{{ step('add:agents', '+ Add remote agent') }}{% endif %}
+                    {% set runs = form.items("runs") %}
+                    <h3 class="run__card-title profile__section">RUN PEERS · {{ runs | length }} OF {{ limits.runs }}</h3>
+                    {% for item in runs %}
+                        {% set at = "runs." ~ loop.index0 ~ "." %}
+                        <div class="policy__server-form">
+                            <div class="policy__server-head">
+                                <strong>Peer {{ item.name or loop.index }} · the agent of another run</strong>
+                                {{ step("drop:runs:" ~ loop.index0, "Remove", "policy__remove") }}
+                            </div>
+                            <div class="dialog__grid">
+                                {{ input(at ~ "name", item.name, "Peer name", "reviewer", mono=true, error="required · a peer name") }}
+                                {{ input(at ~ "run", item.run, "Served name", "reviewer", mono=true, error="required · the name a Run serves") }}
+                            </div>
+                        </div>
+                    {% endfor %}
+                    <span class="field__hint">A started Run that serves the name and accepts this policy takes the task. Remote agents and run peers count together.</span>
+                    {% if not form.full("runs") %}{{ step('add:runs', '+ Add run peer') }}{% endif %}
                     {{ input("max_tasks", form.max_tasks, "Max tasks", "4", mono=true, error="required · 1 to 16") }}
                     <span class="field__hint">tasks open at once; one more is refused until a task ends</span>
+                    <h3 class="run__card-title profile__section">SERVE · THE AGENT OF A RUN WITH THIS POLICY</h3>
+                    {{ input("serve_name", form.serve_name, "Served name", "reviewer", mono=true) }}
+                    <span class="field__hint">other Runs reach it as a run peer of this name · left empty, it serves nothing</span>
+                    <h3 class="run__card-title profile__section">ACCEPTED CALLERS · {{ form.accept | length }} SELECTED</h3>
+                    <div class="policy__capabilities">
+                        {% for id, name in callers.items() %}
+                            <label class="policy__capability">
+                                <input type="checkbox"
+                                       name="accept.{{ id }}"
+                                       {% if id in form.accept %}checked{% endif %}>
+                                <code>{{ name }}</code>
+                                <span class="table__secondary">{{ id }}</span>
+                            </label>
+                        {% else %}
+                            <span class="field__hint">no a2a policy yet · create the policy of the calling Runs first</span>
+                        {% endfor %}
+                    </div>
+                    <span class="field__hint">only a Run holding a checked policy may hand it a task</span>
+                    <div class="dialog__row">
+                        {{ number("serve_tasks", "Tasks at once", "tasks", 1, 4, form.serve_tasks) }}
+                        {{ number("serve_timeout", "Task timeout", "s", 30, 3600, form.serve_timeout) }}
+                    </div>
+                    <span class="field__hint">Each task runs the Run's own agent headless, with its mounts, secrets, network and budget. What a caller writes is untrusted input.</span>
                 {% elif form.kind == "browser" %}
                     {{ pick("image", "Image", browser_images) }}
                     <span class="field__hint">a sandbox image; the browser VM boots it in role browser · Images lists them</span>

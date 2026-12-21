@@ -1,0 +1,46 @@
+{% from "components.html" import pill %}
+<section class="card run__card model">
+    <div class="run__card-header">
+        <h3 class="run__card-title">{{ a2a.title }}</h3>
+        {% if a2a.policy_id %}
+            <a class="card__link"
+               href="/policies/{{ a2a.policy_id }}"
+               hx-get="/policies/{{ a2a.policy_id }}"
+               hx-target="#overlay">Open policy</a>
+        {% endif %}
+    </div>
+    <div class="model__split">
+        <dl class="run__facts model__facts">
+            {% for fact in a2a.facts %}
+                <dt>{{ fact.label }}</dt>
+                <dd>
+                    {{ fact.value }}
+                </dd>
+            {% endfor %}
+        </dl>
+        <div class="model__providers">
+            <h4 class="run__card-title">Tasks · {{ a2a.tasks | length }}</h4>
+            {% for task in a2a.tasks %}
+                <div class="model__row">
+                    <span class="model__who">
+                        <span class="run__mono table__secondary">{{ task.age }}</span>
+                        <span class="table__secondary">{{ task.way }}</span>
+                        <strong class="run__mono">{{ task.served }}</strong>
+                    </span>
+                    <span class="model__who">
+                        {{ pill(task.state, task.tone) }}
+                        <a class="action"
+                           href="/runs/{{ task.other }}"
+                           hx-get="/runs/{{ task.other }}"
+                           hx-target="#overlay">Open run</a>
+                    </span>
+                </div>
+            {% else %}
+                <p class="table__secondary model__note">no task was sent or served yet</p>
+            {% endfor %}
+        </div>
+    </div>
+    <p class="image__hint table__secondary">
+        The latest tasks this Run sent or served. Their text and answers stay between the two agents and are never shown here or audited.
+    </p>
+</section>

@@ -145,6 +145,9 @@
             {% if run.model %}
                 {% include "partials/run_model_card.html" %}
             {% endif %}
+            {% if a2a %}
+                {% include "partials/run_a2a_card.html" %}
+            {% endif %}
         </div>
     {% endif %}
     {# Only the header and the overview body are redrawn: other tabs hold a terminal or a form. #}

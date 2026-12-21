@@ -96,6 +96,25 @@
                     {% endif %}
                 </p>
             </section>
+            {% if policy.serve %}
+                <section class="card run__card">
+                    <div class="run__card-header">
+                        <h3 class="run__card-title">SERVES · {{ policy.serve[0].value }}</h3>
+                    </div>
+                    <ul class="policy__capabilities">
+                        {% for fact in policy.serve[1:] %}
+                            <li class="policy__capability">
+                                <span class="policy__check">·</span>
+                                <code>{{ fact.label }}</code>
+                                <span class="table__secondary">{{ fact.value }}</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    <p class="image__hint table__secondary">
+                        A Run holding this policy runs each task with its own agent, headless, under its gates, mounts, secrets and budget. Only a Run holding an accepted policy may hand it one, and what it writes is untrusted input.
+                    </p>
+                </section>
+            {% endif %}
         {% elif policy.kind == "mcp" %}
             {{ rules_card(policy.rules) }}
         {% elif policy.kind == "model" %}

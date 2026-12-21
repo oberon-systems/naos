@@ -25,6 +25,7 @@ from naos_web import (
     new_run,
     profiles,
     register,
+    run_a2a,
     run_mcp,
     sandboxes,
     terminal,
@@ -638,6 +639,8 @@ async def _run_panel(
         mcp_gate = await _mcp_gate(api, detail.run, mcp_view, now) if mcp_view else None
         held = tab == "overview" and detail.run["mcp_document"] is not None
         mcp = await _mcp_card(api, detail.run) if held else None
+        peers = tab == "overview" and run_a2a.holds(detail.run)
+        a2a = run_a2a.card(await api.run_a2a(run_id), now) if peers else None
     except ApiError as err:
         return failed_overlay(request, PAGES["runs"], err)
     closed = None
@@ -689,6 +692,7 @@ async def _run_panel(
         model_gate=model_gate,
         mcp_gate=mcp_gate,
         mcp=mcp,
+        a2a=a2a,
         grants_label=grant_views.label(detail.grants),
         grants_pending=grant_views.pending(detail.grants),
         grants=grant_views.grants(detail.run, detail.grants, settings, now, grant_error)
@@ -2407,12 +2411,15 @@ async def _policy_form(
         if form.kind in ("mcp", "model"):
             choices = await _mcp_choices(request.app.state.api, now)
         elif form.kind == "a2a":
-            found, registered = await asyncio.gather(
-                request.app.state.api.sandbox_profiles(), request.app.state.api.a2a_agents()
+            found, registered, peers = await asyncio.gather(
+                request.app.state.api.sandbox_profiles(),
+                request.app.state.api.a2a_agents(),
+                request.app.state.api.policies("a2a"),
             )
             choices = {
                 "sandboxes": sandboxes.choices(found),
                 "remote_agents": agents.choices(registered),
+                "callers": documents.callers(peers),
             }
         elif form.kind == "browser":
             images, networks = await asyncio.gather(
@@ -2497,6 +2504,7 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
     api: ApiClient = request.app.state.api
     secrets: dict[str, Row | None] = {}
     networks: dict[str, Row] = {}
+    callers: dict[str, str] = {}
     used = None
     try:
         found = await api.policy(policy_id)
@@ -2511,6 +2519,8 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
             secrets = dict(zip(names, stored, strict=True))
             if found["kind"] == "browser" and (network := found["document"]["network"]["policy"]):
                 networks = {network: await api.policy(network)}
+            if found["kind"] == "a2a" and found["document"].get("serve"):
+                callers = documents.callers(await api.policies("a2a"))
     except ApiError as err:
         return failed_overlay(request, PAGES["policies"], err)
     return await _policy_overlay(
@@ -2518,7 +2528,7 @@ async def _policy_panel(request: Request, policy_id: str, now: int, tab: PolicyT
         now,
         "policy_overlay.html",
         "policy_overlay_page.html",
-        policy=documents.policy_detail(found, secrets, now, networks),
+        policy=documents.policy_detail(found, secrets, now, networks, callers),
         used=used,
         tab=tab,
         identity_note=IDENTITY_NOTE,

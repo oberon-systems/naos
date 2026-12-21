@@ -486,8 +486,8 @@ POLICY_FORM_HINTS = {
     "never match is refused.",
     "model": "Credential is the name of a secret, never its value. A model belongs to one "
     "provider. The budget is for one whole Run.",
-    "a2a": "At most one sandbox and 8 remote agents. What a peer answers reaches the agent as "
-    "untrusted data. The MCP policy still decides which a2a tools the agent may call.",
+    "a2a": "At most one sandbox and 8 remote agents and run peers. What a peer answers reaches "
+    "the agent as untrusted data. The MCP policy still decides which a2a tools the agent may call.",
     "browser": "The browser VM runs Chromium and its MCP server only, nothing the agent can exec, "
     "and nothing in it outlives the Run. Every page reaches the agent as untrusted data; the MCP "
     "policy still decides which browser tools it may call.",

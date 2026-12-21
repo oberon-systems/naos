@@ -64,6 +64,8 @@ class FormError(ValueError):
 
 
 def peer_target(peer: Any) -> str:
+    if "run" in peer:
+        return f"run {peer['run']}"
     return f"agent {peer['agent']}" if "agent" in peer else str(peer["sandbox"])
 
 
@@ -210,7 +212,10 @@ def _policy_detail(policy: Row) -> str:
     if kind == "model":
         return ", ".join(model for item in document["providers"] for model in item["models"])
     if kind == "a2a":
-        return ", ".join(f"{peer['name']} \u2192 {peer_target(peer)}" for peer in document["peers"])
+        parts = [f"{peer['name']} \u2192 {peer_target(peer)}" for peer in document["peers"]]
+        if serve := document.get("serve"):
+            parts.append(f"serves {serve['name']}")
+        return ", ".join(parts)
     if kind == "browser":
         network = "with network" if document["network"]["policy"] else "no network"
         return f"{document['image']['id']} \u00b7 {network}"

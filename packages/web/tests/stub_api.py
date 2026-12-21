@@ -2021,6 +2021,14 @@ def get_run(run_id: str) -> Row | JSONResponse:
     return _pending(found) if found else _missing(f"run {run_id}")
 
 
+RUN_A2A: dict[str, Row] = {}
+
+
+@stub.get("/api/v1/runs/{run_id}/a2a")
+def run_a2a(run_id: str) -> Row:
+    return RUN_A2A.get(run_id, {"policy_id": None, "serve": None, "peers": [], "tasks": []})
+
+
 @stub.get("/api/v1/runs/{run_id}/grants")
 def list_grants(run_id: str) -> list[Row]:
     return GRANTS.get(run_id, [])

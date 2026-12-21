@@ -249,11 +249,14 @@ def summary_of(policy: Row) -> str:
     if kind == "model":
         return f"{model_line(document)} \u00b7 {_bound(document['providers'])}"
     if kind == "a2a":
-        return " \u00b7 ".join(
+        parts = [
             f"{peer['name']} \u2192 {peer_target(peer)}"
             + (f" \u00b7 {', '.join(peer['skills'])}" if "skills" in peer else "")
             for peer in document["peers"]
-        )
+        ]
+        if serve := document.get("serve"):
+            parts.append(f"serves {serve['name']}")
+        return " \u00b7 ".join(parts)
     if kind == "browser":
         runtime = document["runtime"]
         return (

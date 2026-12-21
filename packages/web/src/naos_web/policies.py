@@ -60,6 +60,10 @@ PEER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 PEER_RULE = "a peer name is 1-32 lowercase letters, digits and dashes, starting with a letter"
 MAX_TASKS = "4"
 MAX_AGENT_PEERS = 8
+SERVE_TASKS = "1"
+SERVE_TIMEOUT = "600"
+SERVE_RULE = "a served name is 1-32 lowercase letters, digits and dashes, starting with a letter"
+MAX_CALLERS = 16
 KIB = 1024
 # The form asks for KiB; the document stores the limits in bytes.
 BROWSER_NEW: dict[str, str] = {
@@ -221,7 +225,9 @@ def _document_note(policy: Row) -> str:
             f"{format.grouped(document['max_output_tokens'])} output tokens per run"
         )
     if kind == "a2a":
-        return f"max {_plural(document['max_tasks'], 'task')} open"
+        note = f"max {_plural(document['max_tasks'], 'task')} open"
+        serve = document.get("serve")
+        return f"serves {serve['name']} \u00b7 {note}" if serve else note
     if kind == "browser":
         runtime, limits = document["runtime"], document["limits"]
         return (
@@ -379,6 +385,7 @@ class PolicyDetail:
     workdir: str
     capabilities: list[Capability]
     peer: str
+    serve: list[Fact]
     browser: list[Fact]
     rules: list[McpRule]
     servers: list[Server]
@@ -684,10 +691,14 @@ def _enforcement(policy: Row, networks: dict[str, Row]) -> tuple[list[Fact], str
         peers = document["peers"]
         sandboxes = ", ".join(peer["sandbox"] for peer in peers if "sandbox" in peer)
         agents = ", ".join(peer["agent"] for peer in peers if "agent" in peer)
+        runs = ", ".join(peer["run"] for peer in peers if "run" in peer)
+        serve = document.get("serve")
         return [
             Fact("Gate", "a2a gate"),
             Fact("Sandbox", sandboxes or "none"),
             Fact("Remote agents", agents or "none"),
+            Fact("Run peers", runs or "none"),
+            Fact("Serves", serve["name"] if serve else "nothing"),
             Fact("Max tasks", f"{document['max_tasks']} open at once"),
             Fact("Reaches the runner", "with its sandbox profile and agent entries"),
         ], (
@@ -723,8 +734,26 @@ def _pill(policy: Row) -> tuple[str, Tone]:
     return ("IDLE", "grey") if policy["runs_total"] else ("UNUSED", "grey")
 
 
+def _serve(document: Row, names: dict[str, str]) -> list[Fact]:
+    serve = document.get("serve")
+    if not serve:
+        return []
+    return [
+        Fact("Name", serve["name"]),
+        Fact(
+            "Accepts", ", ".join(names.get(caller) or short(caller) for caller in serve["accept"])
+        ),
+        Fact("Tasks at once", str(serve["max_tasks"])),
+        Fact("Task timeout", f"{serve['task_timeout_seconds']} s"),
+    ]
+
+
 def policy_detail(
-    policy: Row, secrets: dict[str, Row | None], now: int, networks: dict[str, Row] | None = None
+    policy: Row,
+    secrets: dict[str, Row | None],
+    now: int,
+    networks: dict[str, Row] | None = None,
+    names: dict[str, str] | None = None,
 ) -> PolicyDetail:
     networks = networks or {}
     document, kind = policy["document"], policy["kind"]
@@ -772,6 +801,7 @@ def policy_detail(
         workdir=document.get("workdir", ""),
         capabilities=_capabilities(policy),
         peer=_peer(document) if kind == "a2a" else "",
+        serve=_serve(document, names or {}) if kind == "a2a" else [],
         browser=_browser(document, networks) if kind == "browser" else [],
         rules=mcp_rules(document) if kind == "mcp" else [],
         servers=_servers(policy) if kind == "mcp" else [],
@@ -824,7 +854,7 @@ LISTS: dict[Kind, dict[str, tuple[str, ...]]] = {
         "deny": ("protocol", "host", "ip"),
     },
     "shell": {},
-    "a2a": {"agents": ("name", "agent")},
+    "a2a": {"agents": ("name", "agent"), "runs": ("name", "run")},
     "browser": {},
     "mcp": {
         "rules": ("effect", "server", "target", "arguments", "per_minute", "per_run"),
@@ -852,6 +882,7 @@ LIMITS = {
     "grants": MAX_GRANTS,
     "providers": MAX_PROVIDERS,
     "agents": MAX_AGENT_PEERS,
+    "runs": MAX_AGENT_PEERS,
 }
 BLANK: dict[str, dict[str, str]] = {
     "home": {"host_path": "", "guest_path": "", "mode": "ro"},
@@ -867,6 +898,7 @@ BLANK: dict[str, dict[str, str]] = {
     },
     "grants": {"name": "", "reads": ""},
     "agents": {"name": "", "agent": ""},
+    "runs": {"name": "", "run": ""},
     "providers": {
         "name": "openai",
         "api": "openai",
@@ -902,11 +934,18 @@ class PolicyForm:
     skills: tuple[str, ...] = tuple(SKILLS)
     max_tasks: str = MAX_TASKS
     browser: dict[str, str] = field(default_factory=lambda: dict(BROWSER_NEW))
+    # What a Run holding the policy serves; no name serves nothing.
+    serve_name: str = ""
+    accept: tuple[str, ...] = ()
+    serve_tasks: str = SERVE_TASKS
+    serve_timeout: str = SERVE_TIMEOUT
 
     def items(self, name: str) -> list[dict[str, str]]:
         return self.lists.get(name, [])
 
     def full(self, name: str) -> bool:
+        if self.kind == "a2a" and name in ("agents", "runs"):
+            return len(self.items("agents")) + len(self.items("runs")) >= MAX_AGENT_PEERS
         return len(self.items(name)) >= LIMITS[name]
 
     def fields(self) -> list[tuple[str, str]]:
@@ -921,7 +960,9 @@ class PolicyForm:
         if self.kind == "a2a":
             pairs += [("peer", self.peer), ("sandbox", self.sandbox)]
             pairs += [(f"skill.{name}", "on") for name in self.skills]
-            pairs += [("max_tasks", self.max_tasks)]
+            pairs += [("max_tasks", self.max_tasks), ("serve_name", self.serve_name)]
+            pairs += [(f"accept.{caller}", "on") for caller in self.accept]
+            pairs += [("serve_tasks", self.serve_tasks), ("serve_timeout", self.serve_timeout)]
         if self.kind == "browser":
             pairs += list(self.browser.items())
         for name, items in self.lists.items():
@@ -992,6 +1033,16 @@ class PolicyForm:
                 items[int(index)] = item | {"models": ", ".join([*models, model])}
         return replace(self, lists={**self.lists, name: items})
 
+    def _serve(self) -> Row:
+        if not self.accept:
+            raise FormError("pick the a2a policies whose Runs may hand it a task")
+        return {
+            "name": _named(self.serve_name, PEER_NAME, SERVE_RULE),
+            "accept": list(self.accept),
+            "max_tasks": _whole(self.serve_tasks, "tasks at once"),
+            "task_timeout_seconds": _whole(self.serve_timeout, "task timeout"),
+        }
+
     def document(self, images: list[Row] | None = None) -> Row:
         if self.kind == "browser":
             return _browser_document(self.browser, images or [])
@@ -1021,9 +1072,21 @@ class PolicyForm:
                 peers.append(
                     {"name": _named(item["name"], PEER_NAME, PEER_RULE), "agent": item["agent"]}
                 )
-            if not peers:
-                raise FormError("pick a sandbox profile or add a remote agent")
-            return {"peers": peers, "max_tasks": _whole(self.max_tasks, "max tasks")}
+            for item in self.items("runs"):
+                if not item["run"]:
+                    raise FormError("name what each run peer serves")
+                peers.append(
+                    {
+                        "name": _named(item["name"], PEER_NAME, PEER_RULE),
+                        "run": _named(item["run"], PEER_NAME, SERVE_RULE),
+                    }
+                )
+            a2a: Row = {"peers": peers, "max_tasks": _whole(self.max_tasks, "max tasks")}
+            if self.serve_name:
+                a2a["serve"] = self._serve()
+            elif not peers:
+                raise FormError("pick a sandbox profile, add a peer or serve the agent")
+            return a2a
         if self.kind == "model":
             providers = [item for item in self.items("providers") if item["name"] or item["url"]]
             document: Row = {
@@ -1043,6 +1106,11 @@ class PolicyForm:
         if self.listing:
             rules.append({"server": "secrets", "tool": "list", "effect": "allow"})
         return {"rules": rules}
+
+
+# The a2a policies a serve may accept: a Run holding one of them may hand it a task.
+def callers(policies: list[Row]) -> dict[str, str]:
+    return {policy["id"]: policy.get("name") or short(policy["id"]) for policy in policies}
 
 
 # Only a sandbox image boots as a browser VM; the api refuses any other.
@@ -1316,6 +1384,14 @@ def read_form(fields: dict[str, str]) -> PolicyForm:
         tuple(name for name in SKILLS if fields.get(f"skill.{name}")),
         fields.get("max_tasks", MAX_TASKS).strip(),
         {name: fields.get(name, value).strip() for name, value in BROWSER_NEW.items()},
+        serve_name=fields.get("serve_name", "").strip() if kind == "a2a" else "",
+        accept=tuple(
+            key.removeprefix("accept.")
+            for key, value in fields.items()
+            if key.startswith("accept.") and value and kind == "a2a"
+        )[:MAX_CALLERS],
+        serve_tasks=fields.get("serve_tasks", SERVE_TASKS).strip(),
+        serve_timeout=fields.get("serve_timeout", SERVE_TIMEOUT).strip(),
     )
 
 
@@ -1357,13 +1433,23 @@ def from_document(policy: Row) -> PolicyForm:
             for peer in document["peers"]
             if "agent" in peer
         ]
+        runs = [
+            {"name": peer["name"], "run": peer["run"]}
+            for peer in document["peers"]
+            if "run" in peer
+        ]
+        serve = document.get("serve") or {}
         return PolicyForm(
             "a2a",
-            {"agents": agents},
+            {"agents": agents, "runs": runs},
             peer=sandbox["name"] if sandbox else "sandbox",
             sandbox=sandbox["sandbox"] if sandbox else "",
             skills=tuple(sandbox["skills"]) if sandbox else tuple(SKILLS),
             max_tasks=str(document["max_tasks"]),
+            serve_name=serve.get("name", ""),
+            accept=tuple(serve.get("accept", ())),
+            serve_tasks=str(serve.get("max_tasks", SERVE_TASKS)),
+            serve_timeout=str(serve.get("task_timeout_seconds", SERVE_TIMEOUT)),
         )
     if kind == "browser":
         return PolicyForm("browser", browser=browser_from(document))

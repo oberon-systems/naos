@@ -391,6 +391,10 @@ class ApiClient:
         row: Row = await self._call("GET", f"/runs/{run_id}")
         return row
 
+    async def run_a2a(self, run_id: str) -> Row:
+        row: Row = await self._call("GET", f"/runs/{run_id}/a2a")
+        return row
+
     async def run_events(self, run_id: str) -> list[Row]:
         rows: list[Row] = await self._call("GET", f"/runs/{run_id}/events")
         return rows
