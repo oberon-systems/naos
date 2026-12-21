@@ -4,12 +4,13 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
-from naos_api import consoles, gates, grants, merges, runs, suspensions
+from naos_api import a2a_runs, consoles, gates, grants, merges, runs, suspensions
+from naos_api.a2a import run_peers, served
 from naos_api.auth import Requires
 from naos_api.clock import NowDep
 from naos_api.features import Feature
 from naos_api.lifecycle import RunStatus
-from naos_api.models import MAX_INT, Merge, Run, RunPolicy
+from naos_api.models import MAX_INT, A2aRunTask, Merge, Run, RunPolicy
 from naos_api.routes.deps import IdempotencyKey, SessionDep
 from naos_api.spec import PolicyId, PolicyKind, PolicyName, RunSpec, StrictModel
 from naos_api.users import Principal
@@ -129,6 +130,40 @@ class RunSummaryRead(BaseModel):
             failed_24h=summary.failed_24h,
             last_failure_reason=summary.last_failure_reason,
         )
+
+
+# Never the text, the answer or the error: a task is shown by where it went and how it ended.
+class RunTaskRead(BaseModel):
+    id: str
+    sent: bool
+    peer: str
+    served: str
+    run_id: str
+    serving_run_id: str
+    state: str
+    created_at: int
+    ended_at: int | None
+
+    @classmethod
+    def of(cls, task: A2aRunTask, run_id: str) -> Self:
+        return cls(
+            id=task.id,
+            sent=task.run_id == run_id,
+            peer=task.peer,
+            served=task.served,
+            run_id=task.run_id,
+            serving_run_id=task.serving_run_id,
+            state=task.state,
+            created_at=task.created_at,
+            ended_at=task.ended_at,
+        )
+
+
+class RunA2aRead(BaseModel):
+    policy_id: str | None
+    serve: dict[str, Any] | None
+    peers: list[dict[str, Any]]
+    tasks: list[RunTaskRead]
 
 
 class MergeRead(BaseModel):
@@ -287,6 +322,19 @@ def gate_summary(
     if gate == "mcp":
         return gates.mcp(session, run)
     return gates.model(session, run)
+
+
+@router.get("/runs/{run_id}/a2a")
+def run_a2a(run_id: str, session: SessionDep, now: NowDep) -> RunA2aRead:
+    runs.get_run(session, run_id)
+    held, tasks = a2a_runs.of_run(session, run_id, now)
+    document = held.document if held else None
+    return RunA2aRead(
+        policy_id=held.policy_id if held else None,
+        serve=served(document),
+        peers=run_peers(document or {}),
+        tasks=[RunTaskRead.of(task, run_id) for task in tasks],
+    )
 
 
 # The log is read by people, so it carries the text and not the screen.

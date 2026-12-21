@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import uuid4
 
-from sqlmodel import Session, col, delete, func, select
+from sqlmodel import Session, col, delete, func, or_, select
 
 from naos_api import audit
 from naos_api.a2a import run_peers, served
@@ -16,6 +16,7 @@ from naos_api.spec import PolicyKind
 
 MAX_TEXT = 64 * 1024
 MAX_ERROR = 1024
+MAX_SHOWN = 20
 SUBMITTED, WORKING = "submitted", "working"
 COMPLETED, FAILED, CANCELED = "completed", "failed", "canceled"
 OPEN = (SUBMITTED, WORKING)
@@ -229,6 +230,19 @@ def serving_tasks(session: Session, run: Run, now: int) -> list[dict[str, Any]]:
         for task in tasks
         if task.state in OPEN
     ]
+
+
+def of_run(session: Session, run_id: str, now: int) -> tuple[RunA2a | None, list[A2aRunTask]]:
+    """What a Run's page shows: its a2a document and the latest tasks it sent or served."""
+    tasks = session.exec(
+        select(A2aRunTask)
+        .where(or_(col(A2aRunTask.run_id) == run_id, col(A2aRunTask.serving_run_id) == run_id))
+        .order_by(col(A2aRunTask.created_at).desc(), col(A2aRunTask.id))
+        .limit(MAX_SHOWN)
+    ).all()
+    settle(session, tasks, now)
+    session.commit()
+    return session.get(RunA2a, run_id), list(tasks)
 
 
 def report(

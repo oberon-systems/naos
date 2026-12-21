@@ -325,3 +325,22 @@ def test_deleting_a_run_clears_the_tasks_it_sent_and_served(
     assert client.delete(f"/api/v1/runs/{server}").status_code == 204
 
     assert session.exec(select(A2aRunTask)).all() == []
+
+
+def test_a_run_shows_the_tasks_it_sent_and_served_without_their_words(
+    client: TestClient, pair: tuple[dict[str, str], str, str, str]
+) -> None:
+    runner, server, caller, calling = pair
+    task_id = _send(client, runner, caller, text="review alpha").json()["id"]
+    _report(client, runner, server, task_id, {"state": "completed", "output": "looks fine"})
+    serving = client.get(f"/api/v1/runs/{server}/a2a").json()
+    calls = client.get(f"/api/v1/runs/{caller}/a2a").json()
+
+    assert serving["serve"]["name"] == "reviewer" and serving["serve"]["accept"] == [calling]
+    assert serving["peers"] == [] and calls["serve"] is None
+    assert calls["policy_id"] == calling
+    assert calls["peers"] == [{"name": "rev", "run": "reviewer"}]
+    assert [task["sent"] for task in (serving["tasks"][0], calls["tasks"][0])] == [False, True]
+    assert calls["tasks"][0]["state"] == "completed" and calls["tasks"][0]["id"] == task_id
+    assert "review alpha" not in str(calls) and "looks fine" not in str(serving)
+    assert client.get("/api/v1/runs/run_missing/a2a").status_code == 404
