@@ -1,0 +1,115 @@
+{
+  "id": "68bb5667-aae7-8002-8009-212d4abb6620",
+  "name": "Body",
+  "type": "frame",
+  "x": 19460,
+  "y": 1202,
+  "width": 640,
+  "height": 912,
+  "rotation": 0,
+  "selrect": {
+    "x": 19460,
+    "y": 1202,
+    "width": 640,
+    "height": 912,
+    "x1": 19460,
+    "y1": 1202,
+    "x2": 20100,
+    "y2": 2114
+  },
+  "points": [
+    {
+      "x": 19460,
+      "y": 1202
+    },
+    {
+      "x": 20100,
+      "y": 1202
+    },
+    {
+      "x": 20100,
+      "y": 2114
+    },
+    {
+      "x": 19460,
+      "y": 2114
+    }
+  ],
+  "transform": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "transformInverse": {
+    "a": 1.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.0,
+    "e": 0.0,
+    "f": 0.0
+  },
+  "parentId": "68bb5667-aae7-8002-8009-212d4abb661f",
+  "frameId": "68bb5667-aae7-8002-8009-212d4abb661f",
+  "flipX": null,
+  "flipY": null,
+  "hideFillOnExport": false,
+  "layoutItemAbsolute": false,
+  "layoutGapType": "multiple",
+  "layoutPadding": {
+    "p1": 20,
+    "p2": 24,
+    "p3": 24,
+    "p4": 24
+  },
+  "layoutWrapType": "nowrap",
+  "layout": "flex",
+  "hideInViewer": true,
+  "layoutAlignItems": "start",
+  "layoutPaddingType": "simple",
+  "r2": 0,
+  "showContent": false,
+  "layoutItemHSizing": "fill",
+  "proportionLock": false,
+  "layoutGap": {
+    "rowGap": 16,
+    "columnGap": 16
+  },
+  "pageId": "13057754-cb21-8060-8008-b2cc4456da39",
+  "layoutItemVSizing": "auto",
+  "r3": 0,
+  "layoutJustifyContent": "start",
+  "constraintsV": "top",
+  "constraintsH": "left",
+  "r1": 0,
+  "layoutFlexDir": "column",
+  "layoutAlignContent": "stretch",
+  "strokes": [],
+  "proportion": 1,
+  "shadow": [],
+  "r4": 0,
+  "layoutItemMargin": {
+    "m1": 0,
+    "m2": 0,
+    "m3": 0,
+    "m4": 0
+  },
+  "fills": [],
+  "layoutItemZIndex": 0,
+  "shapes": [
+    "68bb5667-aae7-8002-8009-212d4abb6623",
+    "68bb5667-aae7-8002-8009-212d4abb6624",
+    "29a632a4-cef1-80f3-8009-21426c250116",
+    "68bb5667-aae7-8002-8009-212d4abb662b",
+    "29a632a4-cef1-80f3-8009-214259f05a1b",
+    "29a632a4-cef1-80f3-8009-214259bf6700",
+    "68bb5667-aae7-8002-8009-212d4abb6625",
+    "68bb5667-aae7-8002-8009-212d4abb6626",
+    "68bb5667-aae7-8002-8009-212d821568bc",
+    "68bb5667-aae7-8002-8009-212d81fe8b6a",
+    "68bb5667-aae7-8002-8009-212d4abb662f",
+    "68bb5667-aae7-8002-8009-212d4abb6630"
+  ]
+}
