@@ -321,6 +321,10 @@ and `last_failure_reason`, the reason of the newest failure in that window.
 from the audit on every read and never stored. `gate` is `model`, `network`,
 `shell` or `mcp`.
 
+`GET /runs/{run_id}/a2a` is what the Run serves, its run peers and the
+latest 20 tasks it sent or served, never their words
+([16](16-a2a-agents.md#tasks-through-the-api)).
+
 For `model` it answers the policy the Run holds now, `policy_id` (null for a
 temporary edit) and its `document`, `configured_at` of the latest
 `model_policy_configured`, `calls`, `denied`, `input_tokens` and
@@ -590,7 +594,8 @@ a2a document in [08](08-mcp-gate.md#a2a). A Run with an `a2a` policy takes
 the sandbox profile its peer names as it stands then
 ([Sandbox profiles](#sandbox-profiles)), and a name no profile holds answers
 422 `sandbox_profile_not_found`; its remote peers take their registry entries
-([A2A agents](#a2a-agents)). The browser document, and how a Run takes
+([A2A agents](#a2a-agents)). An `a2a` policy may also serve its Run's agent
+to other Runs and name run peers ([16](16-a2a-agents.md#runs-as-peers)). The browser document, and how a Run takes
 it, is in [17](17-browser.md#browser-policy).
 
 `GET /policies` lists the policies newest first, `limit` (1 to 100, default
@@ -599,7 +604,8 @@ policies whose id, digest or name holds the substring, ignoring case. Each polic
 `profiles`, the ids of the profiles naming it now, and `runs_open` and
 `runs_total`, the Runs that hold it now, not terminal and ever. A network
 policy a sandbox profile names cannot be deleted either, and the 409 names
-the profile.
+the profile. An `a2a` policy another policy's `serve` accepts cannot be
+deleted either, and the 409 names it as accepted by.
 `GET /profiles?policy=` and `GET /runs?policy=` list those profiles and Runs.
 The web form reads the list to offer a policy per kind.
 
@@ -1202,6 +1208,10 @@ POST /api/v1/runners/{runner_id}/events                      runner token
 PUT  /api/v1/runners/{runner_id}/branches/{key}               runner token
 WS   /api/v1/runners/{runner_id}/content                     runner token
 WS   /api/v1/runners/{runner_id}/wake                        runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/a2a/tasks     runner token
+GET  /api/v1/runners/{runner_id}/runs/{run_id}/a2a/tasks/{task_id}         runner token
+POST /api/v1/runners/{runner_id}/runs/{run_id}/a2a/tasks/{task_id}/cancel  runner token
+PUT  /api/v1/runners/{runner_id}/runs/{run_id}/a2a/served/{task_id}        runner token
 ```
 
 ### Runner credentials
@@ -1244,6 +1254,8 @@ WS   /api/v1/runners/{runner_id}/wake                        runner token
   documents, the limits and the `branch_key`. `branches` lists the keys the
   runner keeps: those it reported and those its Runs are about to build. It
   drops every other branch no sandbox holds.
+- A Run whose `a2a` policy serves also carries `a2a_tasks`, the open tasks
+  other Runs handed it ([16](16-a2a-agents.md#tasks-through-the-api)).
 - A Run with a `browser` policy also carries `browser`: the policy as the
   Run took it, with the image and its url, the runtime, the network document
   and the limits ([17](17-browser.md#browser-policy)).

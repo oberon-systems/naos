@@ -62,7 +62,7 @@ shell. Everything the guest can reach is on this list:
 | `-chardev file` + `-serial` | `ttyS1` into `boot.log` |
 | `-qmp unix:qmp.sock` | monitor for readiness and power-down |
 | `-fw_cfg name=opt/naos/session` | per-Run parameters from `session.json` |
-| `-device vhost-vsock-pci,guest-cid=<cid>` | the model gateway, only for a Run with a model policy ([12](12-model-gateway.md)) |
+| `-device vhost-vsock-pci,guest-cid=<cid>` | the model gateway, for a Run with a model policy ([12](12-model-gateway.md)), and the tasks of a Run that serves its agent ([16](16-a2a-agents.md#serving-a-name)) |
 
 A Run whose mount policy has a workspace adds:
 
@@ -174,7 +174,9 @@ dialect the gateway serves (`openai` for a gemini provider, which also has
 `gemini` set to true, since Google's own API serves it too), `model_api` and
 `model`, the first of them, `start_model`, the model the agent starts on,
 when the policy has one the agent speaks, `workspace` with `workspace_mode` when there is one, and
-`model_port` when the Run has a model policy. `secret_mounts` lists each
+`model_port` when the Run has a model policy, and `a2a_serve` with
+`max_tasks` and `task_timeout_seconds` when it serves its agent
+([16](16-a2a-agents.md#serving-a-name)). `secret_mounts` lists each
 mounted secret as `name=path`, split by spaces, and never a value. fw_cfg is read-only for the guest and needs no disk or host path.
 
 ## Control port

@@ -103,8 +103,11 @@ Views:
 - `a2a` policies: a form with an optional sandbox peer (its name, the
   sandbox profile it starts and the skills), up to 8 remote agent peers added
   with `+ Add remote agent`, each a peer name and an enabled agent of the
-  registry, and `max_tasks`; the detail shows the peers, the skills granted
-  and not, and where the policy is enforced;
+  registry, and `max_tasks`; run peers and a `SERVE` section with the
+  accepted callers ([16](16-a2a-agents.md#run-peers-in-the-web)); the detail
+  shows the peers, the skills granted and not, what it serves and where the
+  policy is enforced, and a Run holding it shows an `A2A` card with its
+  tasks;
 - A2A ([16](16-a2a-agents.md)): the `A2A` page, after MCP, lists the
   registered remote agents with their card state (`PINNED`, `CARD CHANGED`,
   `DISABLED`, `NOT PINNED`), card url, credential name, limits, the policies

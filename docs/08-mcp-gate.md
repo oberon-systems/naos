@@ -566,6 +566,9 @@ peer name:
 - `agent` names a registered remote agent, allowed whole: A2A carries no
   skill in a message, so such a peer has no `skills`
   ([16](16-a2a-agents.md#policies-and-runs)).
+- `run` names what another Run serves: such a peer is that Run's agent
+  ([16](16-a2a-agents.md#calling-a-run-peer)), and `serve` offers this Run's
+  own ([16](16-a2a-agents.md#serving-a-name)).
 - `max_tasks`, 1 to 16 and 4 by default, is how many tasks may be open at
   once, across all peers.
 

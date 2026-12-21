@@ -101,6 +101,9 @@ describe, so a change and its event land or fail together.
 | `a2a_agent_enabled` | operator | `name` only |
 | `a2a_agent_card_fetched` | operator | `name`, the `digest` of the card read and the `runner_id` that read it |
 | `a2a_agent_card_pinned` | operator | `name` and the pinned `digest` |
+| `a2a_run_task_sent` | runner | `task_id`, `serving_run_id`, `peer` and `served`, never the text ([16](16-a2a-agents.md#tasks-through-the-api)) |
+| `a2a_run_task_taken` | runner | `task_id` and `caller_run_id`, on the serving Run |
+| `a2a_run_task_ended` | system | `task_id` and `state`, on the calling Run |
 | `console_attached` | operator | none; the Run is `run_id` |
 | `browser_taken` | operator | none; the Run is `run_id` ([17](17-browser.md#audit)) |
 | `browser_handed_back` | operator | `reason`: `handed back` or `the viewer left` |
@@ -136,7 +139,8 @@ and `reason`, and `grant_used` says a `once` grant spent its call
 `sandbox_started`, `sandbox_stopped` and `sandbox_failed` follow the
 sandbox of a Run ([15](15-sandbox.md#audit)); the two task events also follow
 the tasks of remote agents, with `skill` `message`
-([16](16-a2a-agents.md#audit)). `browser_started`, `browser_stopped` and
+([16](16-a2a-agents.md#audit)), and of run peers, with `skill` `run`
+([16](16-a2a-agents.md#tasks-through-the-api)). `browser_started`, `browser_stopped` and
 `browser_failed` follow the browser VM of a Run ([17](17-browser.md#audit)).
 
 `POST /api/v1/runners/{runner_id}/events` takes a batch of up to 1000 of
