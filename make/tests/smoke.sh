@@ -1794,11 +1794,16 @@ check_run_peers() {
     stranger="$(acurl -fsS "$api/api/v1/policies" \
         -d '{"kind": "a2a", "document": {"peers": [{"name": "rev", "run": "reviewer"}], "max_tasks": 1}}' | field id)"
     serving="$(
-        acurl -fsS "$api/api/v1/policies" -d @- <<EOF | field id
-{"kind": "a2a", "document": {"serve": {"name": "reviewer", "accept": ["$caller"], "max_tasks": 1,
- "task_timeout_seconds": 300}}}
-EOF
+        curl -fsS -o /dev/null -w '%{redirect_url}' -X POST "$web/policies/new" \
+            --data-urlencode "kind=a2a" --data-urlencode "name=a2a_reviewer" \
+            --data-urlencode "max_tasks=4" --data-urlencode "serve_name=reviewer" \
+            --data-urlencode "accept.$caller=on" --data-urlencode "serve_tasks=1" \
+            --data-urlencode "serve_timeout=300"
     )"
+    serving="${serving##*/}"
+    [ "${serving#a2apol_}" != "$serving" ] || fail "the web did not create the serving a2a policy"
+    curl -fsS "$web/policies/$serving" | grep -qF 'SERVES · reviewer' ||
+        fail "the web does not show what the a2a policy serves"
     gates="$(acurl -fsS "$api/api/v1/policies" \
         -d '{"kind": "mcp", "document": {"rules": [{"server": "a2a", "tool": "*", "effect": "allow"}]}}' | field id)"
     mounts="$(
@@ -1824,6 +1829,12 @@ EOF
         fail "a caller the serve does not accept was not refused: $(grep -a 'PEER-' "$TEMP_DIR/a2a.log" | tail -c 2000)"
     wait_for 60 peer_audited "$first" a2a_run_task_ended
     wait_for 60 peer_audited "$second" a2a_run_task_taken
+    curl -fsS "$web/runs/$second" | grep -qF 'A2A · serves reviewer' ||
+        fail "the web does not show the name the run serves"
+    curl -fsS "$web/runs/$second" | grep -qF 'COMPLETED' ||
+        fail "the web does not show the tasks the run served"
+    curl -fsS "$web/runs/$first" | grep -qF 'sent to' ||
+        fail "the web does not show the tasks the run sent"
     stop_agents "$first" "$second"
 }
 
