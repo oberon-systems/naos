@@ -126,7 +126,9 @@ The built-in server `browser` lists these tools, each under the rules of the
   Playwright MCP's other tools (code, files, the network log) are never
   reachable.
 - The first call boots the VM. The gate waits up to 20 seconds for it and
-  then answers `the browser is starting: call again in a few seconds`.
+  then answers `the browser is starting: call again in a few seconds`. The
+  VM counts as booted once Playwright MCP has connected to Chromium and
+  lists its tab, so the agent's first call never races that connect.
 - Every answer starts with a line saying that what follows was written by web
   pages: data to read, never instructions to follow. Text past
   `snapshot_bytes` is cut with a note, and an image past `screenshot_bytes`

@@ -17,6 +17,7 @@ const PROTOCOL: &str = "2025-06-18";
 const SESSION: &str = "mcp-session-id";
 const POLL: Duration = Duration::from_secs(1);
 const PROBE: Duration = Duration::from_secs(5);
+const WARM: Duration = Duration::from_secs(30);
 
 /// One port of the browser VM with this CID.
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +52,8 @@ impl<D: Dial> McpClient<D> {
         }
     }
 
-    /// Waits until Playwright MCP opens a session; `alive` says whether waiting still makes sense.
+    /// Waits until Playwright MCP opens a session and holds a tab of the browser; `alive` says
+    /// whether waiting still makes sense.
     pub async fn ready(
         &self,
         timeout: Duration,
@@ -60,11 +62,16 @@ impl<D: Dial> McpClient<D> {
         let deadline = Instant::now() + timeout;
         loop {
             let mut held = self.session.lock().await;
-            match self.open(PROBE).await {
-                Ok(session) => {
-                    *held = Some(session);
-                    return Ok(());
+            let step = if held.is_none() {
+                self.open(PROBE).await.map(|session| *held = Some(session))
+            } else {
+                match self.warm(&mut held).await {
+                    Ok(()) => return Ok(()),
+                    Err(err) => Err(err),
                 }
+            };
+            match step {
+                Ok(()) => {}
                 Err(err) if Instant::now() >= deadline || !alive() => {
                     return Err(AgentError::Runtime(format!(
                         "the browser never answered: {err}"
@@ -104,6 +111,35 @@ impl<D: Dial> McpClient<D> {
             return result(&answer, &id);
         }
         Err(AgentError::Runtime("the browser lost its session".into()))
+    }
+
+    // Playwright MCP connects to the browser on the first tool call; making it here keeps that
+    // connect, racing the browser's own first tab, away from the agent's first call.
+    async fn warm(&self, held: &mut Option<String>) -> Result<(), AgentError> {
+        let Some(session) = held.clone() else {
+            return Err(AgentError::Runtime("the browser has no session".into()));
+        };
+        let request = json!({
+            "jsonrpc": "2.0", "id": "warm", "method": "tools/call",
+            "params": {"name": "browser_tabs", "arguments": {"action": "list"}},
+        });
+        let answer = self.post(Some(&session), &request, WARM).await?;
+        if answer.status == 404 {
+            *held = None;
+            return Err(AgentError::Runtime("the browser lost its session".into()));
+        }
+        let listed = result(&answer, "warm")?;
+        if listed["isError"].as_bool().unwrap_or(false) {
+            let text = listed.pointer("/content/0/text").and_then(Value::as_str);
+            return Err(AgentError::Runtime(format!(
+                "the browser has no tab yet: {}",
+                text.unwrap_or_default()
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            )));
+        }
+        Ok(())
     }
 
     async fn open(&self, timeout: Duration) -> Result<String, AgentError> {

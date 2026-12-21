@@ -161,6 +161,45 @@ async fn the_client_opens_a_session_and_reads_a_chunked_event_stream() {
 }
 
 #[tokio::test]
+async fn ready_lists_the_tabs_in_the_session_it_opened() {
+    let scripted = Scripted::default();
+    scripted.opened();
+    scripted.result(json!({"content": [{"type": "text", "text": "### Open tabs"}]}));
+    let client = McpClient::new(scripted.clone());
+
+    client
+        .ready(Duration::from_secs(5), || true)
+        .await
+        .expect("ready");
+
+    let requests = scripted.requests.lock().expect("requests").clone();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].contains("\"name\":\"browser_tabs\""));
+    assert!(requests[2].contains("\"action\":\"list\""));
+    assert!(requests[2].contains("Mcp-Session-Id: alpha"));
+}
+
+#[tokio::test]
+async fn ready_waits_while_the_browser_has_no_tab() {
+    let scripted = Scripted::default();
+    scripted.opened();
+    scripted.result(
+        json!({"isError": true, "content": [{"type": "text", "text": "connect ECONNREFUSED"}]}),
+    );
+    scripted.result(json!({"content": []}));
+    let client = McpClient::new(scripted.clone());
+
+    client
+        .ready(Duration::from_secs(10), || true)
+        .await
+        .expect("ready");
+
+    let requests = scripted.requests.lock().expect("requests").clone();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[3].contains("\"name\":\"browser_tabs\""));
+}
+
+#[tokio::test]
 async fn a_lost_session_is_opened_again_once() {
     let scripted = Scripted::default();
     scripted.opened();

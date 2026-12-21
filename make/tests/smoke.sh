@@ -2862,11 +2862,11 @@ for _ in $(seq 30); do
     call "$(rpc 2 navigate "{\"url\":\"http://www.example.com:$1/\"}")" 45 >/tmp/navigate.out
     grep -q 'is starting' /tmp/navigate.out || break
 done
-# Chromium may first try the page over https, which the gate refuses, before it falls back.
+# A navigate that left the browser elsewhere is logged whole, so its answer says why.
 for try in 1 2 3 4 5; do
-    grep -o 'ERR_[A-Z_]*' /tmp/navigate.out | head -n 1 | sed "s/^/BROWSER-NAVIGATE-$try /"
     call "$(rpc 3 snapshot '{}')" 8 >/tmp/snapshot.out
     grep -q 'naos page 42' /tmp/snapshot.out && echo "BROWSER-SNAPSHOT $try" && break
+    echo "BROWSER-NAVIGATE-$try $(head -c 1500 /tmp/navigate.out | tr '\n' ' ')"
     grep -o 'Page URL: [^ "]*' /tmp/snapshot.out | head -n 1 | sed "s/^/BROWSER-AT-$try /"
     call "$(rpc 2 navigate "{\"url\":\"http://www.example.com:$1/\"}")" 20 >/tmp/navigate.out
 done
@@ -3017,6 +3017,7 @@ EOF
     wait_for 300 browser_done
     kill_tree "$typing"
     wait "$typing" 2>/dev/null || true
+    grep -a -E 'BROWSER-(NAVIGATE|AT)-' "$TEMP_DIR/browser.log" >&2 || true
     for seen in LISTED SNAPSHOT UNTRUSTED SCREENSHOT HELD BACK; do
         grep -q "BROWSER-$seen" "$TEMP_DIR/browser.log" ||
             fail "the browser did not show $seen: $(grep -a 'BROWSER-' "$TEMP_DIR/browser.log" | tail -c 2000)"
