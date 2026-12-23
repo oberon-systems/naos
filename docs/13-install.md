@@ -300,8 +300,9 @@ publishes the crate to crates.io through the `crates-io` environment, unless
 that version is already there.
 
 Then bump the stack. `cz bump` in `release/`
-writes the section of `release/CHANGELOG.md`: the api, web, runner and image
-commits since the previous release, grouped by type.
+writes the section of `release/CHANGELOG.md`: the api, web, runner, cli, image
+and sandbox commits since the previous release, breaking changes first, then
+grouped by type.
 
 ```bash
 cd release
@@ -315,6 +316,7 @@ latest release too, so the installers pick it up.
 
 The tag starts `.github/workflows/release.yml`. It takes the newest release of
 every component, pins the api and web images by digest in `compose.yaml`,
-writes the runner and image versions into the installers and publishes them as
-the latest release. Component releases are published as not latest, so
+writes the runner, cli, image and sandbox versions into the installers and
+publishes them as the latest release. It fails when a component has no release
+yet. Component releases are published as not latest, so
 `releases/latest` always names a naos release.

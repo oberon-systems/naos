@@ -36,7 +36,8 @@ inside that venv.
 ## Make a change
 
 1. Name the component that owns the change: `packages/api`, `packages/web`,
-   `packages/runner`, `packer/`, `docker/`, `release/` or `docs/`.
+   `packages/runner`, `packages/cli`, `packer/`, `sandbox/`, `docker/`,
+   `release/` or `docs/`.
 2. Define how it fails and write the tests, positive and negative. A
    security-sensitive change always has a negative test.
 3. Keep the change small and scoped to that component.
@@ -64,15 +65,15 @@ style, and the commit-msg hook rejects anything else:
 ```
 
 - The type is `fix`, `feat`, `build`, `docs` or `refactor`.
-- The scope is the component: `api`, `web`, `runner`, `image`, `packer`,
-  `docker`, `release`, `docs`.
+- The scope is the component: `api`, `web`, `runner`, `cli`, `image`,
+  `sandbox`, `packer`, `docker`, `release`, `docs`.
 - The subject is short and imperative.
 - A breaking change carries `[!]` in front and a `BREAKING CHANGE:` block.
 
 `cz commit` asks for each part and writes the message for you. Each
 component keeps its own version and `.cz.yaml`; a release is tagged
-`naos-api-X.Y.Z`, `naos-web-X.Y.Z`, `runner-X.Y.Z`, `image-X.Y.Z`, and the
-stack-wide meta release plain `X.Y.Z`.
+`naos-api-X.Y.Z`, `naos-web-X.Y.Z`, `runner-X.Y.Z`, `cli-X.Y.Z`,
+`image-X.Y.Z`, `sandbox-X.Y.Z`, and the stack-wide meta release plain `X.Y.Z`.
 
 ## Pull requests
 
