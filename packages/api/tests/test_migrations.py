@@ -1,3 +1,4 @@
+import re
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -7,7 +8,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlmodel import SQLModel, inspect, text
+from sqlmodel import Enum, SQLModel, inspect, text
 
 from naos_api import schema
 from naos_api.app import create_app
@@ -73,6 +74,22 @@ def test_head_matches_the_models(engine: Engine) -> None:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
         diff = compare_metadata(context, SQLModel.metadata)
     assert diff == [], f"the migrations do not build the models: {diff}"
+
+
+def test_postgres_enums_hold_every_value_of_the_models() -> None:
+    script = ScriptDirectory.from_config(schema.config(None))
+    built: dict[str, set[str]] = {}
+    for revision in script.walk_revisions():
+        for value in vars(revision.module).values():
+            if isinstance(value, Enum):
+                built.setdefault(str(value.name), set()).update(value.enums)
+        source = Path(revision.path).read_text()
+        for name, added in re.findall(r"ALTER TYPE (\w+) ADD VALUE IF NOT EXISTS '(\w+)'", source):
+            built.setdefault(name, set()).add(added)
+
+    columns = [column for table in SQLModel.metadata.tables.values() for column in table.columns]
+    wanted = {str(c.type.name): set(c.type.enums) for c in columns if isinstance(c.type, Enum)}
+    assert built == wanted
 
 
 def test_an_empty_database_comes_up_at_head(settings: Settings) -> None:
