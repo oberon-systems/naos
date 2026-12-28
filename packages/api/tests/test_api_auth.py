@@ -21,7 +21,7 @@ from naos_api.app import build_v1_router, create_app
 from naos_api.cli import main
 from naos_api.features import EVERY
 from naos_api.models import AuditEvent, AuditEventUser, User, UserPassword
-from naos_api.settings import Settings
+from naos_api.settings import Settings, get_settings
 
 MASTER = {"k1": "a" * 64}
 CHOSEN = "alpha-chosen-0001"
@@ -197,6 +197,126 @@ def test_a_name_is_locked_after_too_many_failed_logins(api: TestClient) -> None:
     assert locked.status_code == 429
     assert locked.json()["error"] == "login_locked"
     assert other.status_code == 401
+
+
+def _reset(tmp_path: Path, password: str, *user: str) -> int:
+    path = tmp_path / "password"
+    path.write_text(f"{password}\n")
+    return main(["reset-password", *user, "--password-file", str(path)])
+
+
+def test_the_command_resets_a_password_ends_the_sessions_and_lifts_the_lock(
+    api: TestClient, login: Login, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = cast(FastAPI, api.app)
+    monkeypatch.setattr(cli, "Attempts", lambda _: app.state.attempts)
+    issued = login()
+    for _ in range(attempts.LIMIT):
+        app.state.attempts.failed("admin")
+
+    status = _reset(tmp_path, "alpha-reset-00001")
+
+    old = api.get("/api/v1/auth/me", headers=signed(issued, "GET", "/api/v1/auth/me"))
+    answer = api.post("/api/v1/auth/login", json={"name": "admin", "password": "alpha-reset-00001"})
+    with Session(app.state.db.engine) as session:
+        events = session.exec(
+            select(AuditEvent).where(AuditEvent.event == "user_password_reset")
+        ).all()
+    assert status == 0
+    assert old.status_code == 401
+    assert answer.status_code == 200
+    assert answer.json()["must_change"] is True
+    assert [event.actor for event in events] == ["system"]
+
+
+@pytest.mark.parametrize(
+    ("password", "user", "error"),
+    [("short", "admin", "at least 12 characters"), (CHOSEN, "beta", "no user is named beta")],
+)
+def test_the_command_refuses_a_short_password_and_an_unknown_user(
+    api: TestClient,
+    login: Login,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    password: str,
+    user: str,
+    error: str,
+) -> None:
+    assert _reset(tmp_path, password, user) == 1
+    assert error in capsys.readouterr().err
+    login()
+
+
+def test_the_command_asks_twice_and_only_on_a_terminal(
+    api: TestClient,
+    login: Login,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    answers = iter(["alpha-reset-00001", "alpha-reset-00002", *["alpha-reset-00001"] * 2])
+    monkeypatch.setattr("getpass.getpass", lambda _: next(answers))
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    assert main(["reset-password"]) == 1
+    assert "pass --password-file" in capsys.readouterr().err
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert main(["reset-password"]) == 1
+    assert "the passwords differ" in capsys.readouterr().err
+    login()
+
+    assert main(["reset-password", "Admin"]) == 0
+    log_in(api, "admin", "alpha-reset-00001")
+
+
+def test_the_command_says_when_the_lock_stays_and_the_user_is_disabled(
+    api: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    user_id = add_user(api, "beta")
+    with Session(cast(FastAPI, api.app).state.db.engine) as session:
+        user = session.get_one(User, user_id)
+        user.disabled_at = 1
+        session.add(user)
+        session.commit()
+    monkeypatch.setattr(cli, "Attempts", lambda _: attempts.Attempts("redis://127.0.0.1:1/0"))
+
+    assert _reset(tmp_path, "beta-reset-000001", "beta") == 0
+    said = capsys.readouterr()
+    assert "stays until it ends" in said.err
+    assert "beta is disabled" in said.out
+
+
+@pytest.mark.parametrize("command", ["reset-password", "migrate", "register-image"])
+def test_a_command_without_settings_names_what_is_missing_and_asks_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    monkeypatch.delenv("NAOS_DATABASE_URL", raising=False)
+    monkeypatch.setenv("NAOS_MASTER_KEYS", '{"k1": "placeholder-key"}')
+    get_settings.cache_clear()
+
+    assert main([command]) == 1
+
+    said = capsys.readouterr().err
+    assert "NAOS_DATABASE_URL not set; NAOS_MASTER_KEYS not valid" in said
+    assert f"docker compose exec api naos-api {command}" in said
+    assert "placeholder-key" not in said
+
+    monkeypatch.setenv("NAOS_MASTER_KEYS", "placeholder-key")
+    assert main([command]) == 1
+    said = capsys.readouterr().err
+    assert "master_keys" in said
+    assert "placeholder-key" not in said
+
+
+def test_a_command_says_when_the_database_does_not_answer(
+    settings: Settings, configure: Configure, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure(database_url=f"sqlite:///{tmp_path}/none/naos.db")
+
+    assert _reset(tmp_path, CHOSEN) == 1
+    assert "the database refused: unable to open" in capsys.readouterr().err
 
 
 def test_a_disabled_user_cannot_log_in_and_its_credentials_end(api: TestClient) -> None:

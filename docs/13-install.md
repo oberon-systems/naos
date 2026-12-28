@@ -88,6 +88,27 @@ page and give them groups instead of sharing `admin`
 Until that first change, anyone who reaches the web UI can claim `admin`. Keep
 the stack on loopback, the default, until you have logged in once.
 
+### Reset a forgotten password
+
+Another admin resets a password on the Users page. When no admin can log in, run
+`naos-api reset-password` inside the api container of the running stack. Go to
+the directory of its `compose.yaml` first, `/opt/naos` with the system layout:
+
+```bash
+cd ~/.config/naos/stack
+docker compose exec api naos-api reset-password admin
+```
+
+Do not run `naos-api` on the host itself: only the container has the address and
+the password of the database, and elsewhere the command stops with
+`NAOS_DATABASE_URL not set`.
+
+The command asks for the new password twice, at least 12 characters. It is
+temporary: the web UI asks for another at the next login. The reset ends the
+user's sessions, lifts the lock that failed logins set and is written to the
+audit log. Whoever can run it already controls the database, so it needs no
+login, and the api has no route for it.
+
 ## Install a runner
 
 A runner host needs Linux on x86_64 with KVM, `/dev/vhost-vsock`, QEMU, git,

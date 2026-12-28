@@ -373,7 +373,9 @@ def delete_user(session: Session, actor: Principal, user_id: str) -> None:
     session.commit()
 
 
-def reset_password(session: Session, user_id: str, password: str, now: int) -> None:
+def reset_password(
+    session: Session, user_id: str, password: str, now: int, actor: audit.Actor = "operator"
+) -> None:
     user = get_user(session, user_id)
     hashed = _hashed(password)
     stored = session.get(UserPassword, user_id) or UserPassword(
@@ -382,7 +384,7 @@ def reset_password(session: Session, user_id: str, password: str, now: int) -> N
     stored.hash, stored.must_change, stored.changed_at = hashed, True, now
     session.add(stored)
     credentials.bump(session, user_id, now)
-    audit.record(session, "user_password_reset", actor="operator", user_id=user_id, name=user.name)
+    audit.record(session, "user_password_reset", actor=actor, user_id=user_id, name=user.name)
     session.commit()
 
 

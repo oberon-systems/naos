@@ -1,4 +1,5 @@
 import argparse
+import getpass
 import ipaddress
 import json
 import os
@@ -9,11 +10,14 @@ import urllib.parse
 import urllib.request
 from typing import IO
 
+import redis
 from alembic.util import CommandError
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from sqlmodel import Session, col, select
 
-from naos_api import credentials, schema
+from naos_api import credentials, schema, users
+from naos_api.attempts import Attempts
 from naos_api.db import Database
 from naos_api.errors import DomainError
 from naos_api.models import Image
@@ -49,11 +53,56 @@ def main(argv: list[str] | None = None) -> int:
         "register-image", help="add an image to the catalog unless its digest is there already"
     )
     image.add_argument("--body", default=STDIN, help="a file holding the image json, - for stdin")
+    reset = commands.add_parser(
+        "reset-password", help="give a user a temporary password and end their sessions"
+    )
+    reset.add_argument("user", nargs="?", default=users.ADMIN, help="the user's name")
+    reset.add_argument("--password-file", help="its first line, - for stdin; asked without it")
     args = parser.parse_args(argv)
     if args.command == "sign":
         return _sign(args)
+    try:
+        get_settings()
+    except (ValidationError, SettingsError) as err:
+        print(
+            f"naos-api: {_settings_problem(err)}. The api container has the settings; in the "
+            f"directory of compose.yaml run: docker compose exec api naos-api {args.command}",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        return _on_database(args)
+    except Exception as err:
+        # sqlmodel exports no error types; only one from the database driver carries orig.
+        orig = getattr(err, "orig", None)
+        if orig is None:
+            raise
+        reason = (str(orig).splitlines() or ["no reason given"])[0]
+        print(f"naos-api: the database refused: {reason}", file=sys.stderr)
+        return 1
+
+
+# Names the variables only: a refused value may be a key or the password of the database.
+def _settings_problem(err: ValidationError | SettingsError) -> str:
+    if isinstance(err, SettingsError):
+        return str(err)
+    missing: set[str] = set()
+    refused: set[str] = set()
+    for problem in err.errors(include_input=False, include_url=False):
+        name = f"NAOS_{problem['loc'][0]}".upper() if problem["loc"] else "the settings"
+        (missing if problem["type"] == "missing" else refused).add(name)
+    return "; ".join(
+        f"{', '.join(sorted(names))} {what}"
+        for names, what in ((missing, "not set"), (refused, "not valid"))
+        if names
+    )
+
+
+def _on_database(args: argparse.Namespace) -> int:
     if args.command == "register-image":
         return _register_image(args.body)
+    if args.command == "reset-password":
+        return _reset_password(args.user.lower(), args.password_file)
 
     db = Database(get_settings().database_url)
     try:
@@ -172,4 +221,50 @@ def _register_image(source: str) -> int:
     finally:
         db.engine.dispose()
     print(f"{'registered' if created else 'already registered'} image {image_id}")
+    return 0
+
+
+def _new_password(source: str | None) -> str:
+    if source == STDIN:
+        return sys.stdin.readline().rstrip("\n")
+    if source is not None:
+        with open(source) as file:
+            return file.readline().rstrip("\n")
+    if not sys.stdin.isatty():
+        raise ValueError("no terminal to ask for the password: pass --password-file")
+    password = getpass.getpass("new password: ")
+    if getpass.getpass("again: ") != password:
+        raise ValueError("the passwords differ, nothing was changed")
+    return password
+
+
+# For whoever runs the stack and has no admin left to log in as; audited as system.
+def _reset_password(name: str, source: str | None) -> int:
+    try:
+        password = _new_password(source)
+    except (OSError, ValueError) as err:
+        print(f"naos-api: {err}", file=sys.stderr)
+        return 1
+    settings = get_settings()
+    db = Database(settings.database_url)
+    try:
+        with Session(db.engine) as session:
+            user = users.by_name(session, name)
+            if user is None:
+                print(f"naos-api: no user is named {name}", file=sys.stderr)
+                return 1
+            disabled = user.disabled_at is not None
+            users.reset_password(session, user.id, password, int(time.time()), actor="system")
+    except DomainError as err:
+        print(f"naos-api: {err}", file=sys.stderr)
+        return 1
+    finally:
+        db.engine.dispose()
+    try:
+        Attempts(settings.cache_url).clear(name)
+    except redis.RedisError:
+        print("naos-api: a lock after failed logins stays until it ends", file=sys.stderr)
+    print(f"reset the password of {name}: the next login asks for another")
+    if disabled:
+        print(f"{name} is disabled and cannot log in until an admin enables it")
     return 0

@@ -130,6 +130,12 @@ refuses with 409 what would lock everyone out or change history:
 - `builtin_group`: `admins` is never renamed, re-featured or deleted;
 - `user_name_taken`, `group_name_taken`: names are unique.
 
+`naos-api reset-password [NAME]` (`admin` by default) does the same reset
+without a login, for whoever runs the stack and has no admin left. It runs in the
+api container ([13](13-install.md#reset-a-forgotten-password)). It asks for
+the password, or reads it from `--password-file` (`-` for stdin), clears the
+lock on the name and is audited as `system`.
+
 A rename keeps the id, the groups and the sessions. Every audit event a person
 caused names that user, under the name it had then.
 
