@@ -4,14 +4,14 @@ name: naos
 
 services:
   db:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${NAOS_DB_NAME:-naos}
       POSTGRES_USER: ${NAOS_DB_USER:-naos}
       POSTGRES_PASSWORD: ${NAOS_DB_PASSWORD:?set NAOS_DB_PASSWORD in .env}
     volumes:
-      - ${NAOS_DB_DATA:-db}:/var/lib/postgresql/data
+      - ${NAOS_DB_DATA:-db}:/var/lib/postgresql
     networks: [backend]
     healthcheck:
       test: pg_isready -U ${NAOS_DB_USER:-naos} -d ${NAOS_DB_NAME:-naos}

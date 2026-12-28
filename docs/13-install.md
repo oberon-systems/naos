@@ -204,6 +204,30 @@ backup or the migration fails, the previous version is started again. The
 installer does not remove old backups, and it refuses to upgrade a stack whose
 database is elsewhere (`NAOS_DB_HOST`).
 
+### Move the database to PostgreSQL 18
+
+A stack whose database is still PostgreSQL 17 is moved to 18 during the upgrade,
+once. The installer reads the size of the database, says how long the move takes
+and asks before it changes anything. The estimate comes from the size alone, so
+a slow disk can take longer. The stack is down meanwhile.
+
+With `--migrate-postgres` it prints the estimate and starts. Without a terminal,
+or with `--yes`, the flag is required; without it the installer stops and
+changes nothing:
+
+```bash
+curl -fsSL https://github.com/oberon-systems/naos/releases/latest/download/install-stack.sh | sh -s -- update --migrate-postgres
+```
+
+The move needs free space for two more copies of the database and 1 GiB. The
+installer dumps the old database to `backups/`, loads it into a new one and
+compares the row count of every table. If a step fails, or you press Ctrl-C, it
+removes the new copy and starts the previous version on the untouched old files.
+
+Only the database of naos is moved, not roles or other databases you added to
+the server. Once the new version answers, the old files are kept in `17/` next
+to the new ones, and the installer prints the command that removes them.
+
 The runner installs the new binary next to the old ones, moves the `runner`
 link and restarts its unit; pointing the link back is the rollback. Its unit
 sets `KillMode=process`, so a restart leaves running VMs alone and the new

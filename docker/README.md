@@ -174,6 +174,28 @@ docker compose run --rm api naos-api migrate
 docker compose up -d
 ```
 
+The stack runs PostgreSQL 18, which does not start on the files of 17: it logs
+`there appears to be PostgreSQL data in` and exits. The installer moves the
+database itself, see [Upgrade](../docs/13-install.md#upgrade). By hand, dump the
+database while the old `compose.yaml` is still in place:
+
+```bash
+docker compose stop web api
+(umask 077 && docker compose exec -T db pg_dump -U naos naos > naos.sql)
+docker compose down
+```
+
+Take the new `compose.yaml`, set `NAOS_DB_DATA` in `.env` to a new directory
+that does not exist yet, and load the dump there. The old files stay where they
+were until you remove them:
+
+```bash
+docker compose up -d --wait db
+docker compose exec -T db psql -v ON_ERROR_STOP=1 --single-transaction -U naos naos < naos.sql
+docker compose run --rm api naos-api migrate
+docker compose up -d
+```
+
 A database the api built before migrations existed has tables but no
 revision. `migrate` checks that its tables match the first revision and stamps
 it there; when they differ it names them and changes nothing.

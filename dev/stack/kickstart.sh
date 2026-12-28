@@ -284,7 +284,7 @@ wipe_db() {
     cd "$compose"
     docker compose down
     docker compose run --rm --no-deps -T --entrypoint sh db \
-        -c 'find /var/lib/postgresql/data -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+        -c 'find /var/lib/postgresql -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
     docker compose down --volumes
 }
 

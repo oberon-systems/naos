@@ -14,6 +14,10 @@ stamped_sandbox_manifest_sha256=
 
 repo="${NAOS_REPO:-oberon-systems/naos}"
 unit_name=naos-stack.service
+pg_major=18
+pg_old=17
+# Runs only to dump a cluster of the version before.
+pg_old_image=postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 
 usage() {
     cat <<EOF
@@ -33,6 +37,8 @@ all of it. Every value it lacks is asked on the terminal; --yes, or no terminal,
   --api-port PORT             api port (default 8080)
   --web-port PORT             web ui port (default 8000)
   --mount-roots DIR[,DIR...]  host directories a Run may mount (default: none)
+  --migrate-postgres          move a PostgreSQL 17 database to PostgreSQL 18 without asking; an upgrade
+                              needs the move once, and without a terminal it needs this flag
   --systemd | --no-systemd    install the systemd unit (default: yes)
   --linger | --no-linger      keep the user unit running without a login (xdg)
   --yes                       never ask
@@ -118,6 +124,7 @@ api_port=''
 web_port=''
 mount_roots=''
 mount_roots_given=''
+migrate_postgres=''
 systemd=''
 linger=''
 yes=''
@@ -141,6 +148,7 @@ while [ $# -gt 0 ]; do
     --api-port) need_value "$1" $# && api_port="$2" && shift ;;
     --web-port) need_value "$1" $# && web_port="$2" && shift ;;
     --mount-roots) need_value "$1" $# && mount_roots="$2" && mount_roots_given=1 && shift ;;
+    --migrate-postgres) migrate_postgres=yes ;;
     --systemd) systemd=yes ;;
     --no-systemd) systemd=no ;;
     --linger) linger=yes ;;
@@ -371,10 +379,19 @@ doctor() {
     say "doctor: the host can run the stack"
 }
 
-# Once the database ran, its container owns the directory, and only root could hand it back.
+# The cluster sits below $db in a directory of its own user, who has to pass through $db.
 make_dirs() {
     put install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$dir"
-    [ -d "$db" ] || put install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" "$db"
+    [ -d "$db" ] || put install -d -m 0711 -o "$(id -un)" -g "$(id -gn)" "$db"
+    [ ! -O "$db" ] || chmod 0711 "$db"
+}
+
+# An upgrade cut off half way left the new compose.yaml here, and the version before in .prev.
+save_previous() {
+    [ -f "$dir/compose.yaml" ] || return 0
+    [ "$db_version" != "$pg_old" ] || ! grep -q "image: postgres:$pg_major" "$dir/compose.yaml" ||
+        [ ! -f "$dir/compose.yaml.prev" ] || return 0
+    cp "$dir/compose.yaml" "$dir/compose.yaml.prev"
 }
 
 # The checkout, and the label of what it holds: a tree with uncommitted changes is no commit.
@@ -428,7 +445,7 @@ build_local() {
         docker build -q -f "$source_dir/docker/$part/Dockerfile" -t "naos-$part:$label" "$source_dir" >/dev/null ||
             fail "could not build naos-$part from $source_dir"
     done
-    [ ! -f "$dir/compose.yaml" ] || cp "$dir/compose.yaml" "$dir/compose.yaml.prev"
+    save_previous
     sed -e "s|\${NAOS_API_IMAGE[^}]*}|naos-api:$label|" -e "s|\${NAOS_WEB_IMAGE[^}]*}|naos-web:$label|" \
         "$source_dir/docker/compose.yaml" >"$dir/compose.yaml.new"
     { grep -q "naos-api:$label" "$dir/compose.yaml.new" && grep -q "naos-web:$label" "$dir/compose.yaml.new"; } ||
@@ -446,7 +463,7 @@ fetch() {
     (cd "$tmp" && grep -E ' (compose\.yaml|env\.example)$' SHA256SUMS | sha256sum -c - >/dev/null) ||
         fail "the files of $stamped_release do not match their SHA256SUMS"
     make_dirs
-    [ ! -f "$dir/compose.yaml" ] || cp "$dir/compose.yaml" "$dir/compose.yaml.prev"
+    save_previous
     cp "$tmp/compose.yaml" "$dir/compose.yaml"
     cp "$tmp/env.example" "$dir/.env.example"
     rm -rf "$tmp"
@@ -511,11 +528,137 @@ compose() {
     (cd "$dir" && docker compose "$@")
 }
 
+# Runs a script as root on the files of the database, at /db: only the container may read them.
+db_files() {
+    files_image="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' "$dir/compose.yaml")"
+    (cd "$dir" && docker run --rm --network none -v "$db_data:/db" --entrypoint sh "${files_image:-$pg_old_image}" -euc "$1")
+}
+
+# Reads the version, the size and the free space of the cluster before anything changes.
+inspect_database() {
+    db_data="$(setting NAOS_DB_DATA)"
+    db_data="${db_data:-naos_db}"
+    # shellcheck disable=SC2016  # the container expands its own variables
+    facts="$(db_files 'if [ -s /db/'"$pg_major"'/docker/PG_VERSION ]; then
+            cat /db/'"$pg_major"'/docker/PG_VERSION
+        elif [ -s /db/PG_VERSION ]; then
+            echo "$(cat /db/PG_VERSION) $(du -sk /db/base | cut -f1) $(df -Pk /db | tail -n 1 | tr -s " " | cut -d" " -f4)"
+        fi')" || fail "cannot read the database in $db_data"
+    # shellcheck disable=SC2086  # three words
+    set -- $facts
+    db_version="${1:-}"
+    db_kib="${2:-0}"
+    db_free="${3:-0}"
+}
+
+# From the size alone: a gigabyte took a little over a minute on an SSD when this was measured.
+migration_minutes() {
+    low=$((db_kib / 1048576))
+    [ "$low" -ge 1 ] || low=1
+    high=$((2 + db_kib / 524288))
+    printf '%s to %s minutes' "$low" "$high"
+}
+
+offer_postgres_migration() {
+    case "$db_version" in
+    '' | "$pg_major") return 0 ;;
+    "$pg_old") ;;
+    *) fail "the database is PostgreSQL $db_version; this release moves only $pg_old to $pg_major" ;;
+    esac
+    size="$((db_kib / 1024)) MiB"
+    # The copy and the dump each take up to the size of the database.
+    need=$((db_kib * 2 + 1048576))
+    [ "$db_free" -ge "$need" ] ||
+        fail "the move to PostgreSQL $pg_major needs $((need / 1024)) MiB free next to the database, $((db_free / 1024)) MiB are; nothing was changed"
+    [ "$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')" -ge "$db_kib" ] ||
+        fail "the backup of the database needs $size free in $dir; nothing was changed"
+    plan="PostgreSQL $pg_old to $pg_major: the database is $size, so the move takes about $(migration_minutes), and the stack is down meanwhile"
+    if [ -z "$migrate_postgres" ]; then
+        interactive ||
+            fail "this release needs the database moved from $plan. Pass --migrate-postgres to do it; nothing was changed"
+        say "this release needs the database moved from $plan"
+        ask_yes migrate_postgres "move the database now, in about $(migration_minutes)?"
+        [ "$migrate_postgres" = yes ] || fail "the database was not moved and nothing was changed"
+    else
+        say "moving the database from $plan"
+    fi
+    migrating=yes
+}
+
+# server NAME IMAGE ARGS...: a throwaway server without a network, waited for until it answers.
+server() {
+    name="$1"
+    server_image="$2"
+    shift 2
+    docker rm -fv "$name" >/dev/null 2>&1 || true
+    db_user="$(setting NAOS_DB_USER)"
+    db_name="$(setting NAOS_DB_NAME)"
+    (cd "$dir" && POSTGRES_PASSWORD="$(setting NAOS_DB_PASSWORD)" docker run -d --name "$name" --network none \
+        -e POSTGRES_PASSWORD -e POSTGRES_USER="${db_user:-naos}" -e POSTGRES_DB="${db_name:-naos}" \
+        "$@" "$server_image" >/dev/null) || return 1
+    seconds=300
+    # Over TCP: while the image sets a cluster up, its server listens on the socket alone.
+    until docker exec "$name" pg_isready -q -h 127.0.0.1 >/dev/null 2>&1; do
+        seconds=$((seconds - 1))
+        if [ "$seconds" -le 0 ] || [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
+            docker logs --tail 20 "$name" >&2
+            return 1
+        fi
+        sleep 1
+    done
+}
+
+stop_server() {
+    docker stop -t 300 "$1" >/dev/null && docker rm -v "$1" >/dev/null
+}
+
+sql() {
+    # shellcheck disable=SC2016  # the container expands its own variables
+    docker exec -i "$1" sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" "$POSTGRES_DB"'
+}
+
+row_counts() {
+    sql "$1" <<'EOF'
+SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1 \gexec
+EOF
+}
+
+# The old files are only read: the copy grows in $pg_major.new and gets its name once it is whole.
+move_database() {
+    compose stop && db_files "rm -rf /db/$pg_major.new" || return 1
+    say "reading the PostgreSQL $pg_old database"
+    server naos-db-old "$pg_old_image" -v "$db_data:/var/lib/postgresql/data" &&
+        backup_database docker exec naos-db-old && before="$(row_counts naos-db-old)" &&
+        stop_server naos-db-old || return 1
+    say "loading it into PostgreSQL $pg_major"
+    new_image="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' "$dir/compose.yaml")"
+    server naos-db-new "$new_image" -v "$db_data:/db" -e PGDATA="/db/$pg_major.new/docker" &&
+        sql naos-db-new <"$backup" >/dev/null && echo ANALYZE | sql naos-db-new &&
+        after="$(row_counts naos-db-new)" && stop_server naos-db-new || return 1
+    if [ "$before" != "$after" ]; then
+        say "the copy does not hold the rows of the original"
+        return 1
+    fi
+    db_files "rm -rf /db/$pg_major && mv /db/$pg_major.new /db/$pg_major && sync" || return 1
+    say "every table holds as many rows as before"
+}
+
+# Only once the new version answers: until then the way back needs the old files where they were.
+keep_old_files() {
+    db_files "mkdir -p /db/$pg_old/docker
+        find /db -mindepth 1 -maxdepth 1 ! -name $pg_old ! -name $pg_major -exec mv {} /db/$pg_old/docker/ \;" ||
+        { say "the files of PostgreSQL $pg_old are still next to the new ones in $db_data" && return 0; }
+    say "the PostgreSQL $pg_old files are kept in $db_data/$pg_old; once you checked the stack, remove them with:
+  cd $dir && docker compose exec db rm -rf /var/lib/postgresql/$pg_old"
+}
+
+# backup_database COMMAND...: the command runs its arguments in the container of the database.
 backup_database() {
     install -d -m 0700 "$dir/backups" || return 1
     backup="$dir/backups/naos-$(date -u +%Y%m%dT%H%M%SZ).sql"
     # shellcheck disable=SC2016  # the container expands its own variables
-    if (umask 077 && compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$backup.part") &&
+    if (umask 077 && "$@" sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' </dev/null >"$backup.part") &&
         tail -n 10 "$backup.part" | grep -q 'PostgreSQL database dump complete'; then
         mv "$backup.part" "$backup"
         say "saved the database to $backup"
@@ -527,12 +670,29 @@ backup_database() {
 }
 
 # The old api must not read or write values the migration changed, so it stops first.
+# Without its own stdin docker would take the rest of a script that `curl | sh` pipes in.
 upgrade_database() {
-    if compose stop web api && compose up -d --wait db && backup_database &&
-        compose run --rm api naos-api migrate; then
+    trap restore_previous INT TERM HUP
+    if [ -n "$migrating" ]; then
+        move_database && compose up -d --wait db
+    else
+        compose stop web api && compose up -d --wait db && backup_database compose exec -T db
+    fi && compose run --rm api naos-api migrate </dev/null && {
+        trap - INT TERM HUP
         return 0
-    fi
+    }
+    restore_previous
+}
+
+restore_previous() {
+    trap '' INT TERM HUP
     say "starting the previous version again"
+    if [ -n "$migrating" ]; then
+        docker rm -fv naos-db-old naos-db-new >/dev/null 2>&1 || true
+        compose stop || true
+        db_files "rm -rf /db/$pg_major.new /db/$pg_major" ||
+            fail "cannot remove the unfinished copy $pg_major from $db_data; remove it, then run the installer again"
+    fi
     cp "$dir/compose.yaml.prev" "$dir/compose.yaml"
     compose up -d --wait || say "it did not start, see: cd $dir && docker compose logs"
     fail "the upgrade stopped before the new version started"
@@ -661,7 +821,8 @@ $dir with .env, the tokens and the database backups, and the database in $db."
     if [ -f "$dir/compose.yaml" ]; then
         compose down --remove-orphans || true
         if [ -d "$db" ]; then
-            compose run --rm --no-deps -T --entrypoint find db /var/lib/postgresql/data -mindepth 1 -delete ||
+            compose run --rm --no-deps -T --entrypoint find db /var/lib/postgresql -mindepth 1 -delete \
+                </dev/null 2>/dev/null ||
                 true
         fi
         compose down --volumes --rmi all --remove-orphans || true
@@ -753,6 +914,13 @@ api="http://$host:$api_port"
 
 doctor || exit 1
 
+db_version=
+migrating=
+if [ -n "$upgrade" ]; then
+    inspect_database
+    offer_postgres_migration
+fi
+
 if [ -n "$source_mode" ]; then
     build_local
 else
@@ -763,17 +931,20 @@ drop_operator_token
 store_mount_roots
 store_allowed_hosts
 store_secret_key
-if [ -n "$source_mode" ]; then
-    compose pull --quiet db cache
-else
-    compose pull --quiet
-fi
+services=
+[ -z "$source_mode" ] || services="db cache"
+# shellcheck disable=SC2086  # no word, or two
+compose pull --quiet $services || {
+    [ -z "$upgrade" ] || cp "$dir/compose.yaml.prev" "$dir/compose.yaml"
+    fail "cannot pull the images"
+}
 if [ -n "$upgrade" ]; then
     upgrade_database
 fi
 [ "$systemd" != yes ] || install_unit
 start
 wait_healthy
+[ -z "$migrating" ] || keep_old_files
 register_image
 register_sandbox
 
