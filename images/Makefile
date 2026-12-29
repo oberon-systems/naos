@@ -1,10 +1,10 @@
 # The VM images of naos: `base` from the Alpine ISO, then `agents` or `sandbox` on top of it.
 
-PACKER_VERSION := 1.16.0
+PACKER_VERSION := 1.16.3
 # The zip's hash lives here, not in a SHA256SUMS fetched from the same host as the zip.
-PACKER_SHA256 := 5edcd14ab59b535040c512dbecd6ec9ef976a000b073c19d93e4c431c948581e
+PACKER_SHA256 := 9d625866a239583652e6ea210234abfd6416a27459cd482e5a03a845b9726d6c
 # The container the release workflows build in; they read this line.
-PACKER_IMAGE := hashicorp/packer:1.16.0@sha256:9253cde2b9fa493d87e49c06b93d53dc6bb238d423956a0fbdb967608981e7c1
+PACKER_IMAGE := hashicorp/packer:1.16.3@sha256:c121d98042d4a720a8028cf077aeb66f22cffaa2db26bcfaf17050ae39d859c0
 TOOLS := $(abspath ../.packer)
 BUILD := $(abspath ../build)
 
