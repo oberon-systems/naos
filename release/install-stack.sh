@@ -400,7 +400,7 @@ local_source() {
     source_dir="${source_dir:-$(dirname "$0")/..}"
     source_dir="$(cd "$source_dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" ||
         fail "--from-source needs a naos checkout"
-    { [ -f "$source_dir/docker/compose.yaml" ] && [ -f "$source_dir/docker/api/Dockerfile" ]; } ||
+    { [ -f "$source_dir/docker/compose.yaml" ] && [ -f "$source_dir/images/api/Dockerfile" ]; } ||
         fail "$source_dir is not a naos checkout"
     label="local-$(git -C "$source_dir" rev-parse --short HEAD)"
     [ -z "$(git -C "$source_dir" status --porcelain)" ] || label="$label-dirty"
@@ -442,7 +442,7 @@ build_local() {
     make_dirs
     for part in api web; do
         say "building naos-$part:$label from $source_dir"
-        docker build -q -f "$source_dir/docker/$part/Dockerfile" -t "naos-$part:$label" "$source_dir" >/dev/null ||
+        docker build -q -f "$source_dir/images/$part/Dockerfile" -t "naos-$part:$label" "$source_dir" >/dev/null ||
             fail "could not build naos-$part from $source_dir"
     done
     save_previous

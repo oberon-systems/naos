@@ -195,7 +195,7 @@ def check(agent: Agent, egress: Egress) -> None:
 def main() -> None:
     image = Path(sys.argv[1]).resolve()
     if not image.is_file():
-        fail(f"no sandbox image at {image}, build it with: make -C sandbox build")
+        fail(f"no sandbox image at {image}, build it with: make -C images sandbox")
     if not os.access("/dev/vhost-vsock", os.R_OK | os.W_OK):
         fail("/dev/vhost-vsock is not usable, see docs/host/vhost-vsock.md")
     egress = Egress()

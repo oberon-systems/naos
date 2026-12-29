@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-FILES = Path(__file__).parents[1] / "agents" / "files"
+FILES = Path(__file__).parents[1] / "files"
 SETTINGS = json.loads((FILES / "claude" / "managed-settings.json").read_text())
 STATE = json.loads((FILES / "claude" / "claude.json").read_text())
 MARKETPLACE = json.loads((FILES / "claude" / "marketplace.json").read_text())

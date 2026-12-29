@@ -3,7 +3,9 @@ name: image
 on:
   pull_request:
     paths:
-      - packer/**
+      - images/agents/**
+      - images/base/**
+      - images/Makefile
       - .github/workflows/image.yml
   push:
     tags:
@@ -13,6 +15,22 @@ permissions:
   contents: read
 
 jobs:
+  # The pin is in a file, not here: the token of the pins workflow may not change workflows.
+  packer:
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.pin.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the pinned packer
+        id: pin
+        run: |
+          image="$(sed -n 's/^PACKER_IMAGE := //p' images/Makefile)"
+          [[ $image =~ ^hashicorp/packer:[0-9.]+@sha256:[0-9a-f]{64}$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
   test:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -30,12 +48,13 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
       - name: Test
-        run: pytest -q packer/tests
+        run: pytest -q images/agents
 
   validate:
     if: github.event_name == 'pull_request'
+    needs: packer
     runs-on: ubuntu-24.04
-    container: hashicorp/packer:1.16.0@sha256:9253cde2b9fa493d87e49c06b93d53dc6bb238d423956a0fbdb967608981e7c1
+    container: ${{ needs.packer.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -45,15 +64,16 @@ jobs:
           PKR_VAR_base_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
         run: |
           for image in base agents; do
-            (cd "packer/$image" && packer init . && packer fmt -check . \
+            (cd "images/$image" && packer init . && packer fmt -check . \
               && packer validate -var build_password=validate-only .) || exit 1
           done
 
   release:
     if: startsWith(github.ref, 'refs/tags/image-')
+    needs: packer
     runs-on: ubuntu-24.04
     container:
-      image: hashicorp/packer:1.16.0@sha256:9253cde2b9fa493d87e49c06b93d53dc6bb238d423956a0fbdb967608981e7c1
+      image: ${{ needs.packer.outputs.image }}
       options: --device /dev/kvm
     permissions:
       contents: write
@@ -63,16 +83,16 @@ jobs:
           persist-credentials: false
       - name: Check the tag against .cz.yaml
         run: |
-          test "$GITHUB_REF_NAME" = "image-$(sed -n 's/^  version: //p' packer/.cz.yaml)"
+          test "$GITHUB_REF_NAME" = "image-$(sed -n 's/^  version: //p' images/agents/.cz.yaml)"
       - name: Install QEMU and gh
         run: apk add --no-cache qemu-system-x86_64 qemu-img github-cli
       - name: Build images
         run: |
           export PKR_VAR_build_password="$(head -c 32 /dev/urandom | sha256sum | cut -c 1-32)"
-          (cd packer/base && packer init . && packer build -force .)
+          (cd images/base && packer init . && packer build -force .)
           PKR_VAR_base_sha256="$(cut -d' ' -f1 build/base/SHA256SUMS)"
           export PKR_VAR_base_sha256
-          (cd packer/agents && packer init . && packer build -force .)
+          (cd images/agents && packer init . && packer build -force .)
       - name: Checksums
         working-directory: build/agents
         run: sha256sum naos-agents-*.qcow2 naos-agents-*.json > SHA256SUMS
@@ -83,7 +103,7 @@ jobs:
         run: |
           notes="$(awk -v head="## $GITHUB_REF_NAME " \
             'index($0, head) == 1 { keep = 1; next } /^## / { keep = 0 } keep' \
-            packer/CHANGELOG.md)"
+            images/agents/CHANGELOG.md)"
           gh release create "$GITHUB_REF_NAME" \
             build/agents/naos-agents-*.qcow2 build/agents/naos-agents-*.json build/agents/SHA256SUMS \
             --title "$GITHUB_REF_NAME" \

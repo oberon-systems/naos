@@ -10,7 +10,7 @@ The control plane is a [Python API](packages/api/README.md) that owns Runs and
 their immutable policies, with an [operator interface](packages/web/README.md)
 and a [terminal client](packages/cli/README.md) in front of it. A [Rust runner](packages/runner/README.md) on each host leases
 Runs, boots them from a [Packer](https://www.packer.io/)-built
-[image](packer/README.md) and enforces the policies.
+[image](images/README.md) and enforces the policies.
 [docs/00-architecture.md](docs/00-architecture.md) describes the whole design.
 
 ## Demo

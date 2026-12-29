@@ -44,9 +44,9 @@ variable "cpus" {
 
 locals {
   version          = yamldecode(file("${path.root}/.cz.yaml")).commitizen.version
-  base_version     = yamldecode(file("${path.root}/../packer/.cz.yaml")).commitizen.version
-  base_image       = abspath("${path.root}/../build/base/naos-base-${local.base_version}.qcow2")
-  output_directory = abspath("${path.root}/../build/sandbox")
+  base_version     = yamldecode(file("${path.root}/../agents/.cz.yaml")).commitizen.version
+  base_image       = abspath("${path.root}/../../build/base/naos-base-${local.base_version}.qcow2")
+  output_directory = abspath("${path.root}/../../build/sandbox")
 }
 
 source "qemu" "sandbox" {

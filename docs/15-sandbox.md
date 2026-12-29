@@ -40,7 +40,7 @@ Remote A2A agents, the other kind of peer, are described in
 
 ## Sandbox image
 
-The image is its own component, [sandbox/](../sandbox/README.md), released
+The image is its own component, [images/sandbox/](../images/sandbox/README.md), released
 under the tag `sandbox-X.Y.Z`. Its manifest tags it `sandbox`, so the API
 never offers it as the image of a Run ([03](03-api-design.md#agents-of-an-image)),
 and a sandbox profile takes no image without that tag.
@@ -216,10 +216,10 @@ Two ignored tests boot the real image:
 `real_sandbox_builds_its_branch_and_runs_over_the_workspace`, which also runs
 a compose service from a local image, and
 `real_sandbox_host_fetches_its_image_and_runs_a_task`. `make smoke-sandbox`
-runs them with the image `make -C sandbox build` left:
+runs them with the image `make -C images sandbox` left:
 
 ```bash
-make -C sandbox build
+make -C images sandbox
 make smoke-sandbox
 ```
 

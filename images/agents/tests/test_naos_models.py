@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-MODELS = Path(__file__).parents[1] / "agents" / "files" / "naos-models"
+MODELS = Path(__file__).parents[1] / "files" / "naos-models"
 BUNDLE = """
 var PREVIEW_GEMINI_MODEL = "gemini-3-pro-preview";
 var PREVIEW_GEMINI_FLASH_LITE_MODEL = "none";

@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - packages/web/**
-      - docker/web/**
+      - images/web/**
       - .github/workflows/web.yml
       - requirements.txt
   push:
@@ -127,7 +127,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: docker/web/Dockerfile
+          file: images/web/Dockerfile
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/naos-web:${{ needs.version.outputs.version }}

@@ -13,15 +13,17 @@ if [ -n "$previous" ] && git -C "$root" rev-parse -q --verify "refs/tags/$previo
     range="$previous..HEAD"
 fi
 
+# Before 1.0.0-rc1 the images were in packer/ and sandbox/.
 component() {
     git -C "$root" diff-tree --no-commit-id --name-only -r "$1" |
-        sed -n 's#^packages/\(api\|web\|runner\|cli\)/.*#\1#p; s#^packer/.*#image#p; s#^sandbox/.*#sandbox#p' |
+        sed -n 's#^packages/\(api\|web\|runner\|cli\)/.*#\1#p; s#^images/\(api\|web\|sandbox\)/.*#\1#p
+            s#^images/\(agents\|base\)/.*#image#p; s#^packer/.*#image#p; s#^sandbox/.*#sandbox#p' |
         sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
 commits() {
     git -C "$root" log --no-merges --format='%H %s' "$range" -- \
-        packages/api packages/web packages/runner packages/cli packer sandbox
+        packages/api packages/web packages/runner packages/cli images packer sandbox
 }
 
 breaking() {

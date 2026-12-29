@@ -64,7 +64,7 @@ variable "cpus" {
 }
 
 locals {
-  version          = yamldecode(file("${path.root}/../.cz.yaml")).commitizen.version
+  version          = yamldecode(file("${path.root}/.cz.yaml")).commitizen.version
   base_image       = abspath("${path.root}/../../build/base/naos-base-${local.version}.qcow2")
   output_directory = abspath("${path.root}/../../build/agents")
   # What a Run can choose; the build checks each is installed and states them in the manifest.

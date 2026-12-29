@@ -36,8 +36,8 @@ inside that venv.
 ## Make a change
 
 1. Name the component that owns the change: `packages/api`, `packages/web`,
-   `packages/runner`, `packages/cli`, `packer/`, `sandbox/`, `docker/`,
-   `release/` or `docs/`.
+   `packages/runner`, `packages/cli`, `images/<name>`, `docker/`, `release/`
+   or `docs/`.
 2. Define how it fails and write the tests, positive and negative. A
    security-sensitive change always has a negative test.
 3. Keep the change small and scoped to that component.

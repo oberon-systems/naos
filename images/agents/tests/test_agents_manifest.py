@@ -8,8 +8,8 @@ from typing import get_args
 from naos_api.images.agents import Manifest
 from naos_api.spec import Harness
 
-ROOT = Path(__file__).parents[2]
-AGENTS = json.loads((ROOT / "packer" / "agents" / "agents.json").read_text())
+ROOT = Path(__file__).parents[3]
+AGENTS = json.loads((ROOT / "images" / "agents" / "agents.json").read_text())
 
 
 def test_the_build_states_every_agent_a_run_can_choose() -> None:

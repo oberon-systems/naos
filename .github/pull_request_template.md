@@ -11,7 +11,7 @@
 - [ ] api
 - [ ] web
 - [ ] runner
-- [ ] image (packer)
+- [ ] image (agents, sandbox)
 - [ ] docs
 - [ ] build, docker or release
 

@@ -672,7 +672,7 @@ The broker tests in `packages/runner/src/libs/mcp/tests.rs` verify that:
   never read, and a Run that ends closes its own session and leaves the
   other's open.
 
-The tests in `packer/tests/test_naos_mcpd.py` verify that clients with the
+The tests in `images/agents/tests/test_naos_mcpd.py` verify that clients with the
 same ids get their own answers, that only the id of a message changes, and
 that a client that sends a broken or too long line, or leaves, affects no
 other.

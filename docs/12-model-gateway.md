@@ -345,7 +345,7 @@ feature weakens the gate and is off in every other build
 ([01](01-security-model.md#host-risks)).
 
 By default the smoke test downloads the released agents image. To test a
-change in `packer/`, build the image and name the file: the runner still
+change in `images/agents/`, build the image and name the file: the runner still
 downloads it, from the stub, and checks its digest.
 
 ```bash

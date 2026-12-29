@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-A2AD = Path(__file__).parents[1] / "agents" / "files" / "naos-a2ad"
+A2AD = Path(__file__).parents[1] / "files" / "naos-a2ad"
 WAIT = 15.0
 # Stands in for goose: says where and how it ran, then does what the task text asks.
 GOOSE = """#!/bin/sh

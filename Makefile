@@ -10,7 +10,7 @@ SHELL := /bin/bash
 # Hook environments live in the repository, not in ~/.cache/pre-commit.
 export PRE_COMMIT_HOME := $(CURDIR)/.pre-commit
 
-# The packer pinned in packer/Makefile, installed by `make install`.
+# The packer pinned in images/Makefile, installed by `make install`.
 export PATH := $(CURDIR)/.packer/bin:$(PATH)
 export PACKER_PLUGIN_PATH := $(CURDIR)/.packer/plugins
 
@@ -26,7 +26,7 @@ install:
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
 	$(VENV)/bin/pre-commit install
-	$(MAKE) -C packer install
+	$(MAKE) -C images install
 	@stty sane 2> /dev/null; tput cnorm 2> /dev/null; true
 
 

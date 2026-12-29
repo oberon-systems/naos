@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-MCPD = Path(__file__).parents[1] / "agents" / "files" / "naos-mcpd"
+MCPD = Path(__file__).parents[1] / "files" / "naos-mcpd"
 MAX_LINE = 1024 * 1024
 WAIT = 10.0
 # Stands in for socat: pipes its stdio to the socket of the test, as socat does to the port.

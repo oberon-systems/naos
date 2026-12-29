@@ -8,8 +8,8 @@ updates:
       - /
       - /packages/api
       - /packages/web
-      - /docker/api
-      - /docker/web
+      - /images/api
+      - /images/web
       - /docs/.build
     schedule:
       interval: weekly
@@ -70,8 +70,8 @@ updates:
 
   - package-ecosystem: docker
     directories:
-      - /docker/api
-      - /docker/web
+      - /images/api
+      - /images/web
     schedule:
       interval: weekly
     cooldown:
@@ -116,7 +116,7 @@ updates:
   # Claude Code, Codex, Gemini CLI, Kimi Code, OpenCode and Pi. OpenCode 2 reads other
   # settings than opencode/opencode.json of the image has, so its majors move by hand.
   - package-ecosystem: npm
-    directory: /packer/agents/files/npm
+    directory: /images/agents/files/npm
     schedule:
       interval: weekly
     cooldown:
@@ -132,7 +132,7 @@ updates:
 
   # Playwright MCP of the sandbox image's browser role, still at 0.0.x, so every release moves.
   - package-ecosystem: npm
-    directory: /sandbox/files/npm
+    directory: /images/sandbox/files/npm
     schedule:
       interval: weekly
     cooldown:

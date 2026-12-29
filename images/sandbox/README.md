@@ -1,7 +1,7 @@
 # Sandbox image
 
 The VM image a Run's sandbox boots. [Packer](https://www.packer.io) builds it on
-the [base image](../packer/README.md), and a
+the [base image](../base/README.md), and a
 [GitHub Actions](https://docs.github.com/actions) workflow publishes it on a
 `sandbox-<version>` tag.
 
@@ -19,25 +19,24 @@ compose, installs packages and starts services. The sandbox is that machine,
 apart from the agent's VM. The agent reaches it only through the runner's A2A
 gate, and the sandbox reaches the network only through the runner's proxy,
 under the Run's network policy. How the runner builds and runs it is in
-[docs/15-sandbox.md](../docs/15-sandbox.md).
+[docs/15-sandbox.md](../../docs/15-sandbox.md).
 
 ## How it is built
 
 ```text
-sandbox/Makefile                 the base, then the sandbox, with the packer of packer/
-sandbox/.cz.yaml                 the sandbox version and its commitizen config
-sandbox/naos-sandbox.pkr.hcl     the template on top of the base image
-sandbox/files/install.sh         docker, compose, chromium, python3, socat and the services
-sandbox/files/npm/               the Playwright MCP version, kept current by Dependabot
-sandbox/files/naos-runlevel      enters the runlevel of the role the session names
-sandbox/files/naos-sandboxd      the A2A agent the runner talks to
-sandbox/files/naos-egress        pipes port 3128 to the runner over vsock
-sandbox/files/naos-chromium      the browser of the browser role
-sandbox/files/naos-playwright    Playwright MCP over the browser's DevTools
-sandbox/files/naos-bridge        pipes vsock 5001 and 5002 to the browser
-sandbox/files/naos-browser-check the build check that Playwright MCP opens a page
-sandbox/files/naos-grow          grows the root filesystem to the disk
-sandbox/files/seal.sh            drops sshd and locks root
+images/sandbox/.cz.yaml                 the sandbox version and its commitizen config
+images/sandbox/naos-sandbox.pkr.hcl     the template on top of the base image
+images/sandbox/files/install.sh         docker, compose, chromium, python3, socat and the services
+images/sandbox/files/npm/               the Playwright MCP version, kept current by Dependabot
+images/sandbox/files/naos-runlevel      enters the runlevel of the role the session names
+images/sandbox/files/naos-sandboxd      the A2A agent the runner talks to
+images/sandbox/files/naos-egress        pipes port 3128 to the runner over vsock
+images/sandbox/files/naos-chromium      the browser of the browser role
+images/sandbox/files/naos-playwright    Playwright MCP over the browser's DevTools
+images/sandbox/files/naos-bridge        pipes vsock 5001 and 5002 to the browser
+images/sandbox/files/naos-browser-check the build check that Playwright MCP opens a page
+images/sandbox/files/naos-grow          grows the root filesystem to the disk
+images/sandbox/files/seal.sh            drops sshd and locks root
 ```
 
 The VM has no network interface. `naos-egress` reads `egress_port` from the
@@ -85,25 +84,25 @@ Chromium also crashes its GPU process in that process's seccomp filter, so
 ## Build locally
 
 ```bash
-make -C packer install
-make -C sandbox build
+make install
+make -C images sandbox
 ```
 
 The image lands in `build/sandbox/naos-sandbox-<version>.qcow2` with its
 manifest next to it. The tests run without a VM:
 
 ```bash
-pytest -q sandbox/tests
+pytest -q images/sandbox
 ```
 
 ## Publish a release
 
 Bump with [commitizen](https://commitizen-tools.github.io/commitizen/) from
-`sandbox/`, which adds the release to `sandbox/CHANGELOG.md` and creates the
+`images/sandbox/`, which adds the release to its `CHANGELOG.md` and creates the
 `sandbox-<version>` tag, then push the tag:
 
 ```bash
-cd sandbox && cz bump --yes
+cd images/sandbox && cz bump --yes
 git push origin "sandbox-$(sed -n 's/^  version: //p' .cz.yaml)"
 ```
 

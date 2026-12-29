@@ -1013,7 +1013,7 @@ migration.
 The API keeps the catalog of images a Run may boot: what to boot and where to
 download it from. It stores no image bytes; the runner downloads the file
 itself and trusts the digest, not the host. The project builds its own images
-as described in [packer/README.md](../packer/README.md), but an image may come
+as described in [images/README.md](../images/README.md), but an image may come
 from anyone.
 
 - An operator registers an image with `POST /api/v1/images` and a body of

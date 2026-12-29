@@ -3,16 +3,16 @@ set -euo pipefail
 
 api=http://127.0.0.1:8080
 web=http://127.0.0.1:8000
-version="$(sed -n 's/^  version: //p' "$ROOT/packer/.cz.yaml")"
+version="$(sed -n 's/^  version: //p' "$ROOT/images/agents/.cz.yaml")"
 repo="$(git -C "$ROOT" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
 release="https://github.com/$repo/releases/download/image-$version"
 image="naos-agents-$version.qcow2"
 # NAOS_SMOKE_IMAGE names a local agents image to test instead of the released one.
 local_image="${NAOS_SMOKE_IMAGE:+$(realpath -e -- "$NAOS_SMOKE_IMAGE")}"
-sandbox_version="$(sed -n 's/^  version: //p' "$ROOT/sandbox/.cz.yaml")"
+sandbox_version="$(sed -n 's/^  version: //p' "$ROOT/images/sandbox/.cz.yaml")"
 sandbox_release="https://github.com/$repo/releases/download/sandbox-$sandbox_version"
 sandbox_name="naos-sandbox-$sandbox_version.qcow2"
-# NAOS_SMOKE_SANDBOX names a sandbox image; the one make -C sandbox build left comes first.
+# NAOS_SMOKE_SANDBOX names a sandbox image; the one make -C images sandbox left comes first.
 local_sandbox="${NAOS_SMOKE_SANDBOX:-$ROOT/build/sandbox/$sandbox_name}"
 [ -e "$local_sandbox" ] || [ -n "${NAOS_SMOKE_SANDBOX:-}" ] || local_sandbox=""
 local_sandbox="${local_sandbox:+$(realpath -e -- "$local_sandbox")}"
@@ -2129,8 +2129,12 @@ EOF
 }
 
 # naos-cli as an operator uses it, its credential kept in a state directory of its own.
+# The output is handed on whole: grep -q leaves at its match and would break naos-cli's pipe.
 cli() {
-    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@"
+    local out status=0
+    out="$(XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@")" || status=$?
+    [ -z "$out" ] || printf '%s\n' "$out"
+    return "$status"
 }
 
 # Types into the Run's console through naos-cli attach on a terminal of its own, then detaches;

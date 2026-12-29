@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-PACKER = Path(__file__).parents[1]
-BASE = (PACKER / "base" / "naos-base.pkr.hcl").read_text()
-INSTALL = (PACKER / "agents" / "files" / "install.sh").read_text()
-TMUX = (PACKER / "agents" / "files" / "tmux.conf").read_text().splitlines()
+IMAGES = Path(__file__).parents[2]
+BASE = (IMAGES / "base" / "naos-base.pkr.hcl").read_text()
+INSTALL = (IMAGES / "agents" / "files" / "install.sh").read_text()
+TMUX = (IMAGES / "agents" / "files" / "tmux.conf").read_text().splitlines()
 
 
 def test_the_console_logs_in_as_xterm() -> None:

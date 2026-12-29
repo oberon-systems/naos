@@ -14,7 +14,7 @@ packer {
 }
 
 locals {
-  version          = yamldecode(file("${path.root}/../.cz.yaml")).commitizen.version
+  version          = yamldecode(file("${path.root}/../agents/.cz.yaml")).commitizen.version
   output_directory = abspath("${path.root}/../../build/base")
 
   iso_url = join("", [

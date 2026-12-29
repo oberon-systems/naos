@@ -243,7 +243,7 @@ An `a2a` policy serves its Run's agent with `serve`:
 - The runner gives the VM a vsock device and puts `a2a_serve` in the session
   ([05](05-vm-and-qemu.md#console-and-session)). The guest service
   `naos-a2a` starts on that key alone and runs `naos-a2ad`, described in
-  [packer/README.md](../packer/README.md). It runs one task at a time.
+  [images/agents/README.md](../images/agents/README.md). It runs one task at a time.
 
 ## Calling a run peer
 
@@ -339,7 +339,7 @@ policy form with a remote peer.
 For run peers, `packages/api/tests/test_a2a_runs.py` covers `serve`, the
 pick of the serving Run, the refusals, settling and the Run's task list;
 `packages/runner/src/libs/a2a/runs/tests.rs` covers both runner sides;
-`packer/tests/test_naos_a2ad.py` covers the guest service; and
+`images/agents/tests/test_naos_a2ad.py` covers the guest service; and
 `packages/web/tests/test_run_peers.py` covers the form, the policy page and
 the Run's card.
 

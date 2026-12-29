@@ -13,10 +13,10 @@ NAOS_WEB_IMAGE ?= $(or $(call env,NAOS_WEB_IMAGE),ghcr.io/oberon-systems/naos-we
 images: image-api image-web
 
 image-api:
-	docker build -f api/Dockerfile -t $(NAOS_API_IMAGE) ..
+	docker build -f ../images/api/Dockerfile -t $(NAOS_API_IMAGE) ..
 
 image-web:
-	docker build -f web/Dockerfile -t $(NAOS_WEB_IMAGE) ..
+	docker build -f ../images/web/Dockerfile -t $(NAOS_WEB_IMAGE) ..
 
 
 # stack

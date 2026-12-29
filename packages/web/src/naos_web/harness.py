@@ -11,7 +11,7 @@ HARNESSES = {
     "kimi": "Kimi Code",
 }
 
-# The provider apis each agent can start on, as packer/agents/agents.json states them.
+# The provider apis each agent can start on, as images/agents/agents.json states them.
 APIS = {
     "goose": ("anthropic", "gemini", "openai"),
     "claude": ("anthropic",),

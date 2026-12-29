@@ -13,7 +13,7 @@ naos release publishes this file with all three images pinned by digest, and its
 
 The runner is not part of the stack. It needs KVM, virtiofsd and the host
 workspace, so it runs on the host as a user unit and reaches the api over the
-published port. `docker/api/Dockerfile` and `docker/web/Dockerfile` build the
+published port. `images/api/Dockerfile` and `images/web/Dockerfile` build the
 two images the compose file pulls, each from the hashed lock next to it and
 nothing else. A lock takes its versions from the root `requirements.txt`;
 regenerate it after that file changes:
@@ -23,7 +23,7 @@ grep -v '^-e ' requirements.txt > /tmp/constraints.txt
 echo 'setuptools==84.2.1' > /tmp/build.in
 uv pip compile packages/api/pyproject.toml /tmp/build.in --extra server \
   -c /tmp/constraints.txt --generate-hashes --python-version 3.12 \
-  --python-platform x86_64-unknown-linux-gnu --no-header -o docker/api/requirements.txt
+  --python-platform x86_64-unknown-linux-gnu --no-header -o images/api/requirements.txt
 ```
 
 The same command with `web` in place of `api` writes the web image's lock.

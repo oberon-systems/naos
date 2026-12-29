@@ -25,7 +25,7 @@ image-<version> tag -> GitHub release
 ```
 
 - The build and release are described in
-  [packer/README.md](../packer/README.md).
+  [images/README.md](../images/README.md).
 - The API side, the image catalog, is in
   [03 - API Design](03-api-design.md#images).
 - The runner side, the download and the start sequence, is in
@@ -292,7 +292,7 @@ Claude Code comes with the mod
 [Flightdeck](https://github.com/scasella/claude-flightdeck), a pane that shows
 the session's tool calls, subagents and cost. It opens only with
 `/flightdeck`, never by itself, and adds no status line. The build fetches the
-commit pinned in `packer/agents/pins.auto.pkrvars.hcl` and installs its files
+commit pinned in `images/agents/pins.auto.pkrvars.hcl` and installs its files
 as the managed marketplace `naos` in `/usr/local/share/naos-claude`. Only root
 can write that directory and every one above it, which Claude Code requires
 before it loads the mod as the organization's own. Flightdeck masks the credentials it knows of

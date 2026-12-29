@@ -191,6 +191,6 @@ def test_the_policy_view_shows_its_start_models(
 
 
 def test_the_web_knows_the_apis_the_build_states() -> None:
-    built = json.loads((Path(__file__).parents[3] / "packer/agents/agents.json").read_text())
+    built = json.loads((Path(__file__).parents[3] / "images/agents/agents.json").read_text())
 
     assert {agent["name"]: tuple(agent["apis"]) for agent in built} == APIS

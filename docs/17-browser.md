@@ -82,7 +82,7 @@ prefix `browserpol_`:
 
 ## Browser VM
 
-The image is the sandbox image ([sandbox/](../sandbox/README.md#the-browser-role)),
+The image is the sandbox image ([images/sandbox/](../images/sandbox/README.md#the-browser-role)),
 booted in role `browser`: no `exec` skill, no docker and no `naos-sandboxd`,
 only the browser and its bridges.
 
@@ -223,7 +223,7 @@ runner sockets, take, release and input. `packages/runner/src/libs/browser/tests
 covers the arguments, the hold, the caps and the MCP client.
 `packages/web/tests/test_browser.py` covers the policy form and detail, the
 profile and New Run choice, the `Browser` tab and its relay. The image build
-checks that Playwright MCP opens a page ([sandbox/](../sandbox/README.md)).
+checks that Playwright MCP opens a page ([images/sandbox/](../images/sandbox/README.md)).
 
 The smoke test serves a page on the runner's loopback and checks that:
 

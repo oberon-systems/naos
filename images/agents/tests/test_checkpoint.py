@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-FILES = Path(__file__).parents[1] / "agents" / "files"
+FILES = Path(__file__).parents[1] / "files"
 BUILD = (FILES.parent / "naos-agents.pkr.hcl").read_text()
 INSTALL = (FILES / "install.sh").read_text()
 HANDLER = (FILES / "naos-resize.sh").read_text()

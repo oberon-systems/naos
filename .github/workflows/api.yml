@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - packages/api/**
-      - docker/api/**
+      - images/api/**
       - .github/workflows/api.yml
       - requirements.txt
   push:
@@ -83,7 +83,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: docker/api/Dockerfile
+          file: images/api/Dockerfile
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/naos-api:${{ needs.version.outputs.version }}
