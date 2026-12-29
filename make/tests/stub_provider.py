@@ -14,7 +14,9 @@ OUTPUT_TOKENS = 5
 # A tool of the runner's gates under the name an agent gives it once its naos MCP server
 # answered; Kimi Code merges its underscores. Claude Code first sends only the name. Codex sends
 # the tool in a namespace of the server, or only the namespace when its model searches for tools.
-GATE_TOOL = re.compile(r"naos_+secrets_+list|Deferred tool namespaces:\\n- mcp__naos\\n")
+GATE_TOOL = re.compile(
+    r"naos_+secrets_+list|Deferred tool namespaces:\\n(?:- [^\\]*\\n)*- mcp__naos[:\\]"
+)
 LITE = "x-openai-internal-codex-responses-lite"
 GOOGLE = "/v1beta/models/"
 # A task naming this stays open long enough for smoke to cancel it.
