@@ -1,3 +1,5 @@
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 mod libs;
 
 use std::io::IsTerminal;
@@ -11,6 +13,7 @@ use libs::console::{self, Via};
 use libs::error::{CliError, Result};
 use libs::grants::{self, Answer, Mode};
 use libs::merge::{self, Choice};
+use libs::output;
 use libs::store::Store;
 
 /// Terminal client for naos.
@@ -132,7 +135,7 @@ fn main() -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("naos-cli: {err}");
+            output::note(format_args!("naos-cli: {err}"));
             ExitCode::FAILURE
         }
     }
@@ -153,7 +156,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Login { .. } => Ok(()),
         Command::Logout => {
             api.logout().await?;
-            println!("logged out");
+            output::line("logged out")?;
             Ok(())
         }
         Command::Whoami => commands::whoami(&mut api).await,
@@ -167,7 +170,7 @@ async fn run(cli: Cli) -> Result<()> {
         } => {
             let run = commands::start(&mut api, &profile, image.as_deref(), runner).await?;
             if detach {
-                println!("{}", run.id);
+                output::line(run.id)?;
                 return Ok(());
             }
             console::attach(&mut api, &run.id, via).await.map(|_| ())
@@ -180,11 +183,11 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Attach { run, via } => console::attach(&mut api, &run, via).await.map(|_| ()),
         Command::Stop { run } => commands::stop(&mut api, &run).await,
         Command::Suspend { run } => {
-            println!("{}", commands::hold(&mut api, &run, "suspend").await?);
+            output::line(commands::hold(&mut api, &run, "suspend").await?)?;
             Ok(())
         }
         Command::Resume { run } => {
-            println!("{}", commands::hold(&mut api, &run, "resume").await?);
+            output::line(commands::hold(&mut api, &run, "resume").await?)?;
             Ok(())
         }
         Command::Grants { run } => grants::list(&mut api, &run).await,

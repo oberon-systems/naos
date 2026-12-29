@@ -2129,12 +2129,8 @@ EOF
 }
 
 # naos-cli as an operator uses it, its credential kept in a state directory of its own.
-# The output is handed on whole: grep -q leaves at its match and would break naos-cli's pipe.
 cli() {
-    local out status=0
-    out="$(XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@")" || status=$?
-    [ -z "$out" ] || printf '%s\n' "$out"
-    return "$status"
+    XDG_STATE_HOME="$TEMP_DIR/cli-state" "$ROOT/target/debug/naos-cli" "$@"
 }
 
 # Types into the Run's console through naos-cli attach on a terminal of its own, then detaches;

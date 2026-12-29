@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use crate::libs::api::{now, Api};
 use crate::libs::commands::{age, table};
 use crate::libs::error::{CliError, Result};
+use crate::libs::output;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Grant {
@@ -124,7 +125,7 @@ pub fn find<'a>(grants: &'a [Grant], wanted: &str) -> Result<&'a Grant> {
 
 pub async fn list(api: &mut Api, run_id: &str) -> Result<()> {
     let grants: Vec<Grant> = api.get(&["runs", run_id, "grants"], &[]).await?;
-    print!("{}", rows(&grants, now()));
+    output::text(rows(&grants, now()))?;
     Ok(())
 }
 
@@ -145,13 +146,13 @@ pub async fn answer(api: &mut Api, run_id: &str, wanted: &str, answer: Answer) -
     } else {
         format!(" ({term})")
     };
-    println!(
+    output::line(format_args!(
         "#{} {} {} is {}{term}",
         decided.seq,
         decided.kind,
         plain(&target(&decided)),
         decided.status
-    );
+    ))?;
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal};
 
 use rustix::termios::{self, LocalModes, OptionalActions};
 use serde_json::json;
@@ -6,14 +6,14 @@ use serde_json::json;
 use crate::libs::api::models::{Image, Me, Profile, Run};
 use crate::libs::api::{self, now, Api};
 use crate::libs::error::{CliError, Result};
+use crate::libs::output;
 use crate::libs::sign::random_hex;
 use crate::libs::store::{Session, Store};
 
 const DONE: [&str; 3] = ["COMPLETED", "FAILED", "CANCELLED"];
 
 fn prompt(question: &str) -> Result<String> {
-    eprint!("{question}");
-    io::stderr().flush()?;
+    output::ask(question);
     let mut line = String::new();
     io::stdin().lock().read_line(&mut line)?;
     Ok(line.trim_end_matches(['\r', '\n']).to_string())
@@ -34,7 +34,7 @@ fn password_from_terminal() -> Result<String> {
     termios::tcsetattr(&stdin, OptionalActions::Now, &quiet).map_err(terminal)?;
     let answer = prompt("password: ");
     let _ = termios::tcsetattr(&stdin, OptionalActions::Now, &saved);
-    eprintln!();
+    output::note("");
     answer
 }
 
@@ -75,19 +75,27 @@ pub async fn login(
         key: issued.key,
         expires_at: issued.expires_at,
     })?;
-    println!(
+    output::line(format_args!(
         "logged in to {} as {user}",
         base.as_str().trim_end_matches('/')
-    );
+    ))?;
     Ok(())
 }
 
 pub async fn whoami(api: &mut Api) -> Result<()> {
     let me: Me = api.get(&["auth", "me"], &[]).await?;
     let left = (api.session().expires_at - now()).max(0);
-    println!("{} ({}) at {}", me.name, me.id, api.session().api);
-    println!("features: {}", me.features.join(", "));
-    println!("credential ends in {}m, renewed while in use", left / 60);
+    output::line(format_args!(
+        "{} ({}) at {}",
+        me.name,
+        me.id,
+        api.session().api
+    ))?;
+    output::line(format_args!("features: {}", me.features.join(", ")))?;
+    output::line(format_args!(
+        "credential ends in {}m, renewed while in use",
+        left / 60
+    ))?;
     Ok(())
 }
 
@@ -136,7 +144,7 @@ pub async fn profiles(api: &mut Api, query: Option<String>) -> Result<()> {
             active,
         ]);
     }
-    print!("{}", table(&rows));
+    output::text(table(&rows))?;
     Ok(())
 }
 
@@ -184,7 +192,7 @@ pub async fn wait_started(api: &mut Api, run_id: &str) -> Result<Run> {
             )));
         }
         if said != run.status {
-            eprintln!("{run_id} is {}", run.status);
+            output::note(format_args!("{run_id} is {}", run.status));
             said.clone_from(&run.status);
         }
         tokio::time::sleep(api.poll).await;
@@ -212,13 +220,13 @@ pub async fn start(
             &[("Idempotency-Key", key)],
         )
         .await?;
-    eprintln!(
+    output::note(format_args!(
         "{} started from {} on image {} {}",
         run.id,
         profile.name,
         image.name.as_deref().unwrap_or(&image.id),
         image.version
-    );
+    ));
     wait_started(api, &run.id).await
 }
 
@@ -256,7 +264,7 @@ pub async fn runs(
             age(clock - run.created_at),
         ]);
     }
-    print!("{}", table(&rows));
+    output::text(table(&rows))?;
     Ok(())
 }
 
@@ -271,7 +279,7 @@ pub fn age(seconds: i64) -> String {
 
 pub async fn stop(api: &mut Api, run_id: &str) -> Result<()> {
     let run: Run = api.post(&["runs", run_id, "stop"], &json!({}), &[]).await?;
-    println!("{} is {}", run.id, run.status);
+    output::line(format_args!("{} is {}", run.id, run.status))?;
     Ok(())
 }
 

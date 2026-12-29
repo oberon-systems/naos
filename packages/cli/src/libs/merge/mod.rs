@@ -1,6 +1,6 @@
 pub mod pick;
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead};
 
 use serde_json::{json, Value};
 
@@ -9,6 +9,7 @@ use crate::libs::api::Api;
 use crate::libs::content::{self, SHOWN};
 use crate::libs::diff;
 use crate::libs::error::{CliError, Result};
+use crate::libs::output;
 use pick::{Picker, Step};
 
 const OPEN: [&str; 3] = ["requested", "collecting", "waiting"];
@@ -136,29 +137,28 @@ enum Picked {
 async fn interact(api: &mut Api, target: Target, run: &str, review: &Review) -> Result<Picked> {
     let entries = review.entries.clone().unwrap_or_default();
     let mut picker = Picker::new(entries, review.conflicts.clone().unwrap_or_default());
-    print!("{}", picker.table());
-    eprint!("{}", pick::HELP);
+    output::text(picker.table())?;
+    output::ask(pick::HELP);
     let stdin = io::stdin();
     let mut line = String::new();
     loop {
-        eprint!("merge> ");
-        io::stderr().flush()?;
+        output::ask("merge> ");
         line.clear();
         if stdin.lock().read_line(&mut line)? == 0 {
             return Ok(Picked::Leave);
         }
         match picker.step(&line) {
-            Step::Show(text) => print!("{text}"),
+            Step::Show(text) => output::text(text)?,
             Step::Diff(index) => match show(api, target, run, review, index).await {
-                Ok(text) => print!("{text}"),
-                Err(err) => eprintln!("{err}"),
+                Ok(text) => output::text(text)?,
+                Err(err) => output::note(err),
             },
             Step::Merge(body, added) => {
                 if !added.is_empty() {
-                    eprintln!(
+                    output::note(format_args!(
                         "also merging what the selection needs: {}",
                         added.join(", ")
-                    );
+                    ));
                 }
                 return Ok(Picked::Decision(body));
             }
@@ -184,10 +184,10 @@ fn from_args(review: &Review, choice: &Choice) -> Result<Value> {
     }
     let (body, added) = picker.decision().map_err(CliError::Usage)?;
     if !added.is_empty() {
-        eprintln!(
+        output::note(format_args!(
             "also merging what the selection needs: {}",
             added.join(", ")
-        );
+        ));
     }
     Ok(body)
 }
@@ -199,13 +199,13 @@ async fn review(api: &mut Api, target: Target, run: &str, choice: &Choice) -> Re
     loop {
         let review = load(api, target, run).await?;
         if let Some(report) = &review.report {
-            print!("{}", report_text(report));
+            output::text(report_text(report))?;
             return Ok(());
         }
         let status = review.status.as_deref().unwrap_or("waiting");
         match status {
             "rejected" | "cancelled" => {
-                println!("{} was {status}", target.name());
+                output::line(format_args!("{} was {status}", target.name()))?;
                 return Ok(());
             }
             "failed" => {
@@ -223,12 +223,12 @@ async fn review(api: &mut Api, target: Target, run: &str, choice: &Choice) -> Re
                 review.conflicts.clone().unwrap_or_default(),
             );
             match &choice.diff {
-                None => print!("{}", picker.table()),
+                None => output::text(picker.table())?,
                 Some(wanted) => {
                     let index = picker
                         .find(wanted)
                         .ok_or_else(|| CliError::Usage(format!("{wanted} is not an entry")))?;
-                    print!("{}", show(api, target, run, &review, index).await?);
+                    output::text(show(api, target, run, &review, index).await?)?;
                 }
             }
             return Ok(());
@@ -244,7 +244,7 @@ async fn review(api: &mut Api, target: Target, run: &str, choice: &Choice) -> Re
         };
         if let Some(what) = waiting {
             if said != what {
-                eprintln!("{}: {what}", target.name());
+                output::note(format_args!("{}: {what}", target.name()));
                 said = what.to_string();
             }
             tokio::time::sleep(api.poll).await;
@@ -254,7 +254,10 @@ async fn review(api: &mut Api, target: Target, run: &str, choice: &Choice) -> Re
         let conflicts = review.conflicts.clone().unwrap_or_default();
         if decided && !choice.interactive {
             for conflict in &conflicts {
-                eprintln!("conflict on {}: {}", conflict.path, conflict.reason);
+                output::note(format_args!(
+                    "conflict on {}: {}",
+                    conflict.path, conflict.reason
+                ));
             }
             return Err(CliError::Usage(
                 "the runner found conflicts: resolve them with --resolve PATH=take|skip|export"
@@ -269,7 +272,7 @@ async fn review(api: &mut Api, target: Target, run: &str, choice: &Choice) -> Re
             interact(api, target, run, &review).await?
         } else {
             let picker = Picker::new(review.entries.clone().unwrap_or_default(), conflicts);
-            print!("{}", picker.table());
+            output::text(picker.table())?;
             return Err(CliError::Usage(
                 "choose with --all, --path or --reject, or run it in a terminal".into(),
             ));
@@ -298,7 +301,10 @@ pub async fn final_merge(api: &mut Api, run: &str, choice: &Choice) -> Result<()
             break current;
         }
         if !said {
-            eprintln!("{run} is {}: waiting for its diff", current.status);
+            output::note(format_args!(
+                "{run} is {}: waiting for its diff",
+                current.status
+            ));
             said = true;
         }
         tokio::time::sleep(api.poll).await;
@@ -322,7 +328,7 @@ pub async fn checkpoint_merge(api: &mut Api, run: &str, choice: &Choice) -> Resu
         .find(|item| OPEN.contains(&item.status.as_str()))
     {
         Some(open) => {
-            eprintln!("checkpoint {} is open", open.seq);
+            output::note(format_args!("checkpoint {} is open", open.seq));
             open.seq
         }
         None => {
@@ -332,7 +338,7 @@ pub async fn checkpoint_merge(api: &mut Api, run: &str, choice: &Choice) -> Resu
             let seq = made
                 .seq
                 .ok_or_else(|| CliError::State("the api named no checkpoint".into()))?;
-            eprintln!("checkpoint {seq} requested");
+            output::note(format_args!("checkpoint {seq} requested"));
             seq
         }
     };

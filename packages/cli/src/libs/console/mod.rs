@@ -12,6 +12,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::libs::api::{Api, Socket};
 use crate::libs::direct;
 use crate::libs::error::{CliError, Result};
+use crate::libs::output;
 
 pub const DETACH: u8 = 0x1d;
 pub const VIEW: &str = "terminal";
@@ -171,7 +172,9 @@ async fn opened(api: &mut Api, run: &str, via: Via) -> Result<Socket> {
             // a runner that takes no direct attach is the usual case, not worth a word
             Err(CliError::Api { status: 409, .. }) => through_api(api, run).await,
             Err(err) => {
-                eprintln!("naos-cli: no direct attach ({err}); attaching through the api");
+                output::note(format_args!(
+                    "naos-cli: no direct attach ({err}); attaching through the api"
+                ));
                 through_api(api, run).await
             }
         },
@@ -190,16 +193,16 @@ pub async fn attach(api: &mut Api, run: &str, via: Via) -> Result<Ended> {
             }
         }
     });
-    eprintln!("attached to {run}, detach with Ctrl-]");
+    output::note(format_args!("attached to {run}, detach with Ctrl-]"));
     let raw = RawMode::enter()?;
     thread::spawn(move || read_keys(key_sender));
     let mut stdout = io::stdout();
     let ended = session(socket, keys, sizes, grid(), &mut stdout, CLAIM_EVERY).await;
     drop(raw);
     match &ended {
-        Ok(Ended::Detached) => eprintln!("\r\ndetached from {run}"),
-        Ok(Ended::Closed) => eprintln!("\r\nthe console of {run} closed"),
-        Err(_) => eprintln!(),
+        Ok(Ended::Detached) => output::note(format_args!("\r\ndetached from {run}")),
+        Ok(Ended::Closed) => output::note(format_args!("\r\nthe console of {run} closed")),
+        Err(_) => output::note(""),
     }
     ended
 }
